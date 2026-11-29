@@ -33,7 +33,8 @@ const fakeFetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
   new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))))) as unknown as typeof fetch;
 const push = (e: ServerEvent) => FakeEventSource.last!.onmessage!({ data: JSON.stringify(e) } as MessageEvent<string>);
 const ERROR = "지금 요청이 많아요. 잠시 후 다시 시도해 주세요.";
-const turnError = (threadId: string) => push({ type: "turn_error", threadId, error: "upstream_rate_limited", message: ERROR } as ServerEvent);
+/** a stream-less turn's failure, naming the lines it read (turn-error-ids: always there, [] when none) */
+const turnError = (threadId: string, steersDropped: string[] = []) => push({ type: "turn_error", threadId, error: "upstream_rate_limited", message: ERROR, steersDropped } as ServerEvent);
 const dropped = (threadId: string, messageIds: string[]) => push({ type: "steers_dropped", threadId, messageIds } as ServerEvent);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -53,7 +54,11 @@ const patch = async (threadId: string, p: Partial<ThreadMessages>) => {
   const { messagesStore } = await store();
   messagesStore.set((prev) => ({ ...prev, [threadId]: { ...prev[threadId]!, ...p } }));
 };
-/** the turn's stream: its "error" event (store.ts setThreadError while streaming), then it closes (streaming off) */
+/**
+ * the turn's stream fails here naming no lines (store.ts setThreadError while streaming: a stream that ended with
+ * neither done nor error), then it closes (streaming off). A stream's own `error` names its lines and its row does not
+ * wait (onStreamError, 1741): stream-error-steers.test.ts
+ */
 const streamError = (threadId: string) => patch(threadId, { error: ERROR });
 const streamCloses = (threadId: string) => patch(threadId, { streaming: false });
 
@@ -232,19 +237,27 @@ describe("the error row waits for steers_dropped", () => {
     expect(errorWaiting("w_x")).toBe(false);
   });
 
-  test("S/F: a turn_error (a briefing, a follow-up) puts the row up with the line above it: it waits for the notice that follows", async () => {
-    const { markReceipt, receiptOf, errorWaiting } = await chat();
+  test("S/F: a turn_error (a briefing, a follow-up) names the line it read: its receipt goes with the error, no wait; the notice after finds nothing", async () => {
+    const { markReceipt, receiptOf, errorWaiting, errorAnchorOf } = await chat();
     await thread("w_te", [["te_brief", "assistant"], ["te_steer", "user"]], false);
     markReceipt("te_steer", "steered");
-    turnError("w_te");
-    expect(errorWaiting("w_te")).toBe(true);
+    turnError("w_te", ["te_steer"]);
+    expect(errorAnchorOf("w_te")).toBe("te_steer");
+    expect([receiptOf("te_steer"), errorWaiting("w_te")]).toEqual([undefined, false]);
     dropped("w_te", ["te_steer"]);
-    expect(receiptOf("te_steer")).toBeUndefined();
-    expect(errorWaiting("w_te")).toBe(false);
+    expect([receiptOf("te_steer"), errorWaiting("w_te")]).toEqual([undefined, false]);
   });
 
-  test("a row already up moves to a later turn_error's end (the follow-up failed too, a line pushed from another device into it): it waits there", async () => {
-    const { markReceipt, errorWaiting, errorAnchorOf } = await chat();
+  test("a turn_error that names none (the line went to a follow-up): no wait, the line keeps its receipt (the row goes above it)", async () => {
+    const { markReceipt, receiptOf, errorWaiting } = await chat();
+    await thread("w_tn", [["tn_brief", "assistant"], ["tn_steer", "user"]], false);
+    markReceipt("tn_steer", "steered");
+    turnError("w_tn");
+    expect([receiptOf("tn_steer"), errorWaiting("w_tn")]).toEqual(["steered", false]);
+  });
+
+  test("a row already up moves to a later turn_error's end (the follow-up failed too, a line pushed from another device into it), with no wait: that turn_error names the line", async () => {
+    const { markReceipt, receiptOf, errorWaiting, errorAnchorOf } = await chat();
     await thread("w_re", [["re_start", "user"]], true);
     await streamError("w_re");
     await streamCloses("w_re");
@@ -253,26 +266,25 @@ describe("the error row waits for steers_dropped", () => {
     appendMessage("w_re", row("w_re", "re_pushed", "user", "다른 기기의 줄"));
     markReceipt("re_pushed", "steered");
     expect(errorWaiting("w_re")).toBe(false); // the row stays where it is: under the failed turn
-    turnError("w_re");
+    turnError("w_re", ["re_pushed"]);
     expect(errorAnchorOf("w_re")).toBe("re_pushed");
-    expect(errorWaiting("w_re")).toBe(true);
-    dropped("w_re", ["re_pushed"]);
-    expect(errorWaiting("w_re")).toBe(false);
+    expect([receiptOf("re_pushed"), errorWaiting("w_re")]).toEqual([undefined, false]);
   });
 
-  test("a turn_error during a wait (the follow-up failed before any notice): the wait starts again there, the first wait's timer gone with it (lead 2252 W3)", async () => {
-    const { markReceipt, errorWaiting, ERROR_WAIT_MS } = await chat();
+  test("a turn_error during a wait names its own lines: they go at once, no new wait; the wait for the broken stream's notice ends on its own time (lead 2252 W3)", async () => {
+    const { markReceipt, receiptOf, errorWaiting, ERROR_WAIT_MS } = await chat();
     await thread("w_rw", [["rw_start", "user"], ["rw_steer", "user"]], true);
     markReceipt("rw_steer", "steered");
     await streamError("w_rw");
     await streamCloses("w_rw");
     expect(errorWaiting("w_rw")).toBe(true);
     await sleep(ERROR_WAIT_MS * 0.6);
-    turnError("w_rw");
-    expect(errorWaiting("w_rw")).toBe(true);
-    // past the first wait's end (1.0 × ERROR_WAIT_MS from the stream's close), inside the new one's
-    await sleep(ERROR_WAIT_MS * 0.6);
-    expect(errorWaiting("w_rw")).toBe(true);
+    const { appendMessage } = await store();
+    appendMessage("w_rw", row("w_rw", "rw_pushed", "user", "다른 기기의 줄"));
+    markReceipt("rw_pushed", "steered");
+    turnError("w_rw", ["rw_pushed"]);
+    expect([receiptOf("rw_pushed"), receiptOf("rw_steer"), errorWaiting("w_rw")]).toEqual([undefined, "steered", true]);
+    // past the first wait's end (1.0 × ERROR_WAIT_MS from the stream's close): no new one started
     await sleep(ERROR_WAIT_MS * 0.4 + 60);
     expect(errorWaiting("w_rw")).toBe(false);
   });

@@ -15,7 +15,8 @@ import { appendMessage, applyAgent, catchUp, failRemoteTurn, noteRemoteActivity,
  *   give way to its newest) · connection ·
  *   turn_error (a turn the person's steered line went into failed → thread error; island 다시 시도 on the device that
  *   sent the line). steers_dropped goes to screens/chat/composerStore through onServerEvent (lines steered into an app turn
- *   that stopped or failed, which nothing will answer, lose "하던 일에 이어서 전했어요").
+ *   that stopped or failed, which nothing will answer, lose "하던 일에 이어서 전했어요"; a failed turn names the same rows
+ *   first, in its turn_error or its stream's error: store.ts onFailedTurn).
  *   agent · settings (the person changed them on another device, or this one: applied like a change made here, never
  *   sent back) · hello carries the server's change numbers for both; a reconnect that missed some re-reads the session.
  */
@@ -108,7 +109,7 @@ function dispatch(e: ServerEvent) {
       // their line isn't on this device (thread not loaded here): an error banner that opens the thread instead. The day's
       // quota: its title and when it fills again (the banner body is two lines: the server's 76-character message lost its
       // ticket hint there); the thread's error row keeps the whole message, ticket and all (DD 0026)
-      if (!failRemoteTurn(threadId, e.error, e.message)) {
+      if (!failRemoteTurn(threadId, e.error, e.message, e.steersDropped)) {
         const quota = e.error === "quota_exceeded";
         island.banner({
           icon: "bolt",

@@ -1,6 +1,6 @@
 import type { ID } from "@pickle/protocol";
 import { onServerEvent } from "../../api/events";
-import { isTempId, messagesStore, type SendResult } from "../../api/store";
+import { isTempId, messagesStore, onFailedTurn, type SendResult } from "../../api/store";
 import { createStore, useStore } from "../../lib/createStore";
 
 /**
@@ -99,11 +99,13 @@ function forget(ids: readonly ID[]) {
  * on any device, the island's, a call cutting its turn off, a dropped stream: every line it took), or any turn failed,
  * the app's, a briefing, a schedule or a follow-up (the lines it had read, and a follow-up's own lines; the rest stay
  * queued for the next follow-up turn and keep their receipt). The server sends `steers_dropped` with their ids to every
- * device of the person, after its `turn_error` when the turn failed. The receipt goes wherever a 202 or a live push put
- * it, including sends whose result went elsewhere (island 다시 시도, PreDelegateSheet, another device's turn, which a
- * stream's error never reaches). Kept so a 202 still on its way adds none. Ids are the server's, never reused. On the
- * device streaming the turn a stop overlaps ThreadView's own dropStoppedSteers: whichever comes first drops the
- * receipt, the other finds nothing. A failure is this notice alone: only the server knows which lines the turn had read.
+ * device of the person: right after a stream-less turn's `turn_error`, right before a failed app turn's stream `error`
+ * (both name the same rows: onFailedTurn below). The receipt goes wherever a 202 or a live push put it, including sends
+ * whose result went elsewhere (island 다시 시도, PreDelegateSheet, another device's turn, which a stream's error never
+ * reaches). Kept so a 202 still on its way adds none. Ids are the server's, never reused. On the device streaming the
+ * turn a stop overlaps ThreadView's own dropStoppedSteers: whichever comes first drops the receipt, the other finds
+ * nothing. A failure is this notice, or the error naming the same rows before it: only the server knows which lines the
+ * turn had read.
  */
 const droppedSteers = new Set<ID>();
 onServerEvent((e) => {
@@ -115,6 +117,19 @@ onServerEvent((e) => {
 });
 /** a `steers_dropped` named this line: its turn stopped or failed and nothing will answer it (the call asks for its notes) */
 export const steerDropped = (id: ID) => droppedSteers.has(id);
+/**
+ * A failed turn named the lines it read (`steersDropped`, 1741): a turn sent from this device in its stream's `error`
+ * (the `steers_dropped` every device hears just before it comes on another connection, which may be a frame later),
+ * any other in its `turn_error` (the notice right after it is an event of its own). They lose their receipt in the
+ * error's own task, and its row goes up with no wait (namedError): what still reads "하던 일에 이어서 전했어요" above
+ * its place was never read, a follow-up turn answers it. That notice, when it comes, finds nothing left to take.
+ */
+const namedError = new Set<ID>();
+onFailedTurn((threadId, ids) => {
+  for (const id of ids) droppedSteers.add(id);
+  forget(ids); // lines steered into that turn (202): a friend thread's "delivered" line is never one
+  namedError.add(threadId); // while that error stays (the subscription below)
+});
 /**
  * After the notice the server keeps it on the row: every later view of such a line carries `steerDropped` (page reads,
  * pushes; SERVER-CONTRACT "Steered lines left unanswered"). A device that missed the notice (asleep, offline) drops the
@@ -196,32 +211,31 @@ messagesStore.subscribe(() => {
     }
   }
   for (const id in s) if (s[id] !== prev[id] && !errorAnchor.has(id)) anchorError(id);
+  for (const id of namedError) if (!s[id]?.error) namedError.delete(id); // gone with its error: a new send, signed out
   for (const id in s) {
     const t = s[id]!;
     const p = prev[id];
     if (t === p) continue;
     if (!t.error) endErrorWait(id);
-    else if (!t.streaming && !(p?.error && !p.streaming)) waitForDrops(id, t.items); // the row goes up now
+    else if (!t.streaming && !(p?.error && !p.streaming) && !namedError.has(id)) waitForDrops(id, t.items); // the row goes up now
   }
 });
 onServerEvent((e) => {
   if (e.type !== "turn_error") return;
-  anchorError(e.threadId); // events.ts set the error first; listeners run after
-  // a row already up moves to this turn's end (a follow-up failed too): it waits there as a new one does
-  const t = messagesStore.get()[e.threadId];
-  if (t?.error && !t.streaming) waitForDrops(e.threadId, t.items);
+  // events.ts set the error first, its lines named (onFailedTurn); listeners run after. A row already up moves to this
+  // turn's end (a follow-up failed too), with no wait as a new one
+  anchorError(e.threadId);
 });
 /** the row this thread's error row follows (undefined: no error row, or its rows are not loaded yet) */
 export const errorAnchorOf = (threadId: ID): ID | null | undefined => errorAnchor.get(threadId);
 
 /**
- * An error row that waits a moment for the server's `steers_dropped` (DD 0010). It goes up (the turn's stream closed,
- * or a `turn_error` came) with the person's lines just above its place still marked "하던 일에 이어서 전했어요", so it
- * would go above them (errorRowAfter). The server names the lines the failed turn had read before that stream closes,
- * or right after the `turn_error`, but on /api/events: another connection than the turn's stream, which may come a frame
- * later. Drawn at once, the row stood one frame above a line whose receipt then went, and moved below it. So it waits
- * for that notice, at most ERROR_WAIT_MS: a turn that read none of those lines names none (they go to a follow-up turn
- * and keep their receipts), and a notice that comes even later takes its receipts with the row up.
+ * An error row that waits a moment for the server's `steers_dropped` (DD 0010). A failed turn names its lines with its
+ * error (namedError, 1741): no wait. A stream that broke here names none (the server takes it as a Stop): its row goes
+ * up (the stream closed) with the person's lines just above its place still marked "하던 일에 이어서 전했어요", so it
+ * would go above them (errorRowAfter), and the server's notice comes on /api/events, another connection than that
+ * stream. Drawn at once, the row stood one frame above a line whose receipt then went, and moved below it. So it waits
+ * for that notice, at most ERROR_WAIT_MS: a notice that comes even later takes its receipts with the row up.
  */
 export const ERROR_WAIT_MS = 250;
 const errorWait = createStore<Record<ID, true>>({});

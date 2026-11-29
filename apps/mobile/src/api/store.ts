@@ -229,6 +229,21 @@ function setThreadError(threadId: ID, error: string | undefined) {
   patchThread(threadId, (t) => ({ ...t, error }));
 }
 
+/**
+ * A failed turn names the steered lines it read and leaves unanswered (`steersDropped`, SERVER-CONTRACT, 1741): in its
+ * stream's `error`, a turn sent from this device (absent: none), or its `turn_error`, a briefing, a schedule, a
+ * follow-up (always there, empty: none). The chat (composerStore) drops their receipts here, before the error is set:
+ * no render draws the error row beside them, and the row does not wait for the `steers_dropped` on /api/events.
+ */
+type FailedTurnListener = (threadId: ID, steersDropped: readonly ID[]) => void;
+const failedTurnListeners = new Set<FailedTurnListener>();
+export function onFailedTurn(fn: FailedTurnListener): () => void {
+  failedTurnListeners.add(fn);
+  return () => {
+    failedTurnListeners.delete(fn);
+  };
+}
+
 function touchThread(threadId: ID, at: number) {
   const s = threadsStore.get();
   const i = s.items.findIndex((t) => t.id === threadId);
@@ -862,6 +877,7 @@ function applyEvent(ctx: TurnCtx, e: AgentEvent) {
     }
     case "error":
       finalizeDraft(threadId);
+      for (const fn of failedTurnListeners) fn(threadId, e.steersDropped ?? []);
       setThreadError(threadId, e.message || koreanMessage(0, e.error));
       lastFailed = { threadId, text: ctx.text, attachments: ctx.attachments, tempId: null };
       island.error();
@@ -1129,7 +1145,8 @@ function yieldError(): boolean {
  * keeps the row alone, as a stream's error reaches only the device streaming. False when this device has no line of
  * theirs in that thread (not loaded here): nothing to send again.
  */
-export function failRemoteTurn(threadId: ID, error: string, message: string): boolean {
+export function failRemoteTurn(threadId: ID, error: string, message: string, steersDropped: readonly ID[] = []): boolean {
+  for (const fn of failedTurnListeners) fn(threadId, steersDropped);
   setThreadError(threadId, message || koreanMessage(0, error));
   const items = messagesStore.get()[threadId]?.items ?? [];
   let line: Message | undefined;

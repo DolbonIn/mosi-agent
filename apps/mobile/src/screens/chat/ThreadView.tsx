@@ -414,8 +414,9 @@ function ThreadBody({ threadId, active, header, footer }: { threadId: ID; active
   const failed = new Set(data.failed);
   const lastFailed = data.failed[data.failed.length - 1];
   // the turn failed with nothing of theirs left unsent (the error row below). The lines it had read lose "하던 일에
-  // 이어서 전했어요" when the server names them (`steers_dropped`, composerStore, for any turn that failed); a line it
-  // left queued keeps the receipt, a follow-up turn answers it. With such lines just above its place the row waits a
+  // 이어서 전했어요" when the server names them (composerStore: with the error, the stream's `error` of a turn sent from
+  // here or the `turn_error` of any other; `steers_dropped` again after); a line it left queued keeps the receipt, a
+  // follow-up turn answers it. Not named (a stream that broke here) with such lines just above its place, the row waits a
   // moment for that notice (useErrorWait), so no frame draws it above a receipt that is about to go; the wait row stays
   // meanwhile and gives way to it in the same commit (DraftRow held)
   const errorWaits = useErrorWait(threadId);
