@@ -7,7 +7,9 @@ import { useTierValue } from "../../../motion/tier";
 import { Button } from "../../../ui/Button";
 import { EmptyState } from "../../../ui/EmptyState";
 import { Icon } from "../../../ui/Icon";
-import { IvDisclaimer } from "../../../ui/Invest";
+import { IvDisclaimer, SignalMark } from "../../../ui/Invest";
+import { InvestChart } from "../../../ui/InvestChart";
+import { chartHeight } from "../../../ui/investChartFit";
 import { ListSection } from "../../../ui/List";
 import { copy } from "../../../ui/Text";
 import { investRes, useResource } from "../data";
@@ -17,27 +19,28 @@ import * as api from "./api";
 import { landOn } from "./landing";
 import { useModeCapsule } from "./mode";
 import { EmptySection, routeClass, RuleGroup, rulesFootNode, WatchRow } from "./rows";
-import { ALERTS_EMPTY, alertRows, phoneNotice, symbolTarget } from "./rules";
+import { ALERTS_EMPTY, alertRows, chartInputOf, footParts, NOT_WATCHED_TITLE, phoneNotice, symbolTarget } from "./rules";
 import { scrollToTop } from "./scroll";
-import type { InvestSymbolDetail } from "@pickle/protocol";
+import { FULL_VIEW } from "@pickle/quant";
+import type { InvestSymbolDetail, InvestSymbolRow } from "@pickle/protocol";
 import "./invest.css";
 
 /**
- * A watched symbol's screen (DD 1935 §3-2 ② 331, DD 0914): ②'s row for it on top, its 감시 규칙 as ③ draws them,
- * its 최근 알림 (five at most), the A17 sentence once at the end. The title is the symbol, small, in the top bar (a
+ * A watched symbol's screen (DD 1935 §3-2 ② 331, DD 0914): ②'s row for it on top, its level chart (legend, picture,
+ * the chart's foot; or the server's note when there is no chart), its 감시 규칙 as ③ draws them, its 최근 알림 (five
+ * at most), the A17 sentence once at the end. The title is the symbol, small, in the top bar (a
  * pushed screen; only 투자 itself has a large title).
  *
  * The row and the rules come from the overview (investRes, kept current by the `invest` event), so they read exactly as
- * on 투자; the alerts from `GET /api/invest/symbols/:symbol`, read again whenever the overview's rev moves.
+ * on 투자; the chart and the alerts from `GET /api/invest/symbols/:symbol`, read again whenever the overview's rev
+ * moves.
  *
  * Opened by a chat card's 규칙 보기 (`{ symbol, ruleId }`, the same route as 투자; DD 0914 D6), it scrolls that rule's
  * row into view once and tints it a moment once it is there (landing.ts, DD 0918 §1).
  *
- * A symbol no longer watched (taken off elsewhere, or an old card's) is not an error (DD 0918 §2): the server's sentence
- * as an empty state, and 종목 추가 with the symbol filled in; once added, the overview brings the screen back.
- *
- * Not here yet (next part): the level chart between the row and the rules (ui/InvestChart and the server's chart
- * levels, aria and foot: DD 0914 D1–D5, agent-runtime 0913).
+ * A symbol no longer watched (taken off elsewhere, or an old card's) is not an error (DD 0918 §2): an empty state titled
+ * in the app's words (NOT_WATCHED_TITLE, DD 2009 §2), and 종목 추가 with the symbol filled in; once added, the overview
+ * brings the screen back.
  */
 export function InvestSymbolScreen({ route }: ScreenProps) {
   const symbol = symbolTarget(route.params)?.symbol ?? "";
@@ -58,10 +61,10 @@ export function InvestSymbolScreen({ route }: ScreenProps) {
     return () => setCompactTitle(route.key, null);
   }, [visible, symbol, route.key]);
 
-  // a chat card's rule: its row at the top of the view once the overview and the alerts are here (the alerts below it
-  // set how far the screen can scroll), then a moment's tint. Once only: `ready` turns true once and stays (a refresh
-  // keeps what was read), so a refresh neither scrolls nor tints again; a rule that is gone leaves the screen at its
-  // top. The cleanup (unmount) undoes it.
+  // a chat card's rule: its row at the top of the view once the overview and the detail are here (the chart above it
+  // keeps its height from the start; the alerts below set how far the screen can scroll), then a moment's tint. Once
+  // only: `ready` turns true once and stays (a refresh keeps what was read), so a refresh neither scrolls nor tints
+  // again; a rule that is gone leaves the screen at its top. The cleanup (unmount) undoes it.
   const ready = !!d && (detail.data !== null || (detail.error !== null && detail.code !== "not_watched"));
   const reduceNow = useRef(reduce);
   reduceNow.current = reduce;
@@ -89,11 +92,11 @@ export function InvestSymbolScreen({ route }: ScreenProps) {
             <Placeholder rows={3} height={64} />
           )
         ) : d && !row ? (
-          // no longer watched: the server's sentence and the one thing it asks for; no disclaimer, the screen stays
+          // no longer watched: the state in the app's words and the one thing to do; no disclaimer, the screen stays
           detail.code === "not_watched" ? (
             <EmptyState
               icon="chart"
-              title={detail.error ?? ""}
+              title={NOT_WATCHED_TITLE}
               className="iv-not-watched"
               action={
                 <Button tone="neutral" size="md" className="iv-not-watched-add" onClick={(e) => presentAddSymbol(e.currentTarget, symbol)}>
@@ -111,6 +114,7 @@ export function InvestSymbolScreen({ route }: ScreenProps) {
             <ListSection className="iv-sym-head">
               <WatchRow w={row} />
             </ListSection>
+            <ChartSection detail={detail} row={row} />
             <RuleGroup
               d={d}
               symbol={symbol}
@@ -128,6 +132,51 @@ export function InvestSymbolScreen({ route }: ScreenProps) {
         ) : null}
       </Stack>
     </Screen>
+  );
+}
+
+/**
+ * The level chart (DD 0914 D1, D3, D5; DD 1442): the part's legend, the picture at the measured width with its
+ * crosshair, the chart's foot right under it (its basis, source and grade). No chart: the server's note in its tone
+ * (DD 0914 A3, DD 0426): quiet without a mark in footnote --label-2, caution with the caution mark in --label. While the
+ * detail is on its way, a block of the picture's height, so only the legend and the foot are added when it comes; on an
+ * error, nothing (최근 알림 says it once).
+ */
+function ChartSection({ detail, row }: { detail: Detail; row: InvestSymbolRow }) {
+  const data = detail.data;
+  if (!data) return detail.error ? null : <Placeholder rows={1} height={chartHeight(FULL_VIEW)} />;
+  if (!data.chart) {
+    if (!data.chartNote) return null;
+    return data.chartNoteTone === "caution" ? (
+      <p className="iv-chart-note is-caution">
+        <span className="iv-notice-line">
+          <SignalMark signal="caution" className="iv-mark" />
+          <span className="t-copy">{copy(data.chartNote)}</span>
+        </span>
+      </p>
+    ) : (
+      <p className="iv-chart-note is-quiet t-copy">{copy(data.chartNote)}</p>
+    );
+  }
+  return (
+    <div className="iv-chart">
+      <InvestChart input={chartInputOf(row, data.chart)} crosshair />
+      <ChartFoot foot={data.chart.foot} />
+    </div>
+  );
+}
+
+/**
+ * The chart's foot (DD 0816 §1, DD 2224, as a card's foot: DD 1442 §3): two boxes, the basis and the source with its grade,
+ * so a line breaks only between them, never inside "(지연 시세)" nor before a lone grade; a foot without " · " as one copy.
+ */
+function ChartFoot({ foot }: { foot: string }) {
+  const parts = footParts(foot);
+  if (!parts) return <p className="iv-chart-foot t-copy">{copy(foot)}</p>;
+  return (
+    <p className="iv-chart-foot t-copy">
+      <span className="iv-foot-item">{parts[0]}</span> <span className="iv-foot-item">{parts[1]}</span>
+    </p>
   );
 }
 

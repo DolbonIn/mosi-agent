@@ -11,9 +11,11 @@ import type {
   InvestSettingsView,
   InvestStages,
   InvestSymbolDetail,
+  InvestSymbolRow,
   InvestTri,
   InvestWatch,
 } from "@pickle/protocol";
+import type { ChartInput } from "../../../ui/investChartFit";
 
 /**
  * What the 투자 screen decides itself (everything it shows as a number or a rule sentence is the server's text):
@@ -326,7 +328,8 @@ export function tossAlert(t: Pick<Toss, "error">): { tone: "risk" | "caution"; t
   return { tone: fix ? "risk" : "caution", text: `${e.text} · ${kstClock(e.at)}`, opens: e.code === "auth" };
 }
 
-export const TOSS_IP_FOOT = "토스증권 Open API 설정에서 이 IP를 허용해 주세요. IP가 바뀌면 시세 확인과 주문이 멈추고, 바로 알려 드려요.";
+/** the IP row's sentence: quotes only until B3 (DD 2009 §3, as keyFoot in DD 1238 §1); B3 puts "시세 확인과 주문이" back */
+export const TOSS_IP_FOOT = "토스증권 Open API 설정에서 이 IP를 허용해 주세요. IP가 바뀌면 시세 확인이 멈추고, 바로 알려 드려요.";
 export const TOSS_AUTH_FOOT = "같은 키를 다른 곳에서 쓰면 이렇게 끊겨요. 모시에만 쓰는 키를 다시 넣어 주세요.";
 
 /**
@@ -341,18 +344,9 @@ export function tossFoot(t: Pick<Toss, "error" | "outboundIp">): string[] {
 export const canCheckToss = (t: Pick<Toss, "connected" | "error">) => t.connected && t.error?.code !== "off";
 
 /**
- * Why 실제 주문 cannot be turned on: one sentence, the first that applies (DD 0103-b B). For B3, when the switch can be
- * turned on: before it, nothing turns it on, so these would promise what cannot happen; modeFoot says MODE_NOT_YET
- * instead (DD 1238 §2). The device key's (first in that order) comes with B3's enable, which signs with it.
+ * Before B3 the switch cannot be turned on whatever blocks it or not: one reason, the same for everyone (DD 1238 §2).
+ * Per-blocker reasons (DD 0103-b B) would promise what cannot happen yet; B3, whose enable can turn it on, brings them.
  */
-export function modeReason(blockers: InvestSettingsView["realBlockers"]): string | null {
-  if (blockers.includes("toss_off")) return "지금은 토스증권에 연결할 수 없어서 실제 주문을 켤 수 없어요.";
-  if (blockers.includes("toss_ip_blocked")) return "토스증권이 접속을 막고 있어서 지금은 켤 수 없어요.";
-  if (blockers.includes("toss_not_connected") || blockers.includes("toss_never_ok")) return "토스증권을 연결하고 시세 확인이 한 번 성공하면 켤 수 있어요.";
-  return null;
-}
-
-/** before B3 the switch cannot be turned on whatever blocks it or not: one reason, the same for everyone (DD 1238 §2) */
 export const MODE_NOT_YET = "실제 주문은 아직 준비 중이라 켤 수 없어요.";
 
 /** 주문 모드's footer: what the paper mode does, orders still being checked, why it cannot be turned on (paper only) */
@@ -403,6 +397,9 @@ export function kstStamp(ms: number): string {
 }
 
 export const ALERTS_EMPTY = "아직 알림이 없어요.";
+/** a symbol no longer watched: its screen's empty title, the app's words for the state (DD 2009 §2; the server's
+ * sentence is a request, not a title) */
+export const NOT_WATCHED_TITLE = "감시하지 않는 종목이에요";
 export const ALERTS_MAX = 5;
 
 type SymbolAlert = InvestSymbolDetail["alerts"][number];
@@ -421,4 +418,28 @@ export function alertRows(alerts: readonly SymbolAlert[]): { id: string; text: s
       to: a.threadId && a.messageId ? { threadId: a.threadId, messageId: a.messageId } : null,
     };
   });
+}
+
+/**
+ * The chart's foot as two items, split at its first " · " (DD 0816 §1, DD 2224): the basis with its dot, then the source
+ * with its grade (the grade is that source's). The words stay the server's; null when it has no " · " to split at.
+ */
+export function footParts(foot: string): [string, string] | null {
+  const i = foot.indexOf(" · ");
+  return i > 0 ? [foot.slice(0, i + 2), foot.slice(i + 3)] : null;
+}
+
+/**
+ * The server's chart as ui/InvestChart's input (DD 1442, agent-runtime 1534): the symbol for the picture's name, the
+ * server's sentence after it, its levels in levelChart's shape (the rule's words stay on the rule rows), the currency
+ * from the row's market (won: whole numbers and 원 in the crosshair's reading).
+ */
+export function chartInputOf(row: Pick<InvestSymbolRow, "symbol" | "market">, chart: NonNullable<InvestSymbolDetail["chart"]>): ChartInput {
+  return {
+    symbol: row.symbol,
+    bars: chart.bars,
+    levels: chart.levels.map((l) => (l.hi === undefined ? { kind: l.kind, price: l.price } : { kind: l.kind, price: l.price, hi: l.hi })),
+    summary: chart.aria,
+    currency: row.market === "KR" ? "KRW" : "USD",
+  };
 }

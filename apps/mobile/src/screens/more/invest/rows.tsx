@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Icon } from "../../../ui/Icon";
 import { InvestNum } from "../../../ui/Invest";
 import { ListRow, ListSection } from "../../../ui/List";
 import { copyOf, Foot } from "../parts";
@@ -33,7 +34,10 @@ export function EmptySection({ title, className, children }: { title: string; cl
   );
 }
 
-/** ②'s row: the symbol and its name (or the holding line), the price and the change; pressed, the symbol's screen */
+/**
+ * ②'s row: the symbol and its name (or the holding line), the price and the change. Pressable (② on 투자): a button
+ * with a chevron, as every row that moves to a screen (ui/List.tsx; DD 2009 §1); the symbol screen's own top row has none.
+ */
 export function WatchRow({ w, onPress }: { w: InvestSymbolRow; onPress?: () => void }) {
   const h = w.holding;
   const body = (
@@ -46,6 +50,11 @@ export function WatchRow({ w, onPress }: { w: InvestSymbolRow; onPress?: () => v
         <InvestNum value={numText(w.price)} className="iv-price" />
         {numText(w.price) !== null && w.change && <InvestNum value={numText(w.change)} className={`iv-change${w.stale ? " is-stale" : ""}`} />}
       </span>
+      {onPress && (
+        <span className="list-row-chevron" aria-hidden="true">
+          <Icon name="chevron-right" size={16} weight="semibold" />
+        </span>
+      )}
     </span>
   );
   if (!onPress) return <div className="list-row iv-watch-row">{body}</div>;

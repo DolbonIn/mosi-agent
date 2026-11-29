@@ -35,10 +35,13 @@ import {
   untilMin,
   watchNotice,
   ALERTS_EMPTY,
+  NOT_WATCHED_TITLE,
   ALERTS_MAX,
   alertRows,
   kstStamp,
   symbolTarget,
+  chartInputOf,
+  footParts,
   type Draft,
   CALL_ROWS,
   callsGroup,
@@ -47,7 +50,6 @@ import {
   LOCK_SCREEN_VALUE,
   MODE_NOT_YET,
   modeFoot,
-  modeReason,
   TOSS_AUTH_FOOT,
   TOSS_IP_FOOT,
   tossAlert,
@@ -377,6 +379,8 @@ describe("⑥ 투자 설정 (DD 1935 §3-4, DD 2010 §4 / §6, DD 0059 §5, DD 0
     expect(tossFoot({ error: err("off", "토스 없음"), outboundIp: null })).toEqual([]);
     expect(tossFoot({ error: err("ip_not_allowed", "x"), outboundIp: null })).toEqual([]);
     expect(TOSS_AUTH_FOOT).toBe("같은 키를 다른 곳에서 쓰면 이렇게 끊겨요. 모시에만 쓰는 키를 다시 넣어 주세요.");
+    // quotes only until B3 (DD 2009 §3): no orders in the IP sentence
+    expect(TOSS_IP_FOOT).toBe("토스증권 Open API 설정에서 이 IP를 허용해 주세요. IP가 바뀌면 시세 확인이 멈추고, 바로 알려 드려요.");
   });
   test("연결 확인 only where there is a connection to check", () => {
     expect(canCheckToss({ connected: true, error: null })).toBe(true);
@@ -385,13 +389,6 @@ describe("⑥ 투자 설정 (DD 1935 §3-4, DD 2010 §4 / §6, DD 0059 §5, DD 0
     expect(canCheckToss({ connected: false, error: err("off", "x") })).toBe(false);
     // off with a connection on record (team-lead 1308, J7): nothing to check either
     expect(canCheckToss({ connected: true, error: err("off", "x") })).toBe(false);
-  });
-  test("why 실제 주문 cannot be turned on: one sentence, the first that applies (DD 0103-b B)", () => {
-    expect(modeReason(["toss_ip_blocked", "toss_off"])).toBe("지금은 토스증권에 연결할 수 없어서 실제 주문을 켤 수 없어요.");
-    expect(modeReason(["toss_never_ok", "toss_ip_blocked"])).toBe("토스증권이 접속을 막고 있어서 지금은 켤 수 없어요.");
-    expect(modeReason(["toss_not_connected"])).toBe("토스증권을 연결하고 시세 확인이 한 번 성공하면 켤 수 있어요.");
-    expect(modeReason(["toss_never_ok"])).toBe("토스증권을 연결하고 시세 확인이 한 번 성공하면 켤 수 있어요.");
-    expect(modeReason([])).toBeNull();
   });
   test("주문 모드's footer: the paper mode, open orders, and before B3 one reason whatever blocks it (DD 1238 §2)", () => {
     const paper = "모의 모드에서는 주문을 내지 않고, 팔았을 시점과 가격만 기록해요.";
@@ -436,5 +433,31 @@ describe("the symbol screen (DD 0914)", () => {
     expect(rows.every((r) => r.when === "11-27 00:45")).toBe(true);
     expect(alertRows([])).toEqual([]);
     expect(ALERTS_EMPTY).toBe("아직 알림이 없어요.");
+    // the not-watched screen's title is the app's, a state without a period (DD 2009 §2)
+    expect(NOT_WATCHED_TITLE).toBe("감시하지 않는 종목이에요");
+  });
+  test("the chart's input: the symbol, the server's sentence, levels in levelChart's shape, the currency by market", () => {
+    const chart = {
+      bars: [{ t: "2026-11-26", o: 32, h: 33, l: 31.5, c: 32.57, v: 1 }],
+      levels: [
+        { kind: "stop" as const, price: 25.8, label: "손절 $25.80 이하" },
+        { kind: "buyZone" as const, price: 30, hi: 31.5, label: "매수 검토 $30.00–$31.50" },
+      ],
+      asOf: "2026-11-26",
+      source: "yahoo" as const,
+      aria: "11월 26일 종가 32.57달러. RSI 48.",
+      foot: "기준 11월 26일 종가 · Yahoo(지연 시세) · B+",
+    };
+    const us = chartInputOf({ symbol: "SOXL", market: "US" }, chart);
+    expect(us).toEqual({ symbol: "SOXL", bars: chart.bars, levels: [{ kind: "stop", price: 25.8 }, { kind: "buyZone", price: 30, hi: 31.5 }], summary: "11월 26일 종가 32.57달러. RSI 48.", currency: "USD" });
+    expect(chartInputOf({ symbol: "005930", market: "KR" }, chart).currency).toBe("KRW");
+  });
+  test("the chart's foot in two items at its first \" · \" (DD 0816 §1): the basis, then the source with its grade", () => {
+    expect(footParts("기준 11월 26일 종가 · Yahoo(지연 시세) · B+")).toStrictEqual(["기준 11월 26일 종가 ·", "Yahoo(지연 시세) · B+"]);
+    expect(footParts("기준 11월 26일 종가 · 토스증권 · A")).toStrictEqual(["기준 11월 26일 종가 ·", "토스증권 · A"]);
+    // the words are the server's: the two items and one space give the foot back
+    expect(footParts("기준 11월 26일 종가 · 토스증권 · A")?.join(" ")).toBe("기준 11월 26일 종가 · 토스증권 · A");
+    expect(footParts("기준 11월 26일 종가")).toBeNull();
+    expect(footParts(" · B+")).toBeNull();
   });
 });

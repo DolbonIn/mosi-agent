@@ -412,3 +412,27 @@
   font-size: var(--t-body);
   color: var(--label-2);
 }
+/* the symbol screen's level chart (DD 0914 D1): the part's legend and picture, the chart's foot right under it, aligned
+   with the picture as the legend is (a list footer's type: footnote, --label-2) */
+.iv-chart-foot {
+  margin: 0;
+  padding-top: 8px;
+  font-size: var(--t-footnote);
+  line-height: 1.45;
+  color: var(--label-2);
+}
+/* its two items, each a box as ui/Invest's .ivitem (DD 0816 §1): a line breaks between them only */
+.iv-foot-item {
+  display: inline-block;
+}
+/* no chart: the server's note where the chart would be, at a section's text inset (DD 0914 A3, DD 0426): quiet is
+   footnote --label-2 without a mark; caution is the caution mark and subhead --label (.iv-notice-line's, as a row's) */
+.iv-chart-note {
+  margin: 0;
+  padding: 0 16px;
+}
+.iv-chart-note.is-quiet {
+  font-size: var(--t-footnote);
+  line-height: 1.45;
+  color: var(--label-2);
+}
