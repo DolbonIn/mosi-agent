@@ -30,7 +30,7 @@ import {
   type Tri,
 } from "@pickle/quant";
 import { deckCss, FA3 } from "./style";
-import { esc, figureParts, figureText, fill, narrowDots, REF_RE } from "./text";
+import { esc, figureParts, figureText, fill, narrowDots, REF_RE, unknownText } from "./text";
 import { presentCaptures } from "./validate";
 import type { DeckData, DeckFigure, DeckSpec, DeckStageHead, Slide, TableSlide } from "./types";
 
@@ -288,7 +288,9 @@ function body(c: Ctx, s: Slide, n: number): string {
     case "grid11": {
       const g = d.core11!;
       g.sources.forEach((x) => c.sources.add(x));
-      const r = grid11Svg(g.items, DECK_BOARD);
+      // an unknown cell keeps its name and basis; a value or as of that only says 확인 불가 / 자료 없음 is left out (DD 0301 1)
+      const items = g.items.map((it) => (it.signal === "unknown" ? { ...it, value: unknownText(true, it.value), asOf: unknownText(true, it.asOf) } : it));
+      const r = grid11Svg(items, DECK_BOARD);
       return `<div class="viz" data-viz="grid11" data-issues="${r.issues.length}">${r.svg}</div>`;
     }
     case "roe-pbr": {
@@ -305,7 +307,7 @@ function body(c: Ctx, s: Slide, n: number): string {
       const ch = flowChart(fl.chart, DECK_BOARD, { ...DECK_FLOWS, height: 416 - notesH });
       const met = fl.criteria.filter((k) => k.status === "met").length;
       const crit = fl.criteria
-        .map((k) => `<div class="cond"><div class="r">${triChip(k.status, "normal")}<span class="rule t-table">${esc(k.rule)}</span></div><span class="val t-table">${esc(k.value)}</span></div>`)
+        .map((k) => `<div class="cond"><div class="r">${triChip(k.status, "normal")}<span class="rule t-table">${esc(k.rule)}</span></div><span class="val t-table">${esc(unknownText(k.status === "unknown", k.value))}</span></div>`)
         .join("");
       return `<div class="fl-l viz" data-viz="chart" data-issues="${ch.issues.length}">${ch.svg}</div>${s.notes.length ? `<div class="fl-notes">${s.notes.map((x) => `<p class="t-body">${c.t(x)}</p>`).join("")}</div>` : ""}<div class="fl-r"><div class="t">${esc(fl.threshold.title)}</div><p class="formula t-body">${esc(fl.threshold.formula)}</p><p class="val t-body">${esc(fl.threshold.value)}</p><div class="d8"><div class="t">숏커버 5기준 · ${met}/${fl.criteria.length} ${TRI_WORD.met}</div>${crit}</div></div>`;
     }

@@ -8,7 +8,7 @@
  */
 import { DISCLAIMER, DISCLAIMER_PLAYBOOK } from "@pickle/quant";
 import { pageCheckExpression, type DomReport } from "./check";
-import { ChromeMissing, withChrome, type Page } from "./chrome";
+import { ChromeMissing, ChromeStartFailed, withChrome, type Page } from "./chrome";
 import { fontFileSrc, NO_FONT_FAIL, type DeckFont } from "./font";
 import { FONT_LICENCE, PAGE_H, PAGE_W, renderDeck } from "./render";
 import { FA3 } from "./style";
@@ -20,8 +20,10 @@ export const DECK_FILE_MAX = 10 * 1024 * 1024;
 /** the font face the PDF pass loads (deckCss) */
 export const DECK_FACE = "Noto Sans KR VF";
 
-/** the server's sentences when a deck is not made (DD words the last two; NO_FONT_FAIL is DD 0103-b F) */
+/** the server's sentences when a deck is not made (DD words the first and the last; NO_FONT_FAIL is DD 0103-b F) */
 export const NO_BROWSER_FAIL = "이 서버에 브라우저가 없어서 심층판을 만들지 못했어요.";
+/** Chrome is there but did not start, twice (lead 0348): a later request may work, so a retry is offered (words: DD) */
+export const BROWSER_START_FAIL = "브라우저가 시작되지 않아서 심층판을 만들지 못했어요.";
 export const CHECK_FAIL = "심층판이 검사를 통과하지 못해서 보내지 않았어요.";
 
 export interface SlideCheck {
@@ -202,6 +204,7 @@ export async function buildDeck(spec: DeckSpec, data: DeckData, o: BuildOptions)
     return { ok: true, pdf, html: archived, pngs, sheet, check };
   } catch (e) {
     if (e instanceof ChromeMissing) return { ok: false, reason: "browser", sentence: NO_BROWSER_FAIL, retry: false };
+    if (e instanceof ChromeStartFailed) return { ok: false, reason: "browser", sentence: BROWSER_START_FAIL, retry: true };
     throw e;
   }
 }

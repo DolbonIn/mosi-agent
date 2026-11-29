@@ -1,9 +1,12 @@
 /**
  * An already-installed Chrome, driven over the DevTools protocol with Bun's own WebSocket: no package, no download,
  * nothing installed (lead 0052). Each run gets a fresh temporary profile, runs headless, refuses every request that is
- * not file: or data:, and ends by closing the browser it started and only that one (lead 1438).
+ * not file: or data:, and ends by closing the browser it started and only that one (lead 1438). A Chrome that exits
+ * before its DevTools address is printed is started once more on another fresh profile; a second such exit fails the run
+ * as ChromeStartFailed (lead 0348). A Chrome that hangs is never started twice: the run's time bound ends it.
  */
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -109,6 +112,15 @@ export interface Page {
 }
 
 export class ChromeMissing extends Error {}
+/** Chrome exited before its DevTools address, twice, each time on a fresh profile (lead 0348) */
+export class ChromeStartFailed extends Error {}
+
+/** one Chrome on a fresh temporary profile (no await inside: see the retry) */
+function spawnChrome(chromePath: string) {
+  const tmp = mkdtempSync(join(tmpdir(), "pickle-deck-"));
+  const proc = Bun.spawn([chromePath, ...CHROME_FLAGS, `--user-data-dir=${join(tmp, "profile")}`, "about:blank"], { stdout: "ignore", stderr: "pipe" });
+  return { tmp, proc };
+}
 
 /**
  * Start Chrome, run `fn` with one page, and close it. `timeoutMs` bounds the whole run: past it the browser is killed
@@ -116,14 +128,27 @@ export class ChromeMissing extends Error {}
  */
 export async function withChrome<T>(chromePath: string, fn: (page: Page) => Promise<T>, timeoutMs = 90_000): Promise<T> {
   if (!(await Bun.file(chromePath).exists())) throw new ChromeMissing(chromePath);
-  const tmp = await mkdtemp(join(tmpdir(), "pickle-deck-"));
-  const proc = Bun.spawn([chromePath, ...CHROME_FLAGS, `--user-data-dir=${join(tmp, "profile")}`, "about:blank"], { stdout: "ignore", stderr: "pipe" });
+  let { tmp, proc } = spawnChrome(chromePath);
   let cdp: Cdp | null = null;
+  // set when the run ends (done, failed or out of time): a retry still on its way then starts nothing
+  let closed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const run = (async () => {
-      const wsUrl = await devtoolsUrl(proc.stderr);
-      cdp = await Cdp.open(wsUrl);
+      let start = await devtoolsUrl(proc.stderr);
+      if (start.url == null) {
+        // it is gone already: its profile goes, and one more start on a new one
+        const why = `Chrome exited before DevTools was ready: ${start.tail}`;
+        await proc.exited;
+        await rm(tmp, { recursive: true, force: true });
+        // the run may have ended meanwhile (out of time). Nothing awaits between this check and the start, so the run's
+        // end either came first (nothing starts) or comes after and closes the Chrome started here
+        if (closed) throw new Error(why);
+        ({ tmp, proc } = spawnChrome(chromePath));
+        start = await devtoolsUrl(proc.stderr);
+        if (start.url == null) throw new ChromeStartFailed(`${why} · then again: ${start.tail}`);
+      }
+      cdp = await Cdp.open(start.url);
       const c = cdp;
       const { targetId } = await c.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
       const { sessionId } = await c.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
@@ -167,6 +192,7 @@ export async function withChrome<T>(chromePath: string, fn: (page: Page) => Prom
     ]);
     return out;
   } finally {
+    closed = true;
     clearTimeout(timer);
     const c = cdp as Cdp | null;
     if (c) {
@@ -183,14 +209,17 @@ export async function withChrome<T>(chromePath: string, fn: (page: Page) => Prom
   }
 }
 
-/** Chrome prints its DevTools address on stderr: "DevTools listening on ws://127.0.0.1:PORT/devtools/browser/…" */
-async function devtoolsUrl(stderr: ReadableStream<Uint8Array>): Promise<string> {
+/**
+ * Chrome prints its DevTools address on stderr: "DevTools listening on ws://127.0.0.1:PORT/devtools/browser/…". `url` is
+ * null when stderr ends first (Chrome exited), with the last of what it printed in `tail`. A read that fails is thrown
+ */
+async function devtoolsUrl(stderr: ReadableStream<Uint8Array>): Promise<{ url: string } | { url: null; tail: string }> {
   const reader = stderr.getReader();
   const dec = new TextDecoder();
   let seen = "";
   for (;;) {
     const { value, done } = await reader.read();
-    if (done) throw new Error(`Chrome exited before DevTools was ready: ${seen.slice(-300)}`);
+    if (done) return { url: null, tail: seen.slice(-300) };
     seen += dec.decode(value, { stream: true });
     const m = /DevTools listening on (ws:\/\/\S+)/.exec(seen);
     if (m) {
@@ -198,7 +227,7 @@ async function devtoolsUrl(stderr: ReadableStream<Uint8Array>): Promise<string> 
       void (async () => {
         for (;;) if ((await reader.read()).done) break;
       })().catch(() => {});
-      return m[1]!;
+      return { url: m[1]! };
     }
   }
 }

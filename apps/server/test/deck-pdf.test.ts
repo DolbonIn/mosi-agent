@@ -2,13 +2,13 @@
 // Chrome tests run when Chrome is installed; the font tests that need the real file run when PICKLE_DECK_FONT names it
 // (QA passes the path through env only). PICKLE_DECK_SAMPLES_OUT, when set, receives the three samples' outputs.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { MAX_ATTACHMENT_BYTES } from "../src/archive";
-import { accepted, buildDeck, CHECK_FAIL, DECK_FACE, DECK_FILE_MAX, deckPages, NO_BROWSER_FAIL, pdfPageCount, pngSize, sheetHtml, type DeckBuild } from "../src/deck/build";
+import { accepted, BROWSER_START_FAIL, buildDeck, CHECK_FAIL, DECK_FACE, DECK_FILE_MAX, deckPages, NO_BROWSER_FAIL, pdfPageCount, pngSize, sheetHtml, type DeckBuild } from "../src/deck/build";
 import { pageCheckExpression, type DomReport } from "../src/deck/check";
-import { CHROME_FLAGS, DEFAULT_CHROME, withChrome } from "../src/deck/chrome";
+import { CHROME_FLAGS, ChromeStartFailed, DEFAULT_CHROME, withChrome } from "../src/deck/chrome";
 import { DECK_FONT_FAMILY, fontFacts, fontFileSrc, judgeFont, loadDeckFont, NO_FONT_FAIL, NO_FONT_ROW, type DeckFont } from "../src/deck/font";
 import { deckCss, FA3, FONT_LICENCE, LOCAL_FONT_SRC, renderDeck } from "../src/deck";
 import { DISCLAIMER } from "@pickle/quant";
@@ -84,9 +84,11 @@ describe("the deck's font (lead 0102 가; DD 0103-b E, F)", () => {
     const good = file("good.ttf", sfnt(GOOD));
     expect(await loadDeckFont(good)).toEqual({ ok: true, path: good, family: "Noto Sans KR", wght: [100, 900], bytes: sfnt(GOOD).length });
   });
-  test("the sentences, word for word (DD 0103-b E)", () => {
+  test("the sentences, word for word (DD 0103-b E; the browser's two, DD 0428-b ②)", () => {
     expect(NO_FONT_ROW).toBe("이 서버에는 글꼴 파일이 없어서 심층판을 만들지 않아요.");
     expect(NO_FONT_FAIL).toBe("이 서버에 글꼴 파일이 없어서 심층판을 만들지 못했어요.");
+    expect(BROWSER_START_FAIL).toBe("브라우저가 시작되지 않아서 심층판을 만들지 못했어요.");
+    expect(NO_BROWSER_FAIL).toBe("이 서버에 브라우저가 없어서 심층판을 만들지 못했어요.");
   });
   test("the PDF pass names the file by URL; the archived page names the font by local() only", () => {
     expect(fontFileSrc("/opt/fonts/Noto Sans KR.ttf")).toBe('url("file:///opt/fonts/Noto%20Sans%20KR.ttf") format("truetype")');
@@ -181,6 +183,96 @@ describe("building the deck: refused before any work when it cannot be made", ()
     const { spec, data } = deckFixture("a");
     expect(await buildDeck(spec, data, { ...opts, font: fakeFont })).toEqual({ ok: false, reason: "browser", sentence: NO_BROWSER_FAIL, retry: false });
   });
+});
+
+describe("a Chrome that exits before its DevTools address gets one more start, on a fresh profile (lead 0348)", () => {
+  /** a stand-in for Chrome: a shell script that logs each start's arguments (and its pid) and then does `body` */
+  const fake = (name: string, body: string) => {
+    const dir = join(tmp, name);
+    mkdirSync(dir, { recursive: true });
+    const exe = join(dir, "chrome");
+    writeFileSync(exe, `#!/bin/sh\necho "$$ $*" >> "${dir}/starts"\n${body}\n`);
+    chmodSync(exe, 0o755);
+    const starts = () => (existsSync(join(dir, "starts")) ? readFileSync(join(dir, "starts"), "utf8").trim().split("\n") : []);
+    const profiles = () => starts().map((l) => /--user-data-dir=(\S+)/.exec(l)?.[1] ?? "");
+    const pids = () => starts().map((l) => Number(l.split(" ")[0]));
+    return { dir, exe, starts, profiles, pids };
+  };
+  const gone = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  const fakeFont: DeckFont = { ok: true, path: join(tmp, "good.ttf"), family: "Noto Sans KR", wght: [100, 900], bytes: 1 };
+
+  test("exits twice: the run fails as ChromeStartFailed after exactly two starts, each on its own profile, both removed, the message holding what each printed; the build says so and offers a retry", async () => {
+    const f = fake("exits", 'echo "Failed to create a ProcessSingleton for your profile directory (synthetic, pid $$)" >&2\nexit 21');
+    let ran = false;
+    const err = await withChrome(f.exe, async () => (ran = true)).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(ChromeStartFailed);
+    expect(ran).toBe(false);
+    expect(f.starts().length).toBe(2);
+    const [pid1, pid2] = f.pids();
+    expect(String((err as Error).message)).toContain(`ProcessSingleton for your profile directory (synthetic, pid ${pid1})`);
+    expect(String((err as Error).message)).toContain(`then again: Failed to create a ProcessSingleton for your profile directory (synthetic, pid ${pid2})`);
+    const [p1, p2] = f.profiles();
+    expect(p1 && p2 && p1 !== p2).toBe(true);
+    expect([existsSync(dirname(p1!)), existsSync(dirname(p2!))]).toEqual([false, false]);
+    // the build: Chrome is there but did not start, so its own sentence, and a later request may work
+    const { spec, data } = deckFixture("a");
+    const before = f.starts().length;
+    expect(await buildDeck(spec, data, { name: "fixture-a", chrome: f.exe, generatedAt: "2026-11-26T23:12:00.000Z", font: fakeFont })).toEqual({ ok: false, reason: "browser", sentence: BROWSER_START_FAIL, retry: true });
+    expect(f.starts().length - before).toBe(2);
+    expect(BROWSER_START_FAIL).not.toBe(NO_BROWSER_FAIL);
+  });
+
+  test("hangs without a DevTools address: never started twice; the run's time bound ends it and its process", async () => {
+    const f = fake("hangs", "exec sleep 30");
+    const t0 = Date.now();
+    const err = await withChrome(f.exe, async () => 1, 1500).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(ChromeStartFailed);
+    expect(String((err as Error).message)).toContain("did not finish in 1500 ms");
+    expect(Date.now() - t0).toBeLessThan(8000);
+    await Bun.sleep(500);
+    expect(f.starts().length).toBe(1);
+    expect(gone(f.pids()[0]!)).toBe(true);
+    expect(existsSync(dirname(f.profiles()[0]!))).toBe(false);
+  }, 15_000);
+
+  test("the run ends while the first start is still on its way out: no second start, nothing left behind", async () => {
+    // the first start exits after its time bound has passed; a second start would hang
+    const f = fake("late", `if [ -e "${join(tmp, "late", "once")}" ]; then exec sleep 30; fi\n: > "${join(tmp, "late", "once")}"\nsleep 1\nexit 21`);
+    const err = await withChrome(f.exe, async () => 1, 300).then(() => null, (e: unknown) => e);
+    expect(String((err as Error).message)).toContain("did not finish in 300 ms");
+    await Bun.sleep(1500);
+    const pids = f.pids();
+    try {
+      expect(f.starts().length).toBe(1);
+      expect(existsSync(dirname(f.profiles()[0]!))).toBe(false);
+    } finally {
+      // a second start (only if the guard failed) is ended here, by the pid it logged
+      for (const pid of pids.slice(1)) if (!gone(pid)) process.kill(pid, "SIGKILL");
+    }
+  }, 10_000);
+
+  test.skipIf(!HAS_CHROME)("exits once, then starts: the run goes on in the second Chrome, on a profile of its own, and ends it", async () => {
+    const once = join(tmp, "once-then-chrome", "once");
+    const f = fake("once-then-chrome", `if [ ! -e "${once}" ]; then : > "${once}"; echo "first start exits (synthetic)" >&2; exit 21; fi\nexec "${CHROME}" "$@"`);
+    const r = await withChrome(f.exe, async (page) => ({ two: await page.evaluate<number>("1 + 1"), pid: page.pid, dir: page.dir }));
+    expect(r.two).toBe(2);
+    expect(f.starts().length).toBe(2);
+    const [p1, p2] = f.profiles();
+    expect(p1 && p2 && p1 !== p2).toBe(true);
+    // the page belongs to the second start: its pid and its profile's folder
+    expect(r.pid).toBe(f.pids()[1]!);
+    expect(dirname(r.dir)).toBe(dirname(p2!));
+    expect([existsSync(dirname(p1!)), existsSync(dirname(p2!))]).toEqual([false, false]);
+    expect(gone(r.pid)).toBe(true);
+  }, 60_000);
 });
 
 describe("the build's pieces", () => {

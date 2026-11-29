@@ -11,6 +11,15 @@ export const REF_RE = /\{([A-Za-z0-9_.:-]{1,40})\}/g;
 
 export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+/** a value that only says there is no value (DD 2236: one word, said once) */
+export const NO_VALUE = /^\s*(확인 불가|자료 없음)\s*$/;
+/**
+ * An unknown place's value or as of, blank when all it says is that there is none: the place's mark and word (◌ 확인
+ * 불가) say it once (DD 2236, the whole deck by DD 0301 1: the stage conditions, grid11's cells, the short-cover criteria).
+ * A known place's text, and the known part an unknown place carries ("2년물 > 상단 · 근원 CPI 확인 불가"), stay.
+ */
+export const unknownText = (unknown: boolean, v: string): string => (unknown && NO_VALUE.test(v) ? "" : v);
+
 /** a figure's parts: the number, and the estimate's 약 … (추정) around it (drawn smaller beside a hero number) */
 export function figureParts(f: DeckFigure): { pre: string; main: string; post: string } {
   const v = f.value;

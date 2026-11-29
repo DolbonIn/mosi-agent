@@ -3,10 +3,10 @@ import { describe, expect, test } from "bun:test";
 import { DISCLAIMER, DISCLAIMER_PLAYBOOK, kst, textW } from "@pickle/quant";
 import { inflateSync } from "node:zlib";
 import { chars, deckCss, fill, figureText, FONT_LICENCE, kstStamp, lintModelText, LOCAL_FONT_SRC, methodBars, renderDeck, validateDeck, type DeckFail, type DeckSpec, type Slide } from "../src/deck";
-import { ESCAPE_A_RULES, ESCAPE_D_RULES, RECOVERY_RULES, type Grid11Item, type Tri } from "@pickle/quant";
+import { ESCAPE_A_RULES, ESCAPE_D_RULES, RECOVERY_RULES, TRI_WORD, type Grid11Item, type Tri } from "@pickle/quant";
 import { deckStages, noteIdsFor } from "../src/deck/stages";
 import { nextLineHtml, valuePieces } from "../src/deck/render";
-import { narrowDots } from "../src/deck/text";
+import { narrowDots, unknownText } from "../src/deck/text";
 import { CAPTURE_SRC, noteNames } from "../src/deck/validate";
 import { escapeHead, gaugesOf, nextLines, recoveryHead, stageChanges, type Assessed, type InputKey, type Missing } from "../src/invest/stages";
 import { readFileSync } from "node:fs";
@@ -694,6 +694,47 @@ describe("the stage cell is the 투자 screen's (DD 1704 1·2·3)", () => {
     for (const p of pb) expect(p.html).not.toContain("자료 없음");
     const a4 = pb.map((p) => p.html.match(/<div class="cond" data-cond="A4">[\s\S]*?<span class="val t-table">([\s\S]*?)<\/span><\/div>/)).find(Boolean);
     expect(a4?.[1]).toBe("");
+  });
+  test("an unknown grid11 cell or short-cover criterion draws no value or as of that only says there is none (DD 0301 1)", () => {
+    // the rule, one copy (the stage conditions above use it too): only an unknown place, only a text that says nothing else
+    expect([unknownText(true, "확인 불가"), unknownText(true, " 자료 없음 "), unknownText(true, "근원 CPI 확인 불가"), unknownText(false, "자료 없음"), unknownText(true, "")]).toEqual(["", "", "근원 CPI 확인 불가", "자료 없음", ""]);
+    const { spec, data } = deckFixture("b");
+    // the input keeps the words (the fixtures are the deck's input, and a producer may send them: DD 0301 1)
+    const items = data.core11!.items;
+    expect(items.filter((i) => i.signal === "unknown").map((i) => [i.no, i.value, i.asOf])).toEqual([[6, "확인 불가", "자료 없음"], [10, "확인 불가", "자료 없음"], [11, "확인 불가", "자료 없음"]]);
+    const ps = pages(renderDeck(spec, data));
+    // grid11: each cell's name, value, basis and as of as drawn; an unknown cell keeps its name and basis, its value and as
+    // of rows are empty; a known cell draws what it was given
+    const grid = ps.find((p) => p.kind === "grid11")!;
+    const role = (cell: string, r: string) => textOf(cell.match(new RegExp(`data-role="${r}">([^<]*)</text>`))?.[1] ?? "(none)");
+    const cells = grid.html.split('<g data-no="').slice(1, 12).map((x) => [Number(x.slice(0, x.indexOf('"'))), role(x, "name"), role(x, "value"), role(x, "basis"), role(x, "as-of")]);
+    expect(cells).toEqual(items.map((i) => (i.signal === "unknown" ? [i.no, i.name, "", i.basis, ""] : [i.no, i.name, i.value, i.basis, i.asOf])));
+    expect(textOf(grid.html)).not.toContain("자료 없음");
+    // the short-cover criteria on both flows pages: the unknown one's value cell is empty, the others say theirs
+    const fl = ps.filter((p) => p.kind === "flows");
+    expect(fl.length).toBe(2);
+    for (const [k, p] of fl.entries()) {
+      const sym = spec.slides.filter((x) => x.kind === "flows")[k]! as Extract<Slide, { kind: "flows" }>;
+      const rows = [...p.html.matchAll(/<div class="cond"><div class="r">(<span class="chip[\s\S]*?)<span class="rule t-table">([\s\S]*?)<\/span><\/div><span class="val t-table">([\s\S]*?)<\/span><\/div>/g)].map((m) => [textOf(m[1]!), textOf(m[2]!), textOf(m[3]!)]);
+      const crit = data.flows![sym.symbol]!.criteria;
+      expect(crit.filter((c) => c.status === "unknown").map((c) => c.value)).toEqual(["자료 없음"]);
+      expect(rows).toEqual(crit.map((c) => [TRI_WORD[c.status], c.rule, c.status === "unknown" ? "" : c.value]));
+      expect(textOf(p.html)).not.toContain("자료 없음");
+    }
+    // only an unknown place: a known cell or criterion whose text says 확인 불가 / 자료 없음 keeps it (its status says
+    // something else; the deck draws what it was given, as the stage conditions do)
+    const odd = deckFixture("b");
+    odd.data.core11!.items[0] = { ...odd.data.core11!.items[0]!, value: "확인 불가", asOf: "자료 없음" };
+    odd.data.flows!.KOSPI!.criteria[0] = { ...odd.data.flows!.KOSPI!.criteria[0]!, value: "자료 없음" };
+    expect([odd.data.core11!.items[0]!.signal, odd.data.flows!.KOSPI!.criteria[0]!.status]).toEqual(["normal", "met"]);
+    const op = pages(renderDeck(odd.spec, odd.data));
+    const one = op.find((p) => p.kind === "grid11")!.html.split('<g data-no="')[1]!;
+    expect([role(one, "value"), role(one, "as-of")]).toEqual(["확인 불가", "자료 없음"]);
+    expect(op.filter((p) => p.kind === "flows")[0]!.html).toContain('<span class="val t-table">자료 없음</span>');
+    // (a): the one unknown cell (no. 6) too; its neighbours keep their values
+    const ga = pages(renderDeck(deckFixture("a").spec, deckFixture("a").data)).find((p) => p.kind === "grid11")!.html;
+    const six = ga.split('<g data-no="')[6]!;
+    expect([six.slice(0, 2), role(six, "value"), role(six, "as-of"), role(ga.split('<g data-no="')[5]!, "value")]).toEqual(['6"', "", "", deckFixture("a").data.core11!.items[4]!.value]);
   });
   test("a value breaks only between its pieces: split after each \" · \", the dot ending the piece before (DD 1704 4)", () => {
     expect(valuePieces("3.76%p · 6개월 최저보다 +0.41%p")).toEqual(["3.76%p ·", "6개월 최저보다 +0.41%p"]);

@@ -4,6 +4,7 @@
  * never say different things. Nothing here writes a stage, a count or a next word of its own.
  */
 import { escapeHead, gaugesOf, nextLines, recoveryHead, stageChanges, type Assessed, type InputKey, type Missing, type StageGauge, type StageHead } from "../invest/stages";
+import { unknownText } from "./text";
 import type { DeckCondition, DeckData, DeckStageHead } from "./types";
 
 export type DeckStages = NonNullable<DeckData["stages"]>;
@@ -21,9 +22,6 @@ export interface DeckStagesOptions {
   /** why an input is missing, for a head's pending line (the app's own reasons); none given: nothing is missing */
   missing?: (k: InputKey) => Missing;
 }
-
-/** a value that only says there is no value: the status cell says it already (DD 2236: one word, said once) */
-const NO_VALUE = /^\s*(확인 불가|자료 없음)\s*$/;
 
 const head = (h: StageHead): DeckStageHead => ({ text: h.text, ...(h.name ? { name: h.name } : {}), ...(h.pending ? { pending: h.pending } : {}) });
 
@@ -58,7 +56,7 @@ export function deckStages(s: Assessed, o: DeckStagesOptions): DeckStages {
   const conds = (cs: Assessed["a"]): DeckCondition[] =>
     cs.map((c) => {
       const v = o.values[c.id] ?? "";
-      return { id: c.id, rule: plain(c.rule), status: c.status, value: c.status === "unknown" && NO_VALUE.test(v) ? "" : v };
+      return { id: c.id, rule: plain(c.rule), status: c.status, value: unknownText(c.status === "unknown", v) };
     });
   const quiet = () => null;
   // moved() reads a head's text, stage and floor, none of which depends on why an input is missing
