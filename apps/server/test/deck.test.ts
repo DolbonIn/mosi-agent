@@ -1184,3 +1184,48 @@ describe("deck-3c-1: the tabs in order, grid11's bases, what a picture cuts, 서
     expect(validateDeck(three.spec, three.data).filter((f) => f.rule === "B2-server").map((f) => `${f.n} ${f.what}`)).toEqual([`3 note: ${what}`, `11 note: ${what}`]);
   });
 });
+
+describe("deck-3c-2b: a two-column table takes six of the twelve columns, eight when its widest pair does not fit (DD 2021, 1729 G)", () => {
+  const { spec, data } = deckFixture("a");
+  const at = spec.slides.findIndex((s) => s?.kind === "table");
+  const cols2 = [{ key: "a", label: "항목" }, { key: "b", label: "값", align: "right" as const }];
+  const width = (s: Partial<TableSlide>) => {
+    const html = renderSlide(spec, data, { ...(spec.slides[at] as TableSlide), ...s } as Slide, at + 1, spec.slides.length);
+    return /<table class="tbl[^"]*"(?: style="width:(\d+)px")?>/.exec(html)?.[1] ?? "page";
+  };
+  /** a pair as drawn: each cell's text at 18 px and 28 px of padding a cell */
+  const pair = (a: string, b: string) => textW(a, 18) + textW(b, 18) + 56;
+
+  test("a name and its value: 564 px; a pair past it: 760 px, the value counted as drawn and the padding with it; a head past it too", () => {
+    // real-6's 6·7·9·19장 꼴: short names and values
+    expect(width({ columns: cols2, rows: [{ a: "코스피", b: "{kospi}" }, { a: "VIX", b: "{vix}" }] })).toBe("564");
+    // a name that, beside {amp_a} as drawn (약 ±1.5%(추정)), just passes 564: as written ({amp_a}) or without the padding it would not
+    const drawn = figureText(data.figures.amp_a!);
+    let name = "하이일드 스프레드";
+    while (pair(name, drawn) <= 564) name += "가";
+    expect([pair(name, drawn) > 564, pair(name, "{amp_a}") <= 564, pair(name, drawn) - 56 <= 564]).toEqual([true, true, true]);
+    expect(width({ columns: cols2, rows: [{ a: "코스피", b: "{kospi}" }, { a: name, b: "{amp_a}" }] })).toBe("760");
+    // the heads count as a pair at 15 px
+    let label = "지표 이름";
+    while (textW(label, 15) + textW("값", 15) + 56 <= 564) label += "가";
+    expect(width({ columns: [{ key: "a", label }, cols2[1]!], rows: [{ a: "코스피", b: "{kospi}" }] })).toBe("760");
+    // heads are 15 px, not 18: a head that would pass at 18 stays at six
+    let at15 = "지표 이름";
+    while (textW(at15, 18) + textW("값", 18) + 56 <= 564) at15 += "가";
+    expect(textW(at15, 15) + textW("값", 15) + 56 <= 564).toBe(true);
+    expect(width({ columns: [{ key: "a", label: at15 }, cols2[1]!], rows: [{ a: "코스피", b: "{kospi}" }] })).toBe("564");
+    // a head's unit is part of it: "값 (원)" — the label alone fits, with its unit it does not
+    let named = "지표 이름";
+    while (textW(named, 15) + textW("값 (원)", 15) + 56 <= 564) named += "가";
+    expect([textW(named, 15) + textW("값", 15) + 56 <= 564, textW(named, 15) + textW("값 (원)", 15) + 56 > 564]).toEqual([true, true]);
+    expect(width({ columns: [{ key: "a", label: named }, { ...cols2[1]!, unit: "원" }], rows: [{ a: "코스피", b: "{kospi}" }] })).toBe("760");
+  });
+
+  test("three columns and a two-column appendix span the page as before", () => {
+    expect(width({})).toBe("page");
+    expect((spec.slides[at] as TableSlide).columns.length).toBe(3);
+    const apx = spec.slides.findIndex((s) => s?.kind === "appendix");
+    const html = renderSlide(spec, data, { ...(spec.slides[apx] as TableSlide), columns: cols2, rows: [{ a: "코스피", b: "{kospi}" }] } as Slide, apx + 1, spec.slides.length);
+    expect(html).toContain('<table class="tbl apx"><thead>');
+  });
+});

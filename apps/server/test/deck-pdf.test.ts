@@ -14,6 +14,7 @@ import { deckCss, FA3, FONT_LICENCE, LOCAL_FONT_SRC, renderDeck } from "../src/d
 import { DISCLAIMER } from "@pickle/quant";
 import { narrowDots } from "../src/deck/text";
 import { deckFixture, DOT_PNG, synthCapture } from "./deck-fixtures";
+import type { Slide, TableSlide } from "../src/deck/types";
 
 const CHROME = process.env.PICKLE_DECK_CHROME || DEFAULT_CHROME;
 const HAS_CHROME = existsSync(CHROME);
@@ -764,5 +765,85 @@ describe.skipIf(!HAS_CHROME || !FONT_PATH)("the three samples, built (DD 0059 §
       expect(pngSize(r.sheet!)).toEqual({ width: 2064, height: 1200 });
     },
     90_000,
+  );
+});
+
+// ---- deck-3c-2b: the gauges' gap, the board's note, the hero's lines, no lone last word, a two-column table (DD 1729 C, D,
+// J, (나), G; DD 2021)
+
+/** in Chrome: each selector's elements, each element's lines (the text of a line: its characters by their line box);
+ * `css` goes in after the deck's own rules */
+async function linesIn(html: string, selectors: string[], css = ""): Promise<string[][][]> {
+  return withChrome(CHROME, async (page) => {
+    const f = `${page.dir}/p.html`;
+    await Bun.write(f, css ? html.replace("</style>", `${css}</style>`) : html);
+    await page.viewport(1280, 720);
+    await page.goto(`file://${f}`);
+    await page.evaluate("document.fonts.ready.then(() => true)");
+    return page.evaluate<string[][][]>(`${JSON.stringify(selectors)}.map((sel) => [...document.querySelectorAll(sel)].map((el) => {
+      const out = [];
+      let top = null;
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let t = walk.nextNode(); t; t = walk.nextNode()) for (let i = 0; i < t.data.length; i++) {
+        const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1);
+        const b = [...r.getClientRects()].find((x) => x.width > 0);
+        if (b && (top === null || Math.abs(b.top - top) > 4)) { out.push(""); top = b.top; }
+        if (out.length) out[out.length - 1] += t.data[i];
+      }
+      return out.map((l) => l.trim());
+    }))`);
+  });
+}
+
+describe.skipIf(!HAS_CHROME)("deck-3c-2b: the gauges' gap, the board's note and a two-column table, in Chrome (DD 1729 C, D, G; DD 2021)", () => {
+  test(
+    "24 px between a condition and its value on both gauges slides; the board's note 24 px under its last gauge; a two-column table 564 px at the left; the hero's title balanced and every body text pretty, its ties still unbroken (no font needed)",
+    async () => {
+      const { spec, data } = deckFixture("a");
+      const at = spec.slides.findIndex((s) => s?.kind === "table");
+      spec.slides[at] = { ...(spec.slides[at] as TableSlide), columns: [{ key: "a", label: "항목" }, { key: "b", label: "값", align: "right" }], rows: [{ a: "코스피", b: "{kospi}" }, { a: "VIX", b: "{vix}" }] };
+      const g = await withChrome(CHROME, async (page) => {
+        const f = `${page.dir}/p.html`;
+        await Bun.write(f, renderDeck(spec, data));
+        await page.viewport(1280, 720);
+        await page.goto(`file://${f}`);
+        return page.evaluate<{ conds: [number, number][]; noteGap: number; table: [number, number] | null; hero: string; body: string[]; ties: string[] }>(`(() => {
+          const r = (e) => e.getBoundingClientRect();
+          const conds = [...document.querySelectorAll(".gg-list .cond")].map((c) => [Math.round(r(c.querySelector(".rule")).left - r(c).left), Math.round(r(c.querySelector(".val")).left - r(c.querySelector(".rule")).right)]);
+          const sb = document.querySelector(".sb-r");
+          const noteGap = Math.round(r(sb.querySelector(".sb-note")).top - r([...sb.querySelectorAll(".gauge.row")].pop()).bottom);
+          const t = [...document.querySelectorAll("table.tbl")].find((x) => x.style.width);
+          const cs = (e, k) => getComputedStyle(e).getPropertyValue(k);
+          const body = [...new Set([...document.querySelectorAll(".t-body")].map((e) => cs(e, "text-wrap-style")))];
+          const ties = [...new Set([...document.querySelectorAll(".t-body .tie")].map((e) => cs(e, "text-wrap-mode")))];
+          return { conds, noteGap, table: t ? [Math.round(r(t).left), Math.round(r(t).width)] : null, hero: cs(document.querySelector(".hero h1"), "text-wrap-style"), body, ties };
+        })()`);
+      });
+      // the chip's column (104) and the gap before the rule, then the gap before the value: every row of both slides
+      expect(g.conds.length).toBeGreaterThanOrEqual(8);
+      expect([...new Set(g.conds.map((c) => c.join(",")))]).toEqual(["128,24"]);
+      expect(g.noteGap).toBe(24);
+      expect(g.table).toEqual([64, 564]);
+      // the wrap styles as Chrome reads them (their lines, with the deck's font, are the next describe's)
+      expect([g.hero, g.body, g.ties]).toEqual(["balance", ["pretty"], ["nowrap"]]);
+    },
+    60_000,
+  );
+});
+
+describe.skipIf(!HAS_CHROME || !FONT_PATH)("deck-3c-2b: the hero's title in even lines and no body text on a lone last word, with the deck's font (DD 1729 J, (나); DD 2021)", () => {
+  test(
+    "real-6's title and its 4장 note, and fixture a's 12장 note: with the wrap styles off a word is left alone (the case is real); as built, never",
+    async () => {
+      const { spec, data } = deckFixture("a");
+      spec.slides[0] = { ...spec.slides[0], headline: "방어 준비와 회복 신호가 함께 있는 장세예요" } as Slide;
+      spec.slides[10] = { ...spec.slides[10], note: "조건별 충족 여부는 게이지에서 확인해 주세요." } as Slide;
+      const html = renderDeck(spec, data).replace(`src:${LOCAL_FONT_SRC}`, `src:${fontFileSrc(FONT_PATH!)}`);
+      const sels = [".hero h1", ".gg-side .note"];
+      const off = await linesIn(html, sels, ".t-body,.hero h1{text-wrap:wrap !important}");
+      expect(off).toEqual([[["방어 준비와 회복 신호가 함께 있는", "장세예요"]], [["조건별 충족 여부는 게이지에서 확인해", "주세요."], ["R3가 켜지기 전에는 추세 회복으로 보지", "않아요."]]]);
+      expect(await linesIn(html, sels)).toEqual([[["방어 준비와 회복 신호가", "함께 있는 장세예요"]], [["조건별 충족 여부는 게이지에서", "확인해 주세요."], ["R3가 켜지기 전에는 추세 회복으로", "보지 않아요."]]]);
+    },
+    60_000,
   );
 });

@@ -57,7 +57,8 @@ h1,h2,p{margin:0}
 .foot{position:absolute;left:64px;top:676px;width:1152px;height:44px;border-top:1.5px solid ${c.rule}}
 .foot>span{position:absolute;top:9px;font-size:14px;line-height:18px;color:${c.foot};white-space:nowrap;letter-spacing:-.2px}
 .foot .l{left:0}.foot .r{right:0}
-.t-body{font-size:19px;line-height:1.42;letter-spacing:-.3px}
+/* DD 2021 (1729 (나)): no body text ends on a lone word (4장's card note left 주세요. alone) */
+.t-body{font-size:19px;line-height:1.42;letter-spacing:-.3px;text-wrap:pretty}
 .t-table{font-size:15px}
 .dot{display:inline-block}
 .nw{white-space:nowrap}
@@ -77,7 +78,7 @@ mark.hl{background:${c.marker};color:inherit;padding:0 .08em;-webkit-box-decorat
 /* hero */
 .hero{position:absolute;left:64px;top:128px;width:1152px}
 .hero .k{font-size:17px;font-weight:800;letter-spacing:2.2px;line-height:20px;color:${c.mute}}
-.hero h1{margin-top:22px;font-size:72px;font-weight:900;letter-spacing:-3.4px;line-height:1.1;color:${c.ink}}
+.hero h1{margin-top:22px;font-size:72px;font-weight:900;letter-spacing:-3.4px;line-height:1.1;color:${c.ink};text-wrap:balance}
 .hero .lead{margin-top:28px;width:1000px;font-size:25px;font-weight:500;letter-spacing:-.6px;line-height:1.5;color:${c.ink2}}
 /* numbers3 */
 .n3{display:grid;grid-template-columns:repeat(3,368px);column-gap:24px;padding-top:28px}
@@ -103,11 +104,13 @@ mark.hl{background:${c.marker};color:inherit;padding:0 .08em;-webkit-box-decorat
 .gauge .h{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
 .gauge .h .name{font-weight:700;color:${c.ink}}
 .gauge .h .count{font-size:26px;font-weight:800;letter-spacing:-.6px;color:${c.ink}}
-.sb-note{position:absolute;left:0;bottom:0;width:662px;font-weight:500;color:${c.ink2}}
+/* DD 1729 D: the note 24 px under the last gauge, not on the floor */
+.sb-r>.gauge.row:last-of-type{margin-bottom:0}
+.sb-note{margin-top:24px;width:662px;font-weight:500;color:${c.ink2}}
 /* gauges: the condition list takes the left eight columns (A5/A6 rules run to fifty characters), the gauges and what
    the next stage needs the right four */
 .gg-list{position:absolute;left:0;top:0;width:760px}
-.gg-list .cond{display:grid;grid-template-columns:104px 1fr var(--val,176px);column-gap:12px;align-items:start;padding:6px 0;border-top:1px solid ${c.rule2}}
+.gg-list .cond{display:grid;grid-template-columns:104px 1fr var(--val,176px);column-gap:24px;align-items:start;padding:6px 0;border-top:1px solid ${c.rule2}}
 .gg-list .cond:last-child{border-bottom:1px solid ${c.rule2}}
 .gg-list .cond .chip{margin-top:-2px;justify-self:start}
 .gg-list .cond .val{text-align:right}

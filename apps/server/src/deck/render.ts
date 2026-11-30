@@ -230,6 +230,21 @@ function figureCell(c: Ctx, cell: string): { html: string; figure: boolean } {
   return { html: c.t(cell), figure: false };
 }
 
+/**
+ * DD 2021 (1729 G): a two-column table (a name and its value) takes six of the twelve columns, at the left, and eight
+ * when its widest pair does not fit six (cells at 18 px, heads at 15 px, 28 px of padding a cell); any other table and
+ * the appendix span the page
+ */
+function tableWidth(c: Ctx, s: TableSlide): number | null {
+  if (s.kind !== "table" || s.columns.length !== 2) return null;
+  // a cell as drawn: fill gives a bare {id} its figure's text ({amp_a} → 약 ±1.5%(추정)), as the table shows it
+  const plain = (cell: string) => fill(cell, c.data.figures, c.words).plain;
+  const pair = (w: (key: string) => number) => s.columns.reduce((n, col) => n + w(col.key) + 28, 0);
+  const head = s.columns.reduce((n, col) => n + textW(`${col.label}${col.unit ? ` (${col.unit})` : ""}`, 15) + 28, 0);
+  const widest = Math.max(head, ...s.rows.map((r) => pair((k) => textW(plain(String(r[k] ?? "")), 18))));
+  return widest > span(6) ? span(8) : span(6);
+}
+
 function table(c: Ctx, s: TableSlide): string {
   const apx = s.kind === "appendix";
   const cols = s.columns;
@@ -248,7 +263,8 @@ function table(c: Ctx, s: TableSlide): string {
     }
     return `<tr${s.highlightRow === i ? ' class="hi"' : ""}>${tds.join("")}</tr>`;
   });
-  return `<table class="tbl${apx ? " apx" : ""}"><thead><tr>${head}${apx ? "<th>출처</th>" : ""}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+  const w = tableWidth(c, s);
+  return `<table class="tbl${apx ? " apx" : ""}"${w ? ` style="width:${w}px"` : ""}><thead><tr>${head}${apx ? "<th>출처</th>" : ""}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
 }
 
 /** each kind's body (DD 1935 §5-2) */
