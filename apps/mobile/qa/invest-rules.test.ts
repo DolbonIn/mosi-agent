@@ -48,6 +48,8 @@ import {
   realRefusal,
   realSheetLead,
   REAL_BUSY_LABEL,
+  REAL_CONFIRM_HINT,
+  REAL_CONFIRM_LABEL,
   REAL_HOLD_LABEL,
   REAL_SHEET_TITLE,
   TOSS_AUTH_FOOT,
@@ -384,6 +386,9 @@ describe("⑥ 투자 설정 (DD 1935 §3-4, DD 2010 §4 / §6, DD 0059 §5, DD 0
     expect(REAL_SHEET_TITLE).toBe("실제 주문을 켤까요?");
     expect(REAL_HOLD_LABEL).toBe("길게 눌러 켜기");
     expect(REAL_BUSY_LABEL).toBe("기기 키로 서명하는 중");
+    // after one tap (DD 1723): active, the object not said again (the title says it), short enough for 320 x 1.3
+    expect(REAL_CONFIRM_LABEL).toBe("한 번 더 누르면 켜요");
+    expect(REAL_CONFIRM_HINT).toBe("길게 누르거나, 두 번 눌러 확인해요");
     expect(realSheetLead("모시")).toBe("손절선에 닿으면 모시가 토스증권에 매도 주문을 내요. 아래 종목만 해당해요.");
     expect(realSheetLead("하늘")).toBe("손절선에 닿으면 하늘이 토스증권에 매도 주문을 내요. 아래 종목만 해당해요.");
   });

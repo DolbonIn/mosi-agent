@@ -9,7 +9,7 @@ import { presentAddSymbol } from "./AddSymbolSheet";
 import { useModeCapsule } from "./mode";
 import { NoticeRow } from "./NoticeRow";
 import { EmptySection, routeClass, RuleGroup, rulesFootNode, WatchRow } from "./rows";
-import { phoneNotice, ruleGroups, watchNotice } from "./rules";
+import { phoneNotice, ruleGroups, STAGES_TITLE, watchNotice } from "./rules";
 import type { InvestOverview, InvestStages } from "@pickle/protocol";
 import "./invest.css";
 
@@ -24,9 +24,10 @@ import "./invest.css";
  * The top bar says the order mode; pressed, it opens ⑥ 투자 설정 at 주문 모드 (DD 1935 §3-1, DD 2008 §1's next part).
  * ⑥ is the last row before the A17 sentence.
  *
- * A watched symbol's row opens its screen (InvestSymbolScreen: the same route with `{ symbol }`, DD 0914).
+ * A watched symbol's row opens its screen (InvestSymbolScreen: the same route with `{ symbol }`, DD 0914). ①'s row
+ * under the board opens `11지표와 단계 조건` (InvestStagesScreen, DD 0059 §1-3/§1-4).
  *
- * Not here yet (next parts): 11지표 자세히, ⑤ 덱 and the live-order sheet.
+ * Not here yet (next part): ⑤ 덱. The real-order sheet is ⑥ 투자 설정's (RealSheet).
  */
 export function InvestScreen({ route }: ScreenProps) {
   const visible = useRouteVisible(route.key);
@@ -66,10 +67,14 @@ export function InvestScreen({ route }: ScreenProps) {
 // ───────────────────────────── ① 시장 단계 ─────────────────────────────
 
 /**
- * ① (DD 1935 §3-2, DD 0141): ui/Invest's board, the one part the chat's reports draw too, as the section's one row.
+ * ① (DD 1935 §3-2, DD 0141): ui/Invest's board, the one part the chat's reports draw too, as the section's first row.
  * With no board to draw (off, none, a kind this app does not know) it is an empty section, as 보고서's (DD 0055 §1):
  * the title and, as its footnote, the line IvStages would draw (ui/Invest's stageEmptyLine: null when it draws the
  * board; the rule is ui/Invest's alone).
+ *
+ * Under a board, the row `11지표와 단계 조건` (1935's `11지표 자세히`, renamed; DD 0059 §1-3) is the one way to that
+ * screen: the board itself is not pressable (DD 0058 §2: no press look, no second way, no open while scrolling). The
+ * empty section opens nothing.
  */
 function StageSection({ stages }: { stages: InvestStages | null }) {
   const line = stageEmptyLine(stages);
@@ -86,6 +91,12 @@ function StageSection({ stages }: { stages: InvestStages | null }) {
           <IvStages stages={stages} />
         </div>
       </div>
+      <ListRow
+        title={STAGES_TITLE}
+        layoutId="iv-stages-row"
+        className="iv-stages-link"
+        onClick={() => nav.push("invest-stages", undefined, { titleLayoutId: "iv-stages-row" })}
+      />
     </ListSection>
   );
 }

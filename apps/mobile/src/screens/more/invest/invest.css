@@ -373,6 +373,14 @@
   color: var(--label-2);
 }
 
+/* `11지표와 단계 조건`'s 계산 방법 (DD 0426 §4): one operational definition a row, in the server's words */
+.iv-method-line {
+  margin: 0;
+  font-size: var(--t-subhead);
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
 /* the real-order sheet (DD 1935 §3-5, DD 2044 §4): the app's first sentence, the server's list and its footnotes, the
    conditions a subhead line each, all at the rows' text inset (16); the server's refusal above 길게 눌러 켜기 and 취소 */
 .iv-real {

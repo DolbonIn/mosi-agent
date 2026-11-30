@@ -1,7 +1,7 @@
 import { apiDelete, apiGet, apiPatch, apiPost, type ApiOptions } from "../../../api/client";
 import { uuid } from "../../../api/endpoints";
 import { signApproval } from "@pickle/vault/client";
-import type { InvestOverview, InvestRealEnable, InvestRealPreview, InvestRuleChanges, InvestRuleDraft, InvestRulePreview, InvestSettingsPatch, InvestSettingsView, InvestSymbolDetail, InvestTossStatus } from "@pickle/protocol";
+import type { InvestOverview, InvestRealEnable, InvestRealPreview, InvestRuleChanges, InvestRuleDraft, InvestRulePreview, InvestSettingsPatch, InvestSettingsView, InvestStagesDetail, InvestSymbolDetail, InvestTossStatus } from "@pickle/protocol";
 import { ruleChanges } from "./rules";
 
 /**
@@ -13,6 +13,8 @@ import { ruleChanges } from "./rules";
 const enc = encodeURIComponent;
 
 export const overview = (opts?: ApiOptions) => apiGet<InvestOverview>("/api/invest", opts);
+/** `11지표와 단계 조건` (DD 0059 §1-4): the board, the 11 rows, the condition groups and the method lines */
+export const stagesDetail = (opts?: ApiOptions) => apiGet<InvestStagesDetail>("/api/invest/stages", opts);
 /** one watched symbol (its screen, DD 0914): its row, rules, last 5 alerts and chart; 404 not_watched once it is not */
 export const symbolDetail = (symbol: string, opts?: ApiOptions) => apiGet<InvestSymbolDetail>(`/api/invest/symbols/${enc(symbol)}`, opts);
 // an edit's preview is of the changes PATCH will send (the server reads `changes` against the rule; the draft rides along)

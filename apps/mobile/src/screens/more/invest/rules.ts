@@ -10,11 +10,13 @@ import type {
   InvestRulePreview,
   InvestRuleRow,
   InvestSettingsView,
+  InvestStagesDetail,
   InvestSymbolDetail,
   InvestSymbolRow,
   InvestWatch,
 } from "@pickle/protocol";
 import type { ChartInput } from "../../../ui/investChartFit";
+import { STAGE_UNKNOWN, stageEmptyLine } from "../../../ui/Invest";
 
 /**
  * What the 투자 screen decides itself (everything it shows as a number or a rule sentence is the server's text):
@@ -326,6 +328,10 @@ export function modeFoot(s: Pick<InvestSettingsView, "mode" | "openOrders" | "re
 export const REAL_SHEET_TITLE = "실제 주문을 켤까요?";
 export const REAL_HOLD_LABEL = "길게 눌러 켜기";
 export const REAL_BUSY_LABEL = "기기 키로 서명하는 중";
+/** the button after one tap (ui/Button confirm: a second tap within 3 s, or the hold): what the person does, in the
+ * active voice of the app's other confirms (지워요 · 로그아웃해요); the title already says what (DD 1723) */
+export const REAL_CONFIRM_LABEL = "한 번 더 누르면 켜요";
+export const REAL_CONFIRM_HINT = "길게 누르거나, 두 번 눌러 확인해요";
 export const realSheetLead = (agentName: string) => `손절선에 닿으면 ${josa(agentName, "이가")} 토스증권에 매도 주문을 내요. 아래 종목만 해당해요.`;
 
 /**
@@ -431,3 +437,27 @@ export function chartInputOf(row: Pick<InvestSymbolRow, "symbol" | "market">, ch
     currency: row.market === "KR" ? "KRW" : "USD",
   };
 }
+
+// ───────────────────────────── `11지표와 단계 조건` (DD 0059 §1-4) ─────────────────────────────
+
+/** the screen's title and ①'s row that opens it (DD 0059 §1-3: 1935's `11지표 자세히`, renamed) */
+export const STAGES_TITLE = "11지표와 단계 조건";
+export const CORE11_TITLE = "핵심 11지표";
+export const METHOD_TITLE = "계산 방법";
+
+/**
+ * Whether GET /api/invest/stages carried the 11 rows and the three groups (the server sends them once there is a
+ * judgment; core11 empty: off, none, a judgment gone between two reads). Whether ① draws a board is ui/Invest's rule
+ * (drawable / stageEmptyLine), asked by the screen.
+ */
+export const hasStageRows = (d: Pick<InvestStagesDetail, "core11" | "groups">): boolean =>
+  Array.isArray(d.core11) && d.core11.length > 0 && Array.isArray(d.groups);
+
+/**
+ * The one line `11지표와 단계 조건` draws under 핵심 11지표 in place of the rows, or null to draw them. With no board on ①,
+ * ①'s own line (ui/Invest's stageEmptyLine: the server's off / none sentence, STAGE_UNKNOWN for a kind this app does
+ * not know or a judgment short of a part), even when rows came: rows never stand under a board ① does not draw. A
+ * drawn board whose rows did not come (a judgment gone between two reads): STAGE_UNKNOWN.
+ */
+export const stagesLine = (d: Pick<InvestStagesDetail, "stages" | "core11" | "groups">): string | null =>
+  stageEmptyLine(d.stages) ?? (hasStageRows(d) ? null : STAGE_UNKNOWN);

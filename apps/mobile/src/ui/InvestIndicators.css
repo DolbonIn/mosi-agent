@@ -1,0 +1,98 @@
+/* 투자's indicator and condition rows (DD 0059 §1-4, DD 0058): list rows that grow with their lines. Every size follows
+   --text-scale; nothing is under 13px. The colour rides on the marks and the words only (DD 2224): ui/Invest's .ivsig
+   and .sigmark colour themselves by their signal. */
+
+.ivi-row .list-row-main {
+  align-items: flex-start;
+  padding-block: 12px;
+}
+
+/* an indicator: name and value, then the judgment, then the basis (over ui/List's row: two classes) */
+.ivi-row .ivi-main {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+.ivi-main > p {
+  margin: 0;
+  word-break: keep-all;
+}
+/* the name and the value on one line while both fit; else the value under the name, at the right */
+.ivi-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  font-size: var(--t-body);
+  line-height: 1.35;
+}
+.ivi-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ivi-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  text-align: right;
+}
+/* the mark and the word (15, 400, the signal's colour: DD 0058 §1) and the reason in --label-2 */
+.ivi-reason {
+  font-size: var(--t-subhead);
+  line-height: 1.4;
+  color: var(--label-2);
+}
+/* the mark, the word and the " ·" after them are one box: the line breaks after the " · " (a space before "·" in a
+   nowrap box runs past the line in WebKit; pre keeps it in: memory webkit-nowrap-span-ends) */
+.ivi-judged {
+  white-space: pre;
+}
+.ivi-basis {
+  font-size: var(--t-footnote);
+  line-height: 1.4;
+  color: var(--label-2);
+}
+
+/* a condition: its words at the left, its state at the right of the first line; the figures under both */
+.ivi-row .ivi-cond-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.ivi-cond-text {
+  font-size: var(--t-subhead);
+  line-height: 1.4;
+  word-break: keep-all;
+}
+/* a block, so the cell's narrow rule (pretty off) reaches its lines */
+.ivi-cond-words {
+  display: block;
+}
+/* text with its mark on the line (a flex box would take its baseline from the mark) */
+.ivi-state {
+  white-space: nowrap;
+  font-size: var(--t-subhead);
+  line-height: 1.4;
+  color: var(--label-2);
+}
+.ivi-state .sigmark {
+  margin-right: 0.3em;
+}
+.ivi-state[data-state="met"],
+.ivi-state[data-state="met"] .sigmark {
+  color: var(--label);
+}
+.ivi-state[data-group="worse"] .sigmark[data-signal="risk"] {
+  color: var(--caution);
+}
+.ivi-state[data-group="severe"] .sigmark[data-signal="risk"] {
+  color: var(--danger);
+}
+.ivi-detail {
+  grid-column: 1 / -1;
+  font-size: var(--t-footnote);
+  line-height: 1.4;
+  color: var(--label-2);
+  word-break: keep-all;
+}

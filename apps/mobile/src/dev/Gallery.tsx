@@ -19,6 +19,7 @@ import { BlurGroup, Glass } from "../ui/Glass";
 import { R } from "../ui/geometry";
 import { Icon, ICON_NAMES } from "../ui/Icon";
 import { IvDisclaimer, IvFoot, IvHero, IvRow, IvRows, IvStages, ModeWord, SignalLabel } from "../ui/Invest";
+import { IvCondRow, IvCoreRow } from "../ui/InvestIndicators";
 import { LargeTitle } from "../ui/LargeTitle";
 import { List, ListRow } from "../ui/List";
 import { Odometer } from "../ui/Odometer";
@@ -31,6 +32,7 @@ import { copy } from "../ui/Text";
 import { TextField } from "../ui/TextField";
 import { Toggle } from "../ui/Toggle";
 import { estimate, footLine, krw, kstWithEastern, pct, pp, rate, shares, usd, type Signal } from "@pickle/quant";
+import { CORE_SAMPLES, COND_SAMPLES } from "./indicatorStates";
 import { STAGE_STATES } from "./stageStates";
 import { InvestStopCardView } from "../screens/chat/cards/InvestCards";
 import { STOP_STATES } from "../screens/chat/cards/stopStates";
@@ -785,6 +787,22 @@ export default function Gallery() {
                   <IvStages stages={st.stages} />
                 </div>
               </div>
+            </List>
+          ))}
+        </div>
+      </Section>
+      <Section id="invest-indicators" title="투자 · 11지표와 조건 행" note="값은 모두 합성 값이에요." bare>
+        <div className="gal-stack">
+          <List header={<h3 className="list-section-title">핵심 11지표</h3>} className="gal-indicators" label="핵심 11지표">
+            {CORE_SAMPLES.map((r) => (
+              <IvCoreRow key={r.no} row={r} />
+            ))}
+          </List>
+          {COND_SAMPLES.map((g) => (
+            <List key={g.title} header={<h3 className="list-section-title">{g.title}</h3>} className="gal-conditions" label={g.title}>
+              {g.rows.map((r) => (
+                <IvCondRow key={r.id} row={r} />
+              ))}
             </List>
           ))}
         </div>

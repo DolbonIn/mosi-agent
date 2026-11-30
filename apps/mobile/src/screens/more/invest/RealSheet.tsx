@@ -6,7 +6,7 @@ import { presentSheet, type SheetApi, type SheetSource } from "../../../ui/Sheet
 import { investRes, reloadInvest } from "../data";
 import { copyOf, InlineError, Placeholder, useAgentName } from "../parts";
 import * as api from "./api";
-import { REAL_BUSY_LABEL, REAL_HOLD_LABEL, REAL_SHEET_TITLE, realRefusal, realSheetLead } from "./rules";
+import { REAL_BUSY_LABEL, REAL_CONFIRM_HINT, REAL_CONFIRM_LABEL, REAL_HOLD_LABEL, REAL_SHEET_TITLE, realRefusal, realSheetLead } from "./rules";
 import type { InvestRealPreview, InvestRealTarget, InvestSettingsView } from "@pickle/protocol";
 
 interface RealState {
@@ -148,7 +148,7 @@ function RealFoot({ st, sheet, read }: { st: Store<RealState>; sheet: SheetApi; 
         size="lg"
         fullWidth
         disabled={!s.preview || s.blocked}
-        confirm={{ label: "한 번 더 누르면 켜요", holdMs: 1200, hint: "길게 누르거나, 두 번 눌러 확인해요" }}
+        confirm={{ label: REAL_CONFIRM_LABEL, holdMs: 1200, hint: REAL_CONFIRM_HINT }}
         busyLabel={REAL_BUSY_LABEL}
         action={enable}
         onSuccess={() => sheet.close()}
