@@ -38,7 +38,10 @@ import "./Text.css";
  *     Under keep-all WebKit breaks at the point, comma, colon, slash and en dash ("최대 3. / 3만 원이"), Chrome after a
  *     hyphen or en dash and between % and the Hangul after it ("3.3% / 이고"), both with room on the line for the word.
  *   - a word with a "~" inside after a letter, a letter or digit after it (16 characters at most): "24일~28일에",
- *     "3월~5월까지예요.", "월~금" (DD 1818): Chrome breaks before the "~" ("24일 / ~28일에"), WebKit after it.
+ *     "3월~5월까지예요.", "월~금" (DD 1818): Chrome breaks before the "~" ("24일 / ~28일에"), WebKit after it. Wider
+ *     than a slot's line it is cut after the "~", the head tied ("[2번~]" | "3번이면"; DD 1954 3: "~3번이면" opening a
+ *     line reads as "about 3"). A word ending on a "~" after a letter, marks after it, is one tie too ("좋아요~",
+ *     "네~,"; DD 1954 1: Chrome drew "좋아요 / ~ 내일은").
  *   - one-syllable words ride over a nbsp, tied, on the word they belong to (16 characters at most), so none is left
  *     alone at a line's end or start:
  *       forward: a determiner standing alone and the next word ("한 번", "새 메시지", "총 23곳"; "네," with a comma is
@@ -136,11 +139,18 @@ const URL_IN = /[\p{L}\p{N}]\.[A-Za-z]{2,}/u;
 // number's ("3~5일", "3~영상" as the number rule has it). A part of the day after it with a time is a range's second half,
 // cut off before this is asked ("9시~" | "오후 6시": RANGE_CUT)
 const TILDE_IN = /\p{L}~[\p{L}\d]/u;
+// a word ending on a "~" after a letter, marks after it ("좋아요~", "네~!"; DD 1954 1: Chrome breaks before it, "좋아요 /
+// ~ 내일은"), and the head of a word cut after its "~" (`recut`): one piece
+const TILDE_END = /\p{L}~+[.,!?…]*$/u;
+// where a word with a "~" inside is cut when it is wider than the slot's line (DD 1954 3): after the "~", as a range's
+// head is ("[2번~]" | "3번이면"; "2번 / ~3번이면" reads as "about 3"), never before it
+const TILDE_CUT = /(?<=\p{L}~)(?=[\p{L}\d])/u;
 const tight = (piece: string) =>
   /[(·\u00a0]/.test(piece) ||
   /[)”’」』]\S|[“‘「『]\S/.test(piece) ||
   (NUM_IN.test(piece) && piece.length <= 16) ||
   (TILDE_IN.test(piece) && piece.length <= 16) ||
+  (TILDE_END.test(piece) && piece.length <= 16) ||
   URL_IN.test(piece) ||
   /^\d{1,2}시[–~-]$/.test(piece); // a bare hour's range head ("9시~": Chrome breaks before the "~")
 // a character's width in em, never under the system font's: the app's --font-text at every size it draws text at
@@ -293,13 +303,22 @@ function oddFrom(s: string, i: number): number {
 }
 const odd = (s: string) => oddFrom(s, 0) >= 0;
 
+/** a piece wider than the slot's line (`limit`, in em) cut again: before a "(" a number's unit held, then after a "~" */
+const recut = (p: string, limit: number): string[] =>
+  limit !== Infinity && emWidth(p) > limit
+    ? p
+        .split(PIECE_UNIT)
+        .filter(Boolean)
+        .flatMap((q) => (emWidth(q) > limit ? q.split(TILDE_CUT).filter(Boolean) : [q]))
+    : [p];
+
 /** `limit`: the widest tie, in em (a line-clamped slot's narrowest line; Infinity elsewhere) */
 function tiedWord(word: string, key: number, limit: number): ReactNode {
   const tie = (p: string) => tight(p) && (limit === Infinity || emWidth(p) <= limit);
   const pieces = word
     .split(PIECE)
     .filter(Boolean)
-    .flatMap((p) => (limit !== Infinity && emWidth(p) > limit ? p.split(PIECE_UNIT).filter(Boolean) : [p]));
+    .flatMap((p) => recut(p, limit));
   if (!pieces.some(tie)) return <Fragment key={key}>{word}</Fragment>;
   return (
     <Fragment key={key}>
@@ -436,7 +455,7 @@ export function Sentences({
 
 // glued spots (`glued`): an opening bracket or quote, a closing one, "。" or "、", a digit, a dash before a digit, a
 // "·" after a space, a "·" inside a word, a part of the day before a space and a digit
-const SPOT = /[(（「『【〔“‘)）」』】〕”’。、\d]|[–-](?=\d)| ·|(?<=\S)·|(?:오전|오후|새벽|아침|낮|저녁|밤)(?=[ \u00a0]\d)|(?<=\p{L})~(?=\d|(?!(?:오전|오후|새벽|아침|낮|저녁|밤)[ \u00a0]\d)\p{L})/gu;
+const SPOT = /[(（「『【〔“‘)）」』】〕”’。、\d]|[–-](?=\d)| ·|(?<=\S)·|(?:오전|오후|새벽|아침|낮|저녁|밤)(?=[ \u00a0]\d)|(?<=\p{L})~(?=\d|(?!(?:오전|오후|새벽|아침|낮|저녁|밤)[ \u00a0]\d)\p{L}|~*(?![~\p{L}\d]))/gu;
 const DAY_PART = /^(?:오전|오후|새벽|아침|낮|저녁|밤)$/u;
 // a part of the day, its space, and a time's start after it (sticky): the head of a time of day (`HALF_DAY` + `HOUR`)
 const DAY_TIME = /(?:오전|오후|새벽|아침|낮|저녁|밤)[ \u00a0](?=\d{1,2}(?:시(?!간)|:\d{2}))/uy;
@@ -852,14 +871,22 @@ export function glued(text: string, before = ""): ReactNode {
       // a "~" inside a word after a letter (DD 1818: "24일~28일에", "3월~5월까지", "월~금"; `TILDE_IN`): Chrome breaks
       // before it, WebKit after it. The whole word (from the run before when one ends inside it) when it fits a glued
       // run, else without the closers and marks it ends on, else the letter before it, the "~" and the number (or the
-      // character) after it ("일~28")
+      // character) after it ("일~28"). At a word's end the word up to it ("[좋아요~]", DD 1954 1)
       const startOf = (f: number) => (f === glueEnd ? runStart : f);
       let ws = at;
       while (ws > last && !/\s/.test(text[ws - 1])) ws--;
       let we = at + 1;
       while (we < text.length && !/\s/.test(text[we])) we++;
+      let te = at + 1;
+      while (text[te] === "~") te++;
       const whole = [we, bare(we)].find((e) => e > at + 1 && fits(startOf(ws), e));
-      if (whole) [from, end] = [ws, whole];
+      if (!/[\p{L}\d]/u.test(text[te] ?? "")) {
+        // at the word's end (DD 1954 1: "좋아요~ 내일은"): the word up to its last "~" when it fits a glued run, else
+        // the letter before it and its "~"s (a digit before the letter keeps the word's start: "[9시~]", not "9[시~]")
+        const f = at === glueEnd ? at : at - prevAt(at).length;
+        const w = [ws, f].find((x) => fits(startOf(x), te));
+        if (w !== undefined) [from, end] = [w, te];
+      } else if (whole) [from, end] = [ws, whole];
       else {
         const f = at === glueEnd ? at : at - prevAt(at).length;
         const i = at + 1;

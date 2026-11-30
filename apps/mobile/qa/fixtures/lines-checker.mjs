@@ -5,8 +5,8 @@
 // RANGE_NEXT; "N시 / 반에" is a cut time only after a part of the day: dayBefore) had no test of their own. A range by
 // "~" is one by "–" (DD 1221, DD 1328): each range case has its "~" twin. A range's head (DD 1603): the break after it
 // before a bare time is no number cut (C1, RANGE_FIRST), and its first time left at a line's end before its dash is a cut
-// time (C2, HOUR_LINE_END). A "~" opening a line after a letter is "tilde-start" (DD 1818: "24일 / ~28일에"), never on
-// top of the number or time finding a digit or a range's first time before it makes.
+// time (C2, HOUR_LINE_END). A "~" opening a line right after a letter is "tilde-start" (DD 1818: "24일 / ~28일에"; not
+// after a space, DD 1954 2), never on top of the number or time finding a digit or a range's first time before it makes.
 
 /** the rules this check watches; a case's `want` is the set of them it must find */
 export const CHECKER_RULES = ["time", "number", "tilde-start"];
@@ -83,4 +83,14 @@ export const CHECKER_CASES = [
   ["tilde-date-break", "축제는 24일~<br>28일에 열려요.", ["number"]],
   ["tilde-sign-down", "기온은 영하 3<br>~영상 2도예요.", ["number"]],
   ["tilde-date-dash-down", "축제는 24일<br>–28일에 열려요.", []],
+  // DD 1954: a "~" at a word's end opening a line is one too; after a space in the source it is a word of its own, and
+  // on the first line nothing; the cut ui/Text.tsx makes after the "~" of a word wider than its slot (the "~" ending a
+  // tie) is no number cut, one inside a tie is
+  ["tilde-end-down", "정말 좋아요<br>~ 내일은 맑대요.", ["tilde-start"]],
+  ["tilde-after-space", "LLM 첫 문장 <br>~1.0초예요.", []],
+  ["tilde-first-line", "~1.0초면 돼요.<br>그다음은 쉬어요.", []],
+  ["tilde-cut", 'Text.tsx가 하루 <span class="t-tie">2번~</span><br>3번이면 돼요.', []],
+  ["tilde-cut-in-tie", '축제는 <span class="t-tie">24일~<br>28일에</span> 열려요.', ["number"]],
+  ["tilde-cut-digit", '기간은 <span class="t-tie">3~</span><br>5일이에요.', ["number"]],
+  ["tilde-cut-letter", '하루 <span class="t-tie">최대</span><br>3번이에요.', ["number"]],
 ];

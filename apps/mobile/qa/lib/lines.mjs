@@ -13,7 +13,9 @@
 //                   WebKit breaks at . , : / –, Chrome after - and – and between % and Hangul. The <wbr> points (after
 //                   "·", before "(") are breaks to keep, not cuts, and so is a range's break after its dash before the
 //                   time of day its second half is (RANGE_NEXT), or after its first time before a bare time ("낮 12:30~ /
-//                   1:30이에요", "9시~ / 10시까지": RANGE_FIRST, DD 1603 C1; "10~ / 20만" stays a cut)
+//                   1:30이에요", "9시~ / 10시까지": RANGE_FIRST, DD 1603 C1; "10~ / 20만" stays a cut), and the cut
+//                   ui/Text.tsx makes after a word's "~" where the word is wider than the slot's line ("[2번~] /
+//                   3번이면": the "~" ends a tie; DD 1954 3)
 //   url             a word holding a domain ("microsoft.com/devicelogin에", "user@example.com") cut inside, while the
 //                   word fits the block: WebKit breaks after "." and "/" ("microsoft. / com"); ui/Text.tsx ties the word
 //   det             a one-syllable determiner standing alone at a line's end, its word opening the next: "한 / 번",
@@ -29,9 +31,11 @@
 //                   ~10시까지", "9시 반 / ~10시": HOUR_LINE_END, DD 1603 C2; after a clock's digits that is a number cut);
 //                   ui/Text.tsx ties them (copy()) and glues them (glued()), a range's head always one piece, and breaks a
 //                   range too long for either after its dash
-//   tilde-start     a line (not the first) opens with "~" after a letter ("24일 / ~28일에", "3월 / ~5월까지", "월 / ~금";
-//                   DD 1818): Chrome breaks before a "~" after Hangul; ui/Text.tsx ties and glues the word. After a digit
-//                   ("12:30 / ~1:30") that is a number cut, after a range's first time ("9시 / ~10시") a time
+//   tilde-start     a line (not the first) opens with "~" after a letter, no space between them in the source ("24일 /
+//                   ~28일에", "3월 / ~5월까지", "월 / ~금", "좋아요 / ~ 내일은"; DD 1818, DD 1954 1–2): Chrome breaks before
+//                   a "~" after Hangul; ui/Text.tsx ties and glues the word. After a space it is a word of its own ("문장 /
+//                   ~1.0초"); after a digit ("12:30 / ~1:30") that is a number cut, after a range's first time ("9시 /
+//                   ~10시") a time
 //   orphan          two lines or more, and the last holds two characters or fewer, counted as grapheme clusters
 //                   (👍🏻 is one): "요."; a last line of nothing but emoji is not one ("🍜🍜", the chat's bubbleFit agrees)
 //   emoji-split     two emoji side by side in the source, no space between, on different lines: "줘 🍜 / 🍜" (Chrome
@@ -269,9 +273,14 @@ export function linesInPage(opts = {}) {
       const bare = l.replace(/^[\s​⁠﻿]+|[\s​⁠﻿]+$/g, "");
       if (k < shown.length - 1 && OPEN.test(bare)) findings.push({ rule: "open-end", line: l });
       if (k > 0 && CLOSE.test(bare)) findings.push({ rule: "close-start", line: l });
-      // "~" opening a line after a letter (DD 1818); after a digit the number rule has it, after a range's first time
-      // the time rule (HOUR_LINE_END)
-      if (k > 0 && bare.startsWith("~") && /\p{L}$/u.test(shown[k - 1]) && !HOUR_LINE_END.test(shown[k - 1])) findings.push({ rule: "tilde-start", line: l });
+    });
+    // "~" opening a line right after a letter, no space between them in the source (DD 1818, DD 1954 2: the character
+    // before it, a space too, is in `chars`); after a digit the number rule has it, after a range's first time the time
+    // rule (HOUR_LINE_END)
+    chars.forEach((c, k) => {
+      const p = chars[k - 1];
+      const before = (text[p?.line] ?? "").replace(/\s+/g, " ").trim();
+      if (c.ch === "~" && p && p.line !== c.line && /\p{L}/u.test(p.ch) && !HOUR_LINE_END.test(before)) findings.push({ rule: "tilde-start", line: (text[c.line] ?? "").replace(/\s+/g, " ").trim() });
     });
     const tail = graphemes(squeeze(shown[shown.length - 1]));
     if (shown.length > 1 && tail.length <= 2 && !tail.every((g) => EMOJI.test(g))) findings.push({ rule: "orphan", line: shown[shown.length - 1] });
@@ -373,6 +382,10 @@ export function linesInPage(opts = {}) {
           const next = all.slice(off[k + 1], off[k + 1] + 12);
           if (RANGE_NEXT.test(next) || (HOUR.test(next) && RANGE_FIRST.test(all.slice(Math.max(0, off[k] - 12), off[k])))) return;
         }
+        // the cut ui/Text.tsx makes after a word's "~" where the word is wider than the slot's line ("[2번~]" | "3번이면";
+        // DD 1954 3): the "~" after a letter ends a tie, the next character outside it
+        const tie = c.el?.closest(".t-tie");
+        if (c.ch === "~" && pv && /\p{L}/u.test(pv.ch) && tie && tie !== nx.el?.closest(".t-tie")) return;
         const from = all.slice(0, off[k + 1]).search(/\S*$/);
         const word = all.slice(from).match(/^\S*/)[0];
         if (c.el && widthOf(word, c.el) * sx <= contentWidth - 1) findings.push({ rule: "number", line: `${all.slice(from, off[k + 1])} / ${word.slice(off[k + 1] - from)}` });
