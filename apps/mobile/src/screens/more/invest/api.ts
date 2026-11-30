@@ -1,5 +1,7 @@
 import { apiDelete, apiGet, apiPatch, apiPost, type ApiOptions } from "../../../api/client";
-import type { InvestOverview, InvestRuleChanges, InvestRuleDraft, InvestRulePreview, InvestSettingsPatch, InvestSettingsView, InvestSymbolDetail, InvestTossStatus } from "@pickle/protocol";
+import { uuid } from "../../../api/endpoints";
+import { signApproval } from "@pickle/vault/client";
+import type { InvestOverview, InvestRealEnable, InvestRealPreview, InvestRuleChanges, InvestRuleDraft, InvestRulePreview, InvestSettingsPatch, InvestSettingsView, InvestSymbolDetail, InvestTossStatus } from "@pickle/protocol";
 import { ruleChanges } from "./rules";
 
 /**
@@ -25,3 +27,20 @@ export const addWatch = (symbol: string) => apiPost<unknown>("/api/invest/watchl
 export const patchSettings = (patch: InvestSettingsPatch) => apiPatch<InvestSettingsView>("/api/invest/settings", patch);
 /** POST /api/invest/toss/check: the server asks Toss now (429 toss_check_too_soon within a minute of the last) */
 export const checkToss = () => apiPost<InvestTossStatus>("/api/invest/toss/check");
+/**
+ * POST /api/invest/real/preview (B3b): what turning real orders on would sell, read from Toss by the server; 409
+ * real_blocked, 503 sellable_unknown (no sheet with a guessed quantity), 429 rate_limited, each with its sentence
+ */
+export const realPreview = (opts?: ApiOptions) => apiPost<InvestRealPreview>("/api/invest/real/preview", undefined, opts);
+/**
+ * POST /api/invest/real/enable: the sheet signed with this device's key over `approve:<previewId>:<nonce>` (the
+ * approvals' message, the same key); the server answers its settings view. 409 preview_stale (with the new sheet when
+ * Toss moved) / real_blocked, 403 bad_signature, 400 unknown_device: ApiError with the server's sentence.
+ */
+export async function realEnable(previewId: string): Promise<InvestSettingsView> {
+  const nonce = uuid();
+  const { signature, deviceId } = await signApproval(previewId, nonce);
+  return apiPost<InvestSettingsView>("/api/invest/real/enable", { previewId, deviceId, nonce, signature } satisfies InvestRealEnable);
+}
+/** POST /api/invest/real/disable: no signature (the safe side); the server answers its settings view */
+export const realDisable = () => apiPost<InvestSettingsView>("/api/invest/real/disable");

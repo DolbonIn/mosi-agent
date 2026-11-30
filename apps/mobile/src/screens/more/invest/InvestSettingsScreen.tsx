@@ -15,9 +15,11 @@ import { presentPhone } from "../profile/PhoneSheet";
 import * as api from "./api";
 import { readLockScreen } from "./lockScreen";
 import { scrollToTop } from "./scroll";
+import { useDeviceKeyless } from "./deviceKey";
 import { useModeCapsule } from "./mode";
 import { NoticeRow } from "./NoticeRow";
-import { CALL_ROWS, callsGroup, canCheckToss, LOCK_SCREEN_VALUE, modeFoot, tossAlert, tossFoot, tossRow, type LockScreen } from "./rules";
+import { applySettingsView, presentRealSheet } from "./RealSheet";
+import { CALL_ROWS, callsGroup, canCheckToss, canTurnOn, LOCK_SCREEN_VALUE, modeFoot, tossAlert, tossFoot, tossRow, type LockScreen } from "./rules";
 import type { InvestSettingsView } from "@pickle/protocol";
 import "./invest.css";
 
@@ -28,8 +30,8 @@ const TOSS_SERVICE = "toss-investment";
  * ⑥ 투자 설정 (DD 1935 §3-4, DD 2010 §4 / §6, DD 0059 §5 with DD 0103-b A–D). Four groups:
  * - 토스증권: the connection (the app's one, opening the same sheet as 연결 › 토스증권), a refusal or a cut key at the
  *   top in the server's words, the server's outbound IP to allow with 복사, and 연결 확인 (the server's check).
- * - 주문 모드: 실제 주문 and why it cannot be turned on. The switch stays as the mode is until the server's enable and
- *   its sheet (B3); turning off waits for B3's route too.
+ * - 주문 모드: 실제 주문 and why it cannot be turned on (B3b). Pressed on, the switch stays off and the real-order sheet
+ *   opens: only the server's enable turns it on. Off is at once, with no sheet (the safe side).
  * - 전화: which events no rule decides call, changed at once and back with the server's words if the PATCH fails.
  * - 잠금 화면 알림: this device's state, leading to 알림 설정 (the one place that asks); no row while the server sends none.
  * Everything else is the overview's `settings`, kept current by the `invest` event. The top bar says the mode (a status
@@ -243,10 +245,33 @@ function CheckRow() {
   );
 }
 
+/**
+ * 주문 모드 (DD 1935 §3-4, DD 2042-b §5, DD 2044 §4): on opens the sheet and the switch waits for the server; off goes
+ * to paper at once and back, with the server's sentence in a banner, if the server refuses. The switch is off-limits
+ * in paper mode while anything blocks it (no device key here, or the server's blockers); the footer says why.
+ */
 function ModeSection({ s }: { s: InvestSettingsView }) {
+  const keyless = useDeviceKeyless();
+  const on = s.mode === "real";
+  const change = (next: boolean) => {
+    if (next) {
+      presentRealSheet(document.querySelector<HTMLElement>(".iv-settings .iv-mode-row"));
+      return;
+    }
+    const st = investRes.store.get();
+    const before = st.data;
+    if (!before) return;
+    const mine = { ...before, mode: "mock" as const, settings: { ...before.settings, mode: "mock" as const } };
+    investRes.store.set({ ...st, data: mine });
+    api.realDisable().then(applySettingsView, (e) => {
+      // back to what the server has, unless something newer came in meanwhile
+      if (investRes.store.get().data === mine) investRes.store.set({ ...investRes.store.get(), data: before });
+      island.errorBanner(toApiError(e).message, "실제 주문을 끄지 못했어요");
+    });
+  };
   return (
-    <ListSection title="주문 모드" footer={feet(modeFoot(s))} className="iv-mode">
-      <ListRow title="실제 주문" className="iv-mode-row" accessory={<Toggle label="실제 주문" checked={s.mode === "real"} onChange={() => undefined} disabled />} />
+    <ListSection title="주문 모드" footer={feet(modeFoot(s, keyless))} className="iv-mode">
+      <ListRow title="실제 주문" className="iv-mode-row" accessory={<Toggle label="실제 주문" checked={on} onChange={change} disabled={!on && !canTurnOn(s, keyless)} />} />
     </ListSection>
   );
 }

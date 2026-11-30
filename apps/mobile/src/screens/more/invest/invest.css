@@ -372,3 +372,41 @@
   line-height: 1.45;
   color: var(--label-2);
 }
+
+/* the real-order sheet (DD 1935 §3-5, DD 2044 §4): the app's first sentence, the server's list and its footnotes, the
+   conditions a subhead line each, all at the rows' text inset (16); the server's refusal above 길게 눌러 켜기 and 취소 */
+.iv-real {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.iv-real-lead {
+  margin: 0;
+  padding: 0 16px;
+  font-size: var(--t-body);
+  line-height: 1.45;
+  color: var(--label);
+}
+/* a stop judged on intraday prices only: the cards' words under its line (DD 0010-b 1), footnote --label-2 */
+.iv-real-note {
+  display: block;
+  font-size: var(--t-footnote);
+  line-height: 1.45;
+  color: var(--label-2);
+}
+.iv-real-conds {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0 16px;
+  list-style: none;
+  font-size: var(--t-subhead);
+  line-height: 1.45;
+  color: var(--label);
+}
+.iv-real-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

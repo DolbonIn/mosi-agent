@@ -1,5 +1,6 @@
 import { josa } from "../format";
 import type {
+  InvestRealPreview,
   InvestAction,
   InvestDirection,
   InvestOverview,
@@ -296,19 +297,53 @@ export function tossFoot(t: Pick<Toss, "error" | "outboundIp">): string[] {
 /** 연결 확인 is offered where there is a connection to check */
 export const canCheckToss = (t: Pick<Toss, "connected" | "error">) => t.connected && t.error?.code !== "off";
 
-/**
- * Before B3 the switch cannot be turned on whatever blocks it or not: one reason, the same for everyone (DD 1238 §2).
- * Per-blocker reasons (DD 0103-b B) would promise what cannot happen yet; B3, whose enable can turn it on, brings them.
- */
-export const MODE_NOT_YET = "실제 주문은 아직 준비 중이라 켤 수 없어요.";
+/** a device that cannot sign the sheet (DD 2042-b §5): the app's own reason, before the server's (DD 2044 §4 1) */
+export const DEVICE_KEY_MISSING = "이 기기에는 기기 키가 없어서 실제 주문을 켤 수 없어요. 기기 키가 있는 기기에서 켜 주세요.";
 
-/** 주문 모드's footer: what the paper mode does, orders still being checked, why it cannot be turned on (paper only) */
-export function modeFoot(s: Pick<InvestSettingsView, "mode" | "openOrders">): string[] {
+/**
+ * Whether 실제 주문 can be turned on here (B3b, DD 1935 §3-4): paper, nothing the server names blocks it, and this
+ * device has a key to sign the sheet with (`keyless` null while that is being found out: not yet). Turning it off
+ * needs none of these: it is the safe side, at once.
+ */
+export const canTurnOn = (s: Pick<InvestSettingsView, "mode" | "realBlockers">, keyless: boolean | null): boolean =>
+  s.mode === "mock" && s.realBlockers.length === 0 && keyless === false;
+
+/**
+ * 주문 모드's footer (DD 1935 §3-4, DD 2044 §4): what the paper mode does, orders still being checked, and in paper mode
+ * why it cannot be turned on: one sentence, the first that holds — no device key (the app's), else the server's
+ * realBlockerText (the switch off, no connection, a refusal or a pause, no check yet).
+ */
+export function modeFoot(s: Pick<InvestSettingsView, "mode" | "openOrders" | "realBlockerText">, keyless: boolean | null): string[] {
   const out: string[] = [];
   if (s.mode === "mock") out.push("모의 모드에서는 주문을 내지 않고, 팔았을 시점과 가격만 기록해요.");
   if (s.openOrders > 0) out.push(`보내 둔 주문 ${s.openOrders}건은 체결을 계속 확인해요.`);
-  if (s.mode === "mock") out.push(MODE_NOT_YET);
+  const why = s.mode !== "mock" ? null : keyless ? DEVICE_KEY_MISSING : s.realBlockerText;
+  if (why) out.push(why);
   return out;
+}
+
+/** the real-order sheet's own words (DD 1935 §3-5, DD 2042-b §5); the rest of it is the server's */
+export const REAL_SHEET_TITLE = "실제 주문을 켤까요?";
+export const REAL_HOLD_LABEL = "길게 눌러 켜기";
+export const REAL_BUSY_LABEL = "기기 키로 서명하는 중";
+export const realSheetLead = (agentName: string) => `손절선에 닿으면 ${josa(agentName, "이가")} 토스증권에 매도 주문을 내요. 아래 종목만 해당해요.`;
+
+/**
+ * What a refused enable does to the sheet (DD 2044 §4): the server's sentence above the button, the sheet left open.
+ * preview_stale: the new list (the body's sheet, else read again) and the button back to its start; real_blocked: the
+ * button off (the screen behind reads the reason again); anything else (bad_signature, a device unknown, no answer):
+ * the button back, to press again.
+ */
+export function realRefusal(err: { code: string; message: string; data?: Record<string, unknown> }): {
+  text: string;
+  next: { preview: InvestRealPreview } | "read" | null;
+  blocked: boolean;
+} {
+  if (err.code === "preview_stale") {
+    const p = err.data?.preview as InvestRealPreview | undefined;
+    return { text: err.message, next: p && typeof p.previewId === "string" ? { preview: p } : "read", blocked: false };
+  }
+  return { text: err.message, next: null, blocked: err.code === "real_blocked" };
 }
 
 /**

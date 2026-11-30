@@ -42,8 +42,14 @@ import {
   canCheckToss,
   kstClock,
   LOCK_SCREEN_VALUE,
-  MODE_NOT_YET,
+  canTurnOn,
+  DEVICE_KEY_MISSING,
   modeFoot,
+  realRefusal,
+  realSheetLead,
+  REAL_BUSY_LABEL,
+  REAL_HOLD_LABEL,
+  REAL_SHEET_TITLE,
   TOSS_AUTH_FOOT,
   TOSS_IP_FOOT,
   tossAlert,
@@ -350,14 +356,48 @@ describe("⑥ 투자 설정 (DD 1935 §3-4, DD 2010 §4 / §6, DD 0059 §5, DD 0
     // off with a connection on record (team-lead 1308, J7): nothing to check either
     expect(canCheckToss({ connected: true, error: err("off", "x") })).toBe(false);
   });
-  test("주문 모드's footer: the paper mode, open orders, and before B3 one reason whatever blocks it (DD 1238 §2)", () => {
+  test("주문 모드's footer: the paper mode, open orders, then one reason: no device key first, else the server's (DD 2044 §4)", () => {
     const paper = "모의 모드에서는 주문을 내지 않고, 팔았을 시점과 가격만 기록해요.";
-    expect(MODE_NOT_YET).toBe("실제 주문은 아직 준비 중이라 켤 수 없어요.");
-    expect(modeFoot({ mode: "mock", openOrders: 0 })).toEqual([paper, MODE_NOT_YET]);
-    expect(modeFoot({ mode: "mock", openOrders: 1 })).toEqual([paper, "보내 둔 주문 1건은 체결을 계속 확인해요.", MODE_NOT_YET]);
-    expect(modeFoot({ mode: "real", openOrders: 2 })).toEqual(["보내 둔 주문 2건은 체결을 계속 확인해요."]);
-    // a live mode gives no reason (it is on)
-    expect(modeFoot({ mode: "real", openOrders: 0 })).toEqual([]);
+    const off = "실제 주문은 아직 준비 중이라 켤 수 없어요.";
+    expect(DEVICE_KEY_MISSING).toBe("이 기기에는 기기 키가 없어서 실제 주문을 켤 수 없어요. 기기 키가 있는 기기에서 켜 주세요.");
+    expect(modeFoot({ mode: "mock", openOrders: 0, realBlockerText: off }, false)).toStrictEqual([paper, off]);
+    expect(modeFoot({ mode: "mock", openOrders: 1, realBlockerText: off }, false)).toStrictEqual([paper, "보내 둔 주문 1건은 체결을 계속 확인해요.", off]);
+    // the device key's sentence comes first and alone (DD 2042-b §5): one reason, the first that holds
+    expect(modeFoot({ mode: "mock", openOrders: 0, realBlockerText: off }, true)).toStrictEqual([paper, DEVICE_KEY_MISSING]);
+    expect(modeFoot({ mode: "mock", openOrders: 0, realBlockerText: null }, true)).toStrictEqual([paper, DEVICE_KEY_MISSING]);
+    // nothing blocks it, or still finding out about the key: no reason
+    expect(modeFoot({ mode: "mock", openOrders: 0, realBlockerText: null }, false)).toStrictEqual([paper]);
+    expect(modeFoot({ mode: "mock", openOrders: 0, realBlockerText: null }, null)).toStrictEqual([paper]);
+    // a live mode gives no reason (it is on), whatever the key or the server says
+    expect(modeFoot({ mode: "real", openOrders: 2, realBlockerText: off }, true)).toStrictEqual(["보내 둔 주문 2건은 체결을 계속 확인해요."]);
+    expect(modeFoot({ mode: "real", openOrders: 0, realBlockerText: null }, false)).toStrictEqual([]);
+  });
+  test("실제 주문 can be turned on: paper, no blocker, a device key known to be here; off needs none of it (DD 1935 §3-4)", () => {
+    expect(canTurnOn({ mode: "mock", realBlockers: [] }, false)).toBe(true);
+    expect(canTurnOn({ mode: "mock", realBlockers: ["orders_off"] }, false)).toBe(false);
+    expect(canTurnOn({ mode: "mock", realBlockers: ["toss_never_ok"] }, false)).toBe(false);
+    expect(canTurnOn({ mode: "mock", realBlockers: [] }, true)).toBe(false);
+    expect(canTurnOn({ mode: "mock", realBlockers: [] }, null)).toBe(false);
+    expect(canTurnOn({ mode: "real", realBlockers: [] }, false)).toBe(false);
+  });
+  test("the real-order sheet's own words (DD 1935 §3-5, DD 2042-b §5): the agent's name with its particle", () => {
+    expect(REAL_SHEET_TITLE).toBe("실제 주문을 켤까요?");
+    expect(REAL_HOLD_LABEL).toBe("길게 눌러 켜기");
+    expect(REAL_BUSY_LABEL).toBe("기기 키로 서명하는 중");
+    expect(realSheetLead("모시")).toBe("손절선에 닿으면 모시가 토스증권에 매도 주문을 내요. 아래 종목만 해당해요.");
+    expect(realSheetLead("하늘")).toBe("손절선에 닿으면 하늘이 토스증권에 매도 주문을 내요. 아래 종목만 해당해요.");
+  });
+  test("a refused enable (DD 2044 §4): the server's sentence; stale → the body's new sheet or a read; blocked → the button off", () => {
+    const preview = { previewId: "rp_2", expiresAt: 1, targets: [], notHeld: null, bufferFoot: null, empty: { text: "e", foot: "f" }, conditions: [] };
+    const stale = "그사이 보유 수량이나 규칙이 바뀌었어요. 바뀐 목록을 확인하고 다시 길게 눌러 주세요.";
+    expect(realRefusal({ code: "preview_stale", message: stale, data: { error: "preview_stale", preview } })).toStrictEqual({ text: stale, next: { preview }, blocked: false });
+    expect(realRefusal({ code: "preview_stale", message: stale })).toStrictEqual({ text: stale, next: "read", blocked: false });
+    expect(realRefusal({ code: "preview_stale", message: stale, data: { preview: { nope: 1 } } })).toStrictEqual({ text: stale, next: "read", blocked: false });
+    const blocked = "그사이 실제 주문을 켤 수 없게 됐어요. 토스증권을 연결하면 켤 수 있어요.";
+    expect(realRefusal({ code: "real_blocked", message: blocked, data: { realBlockerText: "토스증권을 연결하면 켤 수 있어요." } })).toStrictEqual({ text: blocked, next: null, blocked: true });
+    const sig = "기기 키로 확인하지 못해서 켜지 않았어요. 다시 길게 눌러 주세요.";
+    expect(realRefusal({ code: "bad_signature", message: sig })).toStrictEqual({ text: sig, next: null, blocked: false });
+    expect(realRefusal({ code: "network", message: "서버에 연결하지 못했어요. 네트워크를 확인해 주세요." })).toStrictEqual({ text: "서버에 연결하지 못했어요. 네트워크를 확인해 주세요.", next: null, blocked: false });
   });
   test("전화: the group's sentence before the server's callNote; a call that cannot go out is the top row's, said once", () => {
     expect(callsGroup({ callBlock: null, callNote: "서버: 하루 7통까지예요." })).toEqual({ notice: null, foot: "가격 알림의 전화는 규칙마다 정해요. 서버: 하루 7통까지예요." });
