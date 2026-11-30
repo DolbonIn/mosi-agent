@@ -35,6 +35,45 @@ describe("Sentences", () => {
     expect(html("presentSheet()로 열어요.")).toBe('<span class="t-tie">presentSheet()로</span> 열어요.');
     expect(html("1(첫째)")).toBe('<span class="t-tie">1(첫째)</span>');
   });
+  test("a ( right after a number's unit is held as after a letter or digit (DD 1723 1: Chrome broke \"7% / (직접 정함)\")", () => {
+    const t = (x: string) => `<span class="t-tie">${x}</span>`;
+    expect(html("장중 버퍼 7%(직접 정함)")).toBe(`장중 버퍼 ${t("7%(직접")} 정함)`);
+    expect(html("수익률 ±2.1%(추정)")).toBe(`수익률 ${t("±2.1%(추정)")}`);
+    expect(html("회의록 11월 12일(목) 14:05")).toBe(`회의록 11월 ${t("12일(목)")} ${t("14:05")}`);
+    expect(html("1,200원(할인가)이에요")).toBe(t("1,200원(할인가)이에요"));
+    expect(html("3만원(부가세 포함)")).toBe(`${t("3만원(부가세")} 포함)`);
+    // after a space the unit is a word of its own: cut before the ( as before
+    expect(html("3만 원(부가세 포함)이에요")).toBe(`${t("3만\u00a0원")}<wbr/>${t("(부가세")} ${t("포함)이에요")}`);
+    // a word that only starts like a unit, and Hangul with no number: cut
+    expect(html("2층집(새로 지음)")).toBe(`2층집<wbr/>${t("(새로")} 지음)`);
+    expect(html("의원(달빛어린이병원)")).toBe(`의원<wbr/>${t("(달빛어린이병원)")}`);
+    // in a clamp the held ( is cut again where its piece is wider than the narrowest line (plain text ends lines on
+    // "(" in WebKit), as before
+    const clamped = (text: string, clamp: number) => renderToStaticMarkup(createElement(Sentences, { text, clamp }));
+    expect(emWidth("7%(직접")).toBeGreaterThan(3);
+    expect(emWidth("7%(직접")).toBeLessThan(4);
+    expect(clamped("장중 버퍼 7%(직접 정함)", 4)).toBe(`장중 버퍼 ${t("7%(직접")} 정함)`);
+    expect(clamped("장중 버퍼 7%(직접 정함)", 3)).toBe(`장중 버퍼 7%<wbr/>${t("(직접")} 정함)`);
+    expect(clamped("1,200원(할인가)이에요", 9)).toBe(`${t("1,200원")}<wbr/>${t("(할인가)이에요")}`);
+  });
+  test("a \"~\" inside a word after a letter: the word is one tie (DD 1818: Chrome broke \"24일 / ~28일에\", WebKit \"24일~ / 28일\")", () => {
+    const t = (x: string) => `<span class="t-tie">${x}</span>`;
+    expect(html("축제는 24일~28일에 열려요.")).toBe(`축제는 ${t("24일~28일에")} 열려요.`);
+    expect(html("꽃은 3월~5월까지예요.")).toBe(`꽃은 ${t("3월~5월까지예요.")}`);
+    expect(html("평일 월~금 열어요")).toBe(`평일 ${t("월~금")} 열어요`);
+    expect(html("오전~오후 내내 비가 와요")).toBe(`${t("오전~오후")} 내내 비가 와요`);
+    expect(html("식후 30분~1시간 안에 드세요")).toBe(`식후 ${t("30분~1시간")} 안에 드세요`);
+    // after a digit it is a number's ("3~영상" as the number rule has it); a bare hour's range keeps its head (R1); a
+    // part of the day after it goes with the second half; a "~" at a word's end ties nothing
+    expect(html("기온은 영하 3~영상 2도예요.")).toBe("기온은 영하 3~영상 2도예요.");
+    expect(html("회의는 9시~10시까지예요.")).toBe(`회의는 ${t("9시~")}<wbr/>10시까지예요.`);
+    expect(html("좋아요~ 고마워요")).toBe("좋아요~ 고마워요");
+    // 16 characters at most; in a clamp only while it fits ("24일~28일에" 6.14 em)
+    expect(html("2026년11월24일~2026년11월28일")).toBe("2026년11월24일~2026년11월28일");
+    const clamped = (text: string, clamp: number) => renderToStaticMarkup(createElement(Sentences, { text, clamp }));
+    expect(clamped("축제는 24일~28일에 열려요.", 7)).toBe(`축제는 ${t("24일~28일에")} 열려요.`);
+    expect(clamped("축제는 24일~28일에 열려요.", 5)).toBe("축제는 24일~28일에 열려요.");
+  });
   test("a quote or corner bracket with letters on its inner side: the word is tied", () => {
     // (the auxiliary 줘 rides on 기억해 too: one tie, below)
     expect(html("“내 생일은 3월 2일이야 기억해 줘”처럼 말하면 기억해요.")).toBe('<span class="t-tie">“내</span> 생일은 3월 2일이야 <span class="t-tie">기억해\u00a0줘”처럼</span> 말하면 기억해요.');
@@ -265,9 +304,9 @@ describe("Sentences", () => {
       // in a clamp: the head and the second half each tied while it fits the clamp (6 em), apart when not (4 em)
       expect(renderToStaticMarkup(createElement(Sentences, { text: `낮 12:30${d}1:30이에요.`, clamp: 6 }))).toBe(`${t(`낮\u00a012:30${d}`)}<wbr/>${t("1:30이에요.")}`);
       expect(renderToStaticMarkup(createElement(Sentences, { text: `낮 12:30${d}1:30이에요.`, clamp: 4 }))).toBe(`낮 12:30${d}1:30이에요.`);
-      // a clock with no part of the day: one number (R3); "9시간" is no hour
+      // a clock with no part of the day: one number (R3); "9시간" is no hour: its "~" is a word's (DD 1818), its "–" plain
       expect(html(`점심은 12:30${d}1:30이에요.`)).toBe(`점심은 ${t(`12:30${d}1:30이에요.`)}`);
-      expect(html(`매일 9시간${d}10시간 자요`)).toBe(`매일 9시간${d}10시간 자요`);
+      expect(html(`매일 9시간${d}10시간 자요`)).toBe(d === "~" ? `매일 ${t("9시간~10시간")} 자요` : "매일 9시간–10시간 자요");
       // a second half with a part of the day after a bare hour: whole as before ("9시~오후 6시에")
       expect(html(`9시${d}오후 6시에 열어요`)).toBe(`${t(`9시${d}오후\u00a06시에`)} 열어요`);
     }
@@ -837,6 +876,24 @@ describe("glued", () => {
       expect(g(s.replaceAll("–", "~"))).toBe(g(s).replaceAll("–", "~"));
   });
 
+  test("a \"~\" inside a word after a letter: the word glued whole, else without its closers and marks, else the letter, the \"~\" and the number after it (DD 1818)", () => {
+    expect(g("축제는 24일~28일에 열려요.")).toBe("축제는 [24일~28일에] 열려요.");
+    expect(g("꽃은 3월~5월까지예요.")).toBe("꽃은 [3월~5월까지예요.]");
+    expect(g("평일 월~금 9시~6시")).toBe("평일 [월~금] [9시~]|6시");
+    expect(g("오전~오후 내내 비가 와요")).toBe("[오전~오후] 내내 비가 와요");
+    expect(g("식후 30분~1시간 안에")).toBe("식후 [30분~1시간] 안에");
+    // with the run that ends inside the word: an opener's number, a number with a separator
+    expect(g("(24일~28일)에")).toBe("[(24일~28일)에]");
+    expect(g("정말 3월~5월까지예요?!?!?!?!")).toBe("정말 [3월~5월까지예요]?!?!?!?!");
+    expect(g("가격은 11,200원~13,000원).")).toBe("가격은 [11,200원~13,000]원).");
+    expect(g("2026년11월24일~2026년11월28일까지는")).toBe("2026년11월24[일~2026]년11월28일까지는");
+    // a part of the day after it: the time glued as the range's second half; after a digit a number's; at a word's end
+    // nothing
+    expect(g("월~오후 3시")).toBe("월~[오후 3시]");
+    expect(g("기온은 영하 3~영상 2도예요.")).toBe("기온은 영하 3~영상 2도예요.");
+    expect(g("좋아요~ 고마워요")).toBe("좋아요~ 고마워요");
+  });
+
   test("a range's head is always one run, its part of the day, first time and dash, a break box after it (DD 1603 R1, R2); a number takes \"~\" as \"–\" (R3)", () => {
     for (const d of ["~", "–"]) {
       // R1: no part of the day, never whole: the head (a bare hour, with 반 or its minutes; a clock with a time of day after)
@@ -850,11 +907,12 @@ describe("glued", () => {
       expect(g(`회의는 오전 9시${d}10시까지예요.`)).toBe(`회의는 [오전 9시${d}]|10시까지예요.`);
       expect(g(`회의는 아침 9시 반${d}10시까지예요.`)).toBe(`회의는 [아침 9시 반${d}]|10시까지예요.`);
       expect(g(`(오전 9시${d}10시까지예요)`)).toBe(`[(오전 9시${d}]|10시까지예[요)]`);
-      // R3: a clock's range is one number, and so is any digits' range, with its unit too; "9시간" is no hour
+      // R3: a clock's range is one number, and so is any digits' range, with its unit too; "9시간" is no hour (its "~" a
+      // word's, DD 1818)
       expect(g(`점심은 12:30${d}1:30이에요.`)).toBe(`점심은 [12:30${d}1:30]이에요.`);
       expect(g(`가격은 10${d}20만 원이에요.`)).toBe(`가격은 [10${d}20만 원이에요.]`);
       expect(g(`3${d}5일 걸려요`)).toBe(`[3${d}5]일 걸려요`);
-      expect(g(`매일 9시간${d}10시간 자요`)).toBe(d === "~" ? "매일 9시간~10시간 자요" : "매일 9시간[–10]시간 자요"); // (a dash before a digit in a word: its own spot)
+      expect(g(`매일 9시간${d}10시간 자요`)).toBe(d === "~" ? "매일 [9시간~10시간] 자요" : "매일 9시간[–10]시간 자요"); // (a dash before a digit in a word: its own spot)
       // a second half with a part of the day after a bare hour: one run when the two fit, as after a clock
       expect(g(`9시${d}오후 6시에 열어요`)).toBe(`[9시${d}오후 6시에] 열어요`);
       // the head only before a time ("11:50~내일" holds no range)

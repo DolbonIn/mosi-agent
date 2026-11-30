@@ -5,10 +5,11 @@
 // RANGE_NEXT; "N시 / 반에" is a cut time only after a part of the day: dayBefore) had no test of their own. A range by
 // "~" is one by "–" (DD 1221, DD 1328): each range case has its "~" twin. A range's head (DD 1603): the break after it
 // before a bare time is no number cut (C1, RANGE_FIRST), and its first time left at a line's end before its dash is a cut
-// time (C2, HOUR_LINE_END).
+// time (C2, HOUR_LINE_END). A "~" opening a line after a letter is "tilde-start" (DD 1818: "24일 / ~28일에"), never on
+// top of the number or time finding a digit or a range's first time before it makes.
 
 /** the rules this check watches; a case's `want` is the set of them it must find */
-export const CHECKER_RULES = ["time", "number"];
+export const CHECKER_RULES = ["time", "number", "tilde-start"];
 
 /** [id, html of one paragraph (a <br> where the line breaks), the watched rules it must find] */
 export const CHECKER_CASES = [
@@ -73,4 +74,13 @@ export const CHECKER_CASES = [
   ["head-second-cut-en", "회의는 9시–1<br>0시까지예요.", ["number"]],
   ["head-clock-dash-down-en", "점심은 12:30<br>–1:30이에요.", ["number"]],
   ["head-no-time-en", "회의는 1–<br>2시에 해요.", ["number"]],
+  // a "~" inside a word after a letter (DD 1818): opening a line it is "tilde-start"; the break after it before a digit
+  // is a number cut already ("24일~ / 28일에"); after a digit the number rule has it ("영하 3 / ~영상 2도"), and a line
+  // opening with "–" is not this rule's
+  ["tilde-date-down", "축제는 24일<br>~28일에 열려요.", ["tilde-start"]],
+  ["tilde-month-down", "꽃은 3월<br>~5월까지예요.", ["tilde-start"]],
+  ["tilde-day-down", "평일 월<br>~금에 열어요.", ["tilde-start"]],
+  ["tilde-date-break", "축제는 24일~<br>28일에 열려요.", ["number"]],
+  ["tilde-sign-down", "기온은 영하 3<br>~영상 2도예요.", ["number"]],
+  ["tilde-date-dash-down", "축제는 24일<br>–28일에 열려요.", []],
 ];

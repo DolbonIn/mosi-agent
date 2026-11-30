@@ -29,6 +29,9 @@
 //                   ~10시까지", "9시 반 / ~10시": HOUR_LINE_END, DD 1603 C2; after a clock's digits that is a number cut);
 //                   ui/Text.tsx ties them (copy()) and glues them (glued()), a range's head always one piece, and breaks a
 //                   range too long for either after its dash
+//   tilde-start     a line (not the first) opens with "~" after a letter ("24일 / ~28일에", "3월 / ~5월까지", "월 / ~금";
+//                   DD 1818): Chrome breaks before a "~" after Hangul; ui/Text.tsx ties and glues the word. After a digit
+//                   ("12:30 / ~1:30") that is a number cut, after a range's first time ("9시 / ~10시") a time
 //   orphan          two lines or more, and the last holds two characters or fewer, counted as grapheme clusters
 //                   (👍🏻 is one): "요."; a last line of nothing but emoji is not one ("🍜🍜", the chat's bubbleFit agrees)
 //   emoji-split     two emoji side by side in the source, no space between, on different lines: "줘 🍜 / 🍜" (Chrome
@@ -266,6 +269,9 @@ export function linesInPage(opts = {}) {
       const bare = l.replace(/^[\s​⁠﻿]+|[\s​⁠﻿]+$/g, "");
       if (k < shown.length - 1 && OPEN.test(bare)) findings.push({ rule: "open-end", line: l });
       if (k > 0 && CLOSE.test(bare)) findings.push({ rule: "close-start", line: l });
+      // "~" opening a line after a letter (DD 1818); after a digit the number rule has it, after a range's first time
+      // the time rule (HOUR_LINE_END)
+      if (k > 0 && bare.startsWith("~") && /\p{L}$/u.test(shown[k - 1]) && !HOUR_LINE_END.test(shown[k - 1])) findings.push({ rule: "tilde-start", line: l });
     });
     const tail = graphemes(squeeze(shown[shown.length - 1]));
     if (shown.length > 1 && tail.length <= 2 && !tail.every((g) => EMOJI.test(g))) findings.push({ rule: "orphan", line: shown[shown.length - 1] });
