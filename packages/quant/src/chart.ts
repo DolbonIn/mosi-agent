@@ -3,6 +3,9 @@
  * view and for the deck. A level's meaning (kind) comes from the data and its colour and line from the theme: the app
  * passes `var(--…)` strings, so the inline SVG follows the theme without being drawn again, and the deck passes hex.
  *
+ * The deck's caption row holds the caption (unit · basis · source) and the legend (DD 1455: 20일 · 50일 · 200일 · VWAP ·
+ * 매물대, each with a sample of its own line or block). The app draws its legend outside the SVG (ui/InvestChart.tsx).
+ *
  * Panels:
  * - The main panel holds the candles, MA 20/50/200, the 60-day VWAP, the levels and the buy-review band. The full view
  *   and the deck also draw the top three volume-profile nodes under the candles.
@@ -16,7 +19,9 @@
  * Labels sit in the right column, one line each (`<word> <price>`), at least `minGap` apart. A label moves up or down
  * only as far as it must, and a short leader joins it to its line when it moved. When they do not all fit, the lowest
  * priority goes first (`label_dropped`): 손절 > 현재가 > 1차 익절 > 매수 검토 > 저항 > 지지 > 2·3차 익절. A card lists
- * every dropped or off-scale level in its reason rows.
+ * every dropped or off-scale level in its reason rows. The column's top stays where a one-row caption puts the plot's
+ * (DD 1634): a legend on a row of its own lowers the plot, not the column, so the note's length never changes which
+ * labels are drawn; a label above the plot reaches its line by its leader.
  */
 import { macd, rsi, sma, vwap } from "./indicators";
 import { num, wonTicks } from "./format";
@@ -81,6 +86,46 @@ export interface ChartTheme {
   rsiBand: Stroke;
   macd: { up: string; down: string; zero: Stroke };
   leader: Stroke;
+  /** the theme's own font's advances: the legend's widths (the caption, its words, the note); without it, labelEm's
+   * bounds over the app's fonts */
+  advance?: FontAdvance;
+}
+
+/** a font's advances in em, the widest of its weights 400–700 rounded up: characters one by one, every Hangul syllable
+ * (one width), and a bound for any other character */
+export interface FontAdvance {
+  chars: Readonly<Record<string, number>>;
+  hangul: number;
+  other: number;
+}
+
+/**
+ * Noto Sans KR VF, the deck's only font (deck/font.ts), in Chrome: the widest of 400 / 600 / 700, as canvas measures it
+ * (HTML's note) and as SVG <text> at 15 px draws it with tabular-nums (the caption, the legend), rounded up to 0.01 em.
+ * U+0020–U+007E in order, in hundredths; then – − and the arrows. "·" is 0.28: the deck draws every dot in its narrow
+ * form (apps/server deck/text.ts narrowDots: in HTML an inline-block, in SVG the wide 0.56 pulled in 0.14 on each side).
+ * Every Hangul syllable is 0.921 at each weight; any other character at most 1.01 (@, the widest measured).
+ */
+const DECK_ASCII =
+  "29 38 58 60 60 97 74 33 38 38 51 60 33 38 33 40 60 60 60 60 60 60 60 60 60 60 33 33 60 60 60 52 101 65 69 66 72 62 59 72 76 34 57 69 58 86 75 78 67 78 69 63 63 75 62 92 63 59 62 38 40 38 60 57 63 60 65 53 65 59 38 60 65 31 31 61 32 97 65 63 65 65 44 50 43 64 58 87 57 58 52 38 30 38 60";
+export const DECK_ADVANCE: FontAdvance = {
+  chars: {
+    ...Object.fromEntries(DECK_ASCII.split(" ").map((n, i) => [String.fromCharCode(0x20 + i), Number(n) / 100])),
+    "·": 0.28,
+    "–": 0.55,
+    "−": 0.6,
+    "←": 1,
+    "→": 1,
+    "↑": 1,
+    "↓": 1,
+  },
+  hangul: 0.93,
+  other: 1.01,
+};
+
+/** a text's width in em by `adv` (an upper bound for that font) */
+export function advanceEm(text: string, adv: FontAdvance): number {
+  return [...text].reduce((w, ch) => w + (adv.chars[ch] ?? (/[가-힣]/.test(ch) ? adv.hangul : adv.other)), 0);
 }
 
 /** the app (DD 1935 §4, left column): CSS variables, so a theme change needs no redraw */
@@ -135,6 +180,7 @@ export const DECK_THEME: ChartTheme = {
   rsiBand: { color: "#D9D3C4", width: 1, dash: "4 4" },
   macd: { up: "#1B48D6", down: "#A62B21", zero: { color: "#D9D3C4", width: 1 } },
   leader: { color: "#D9D3C4", width: 1 },
+  advance: DECK_ADVANCE,
 };
 
 export interface ChartLayout {
@@ -203,7 +249,25 @@ export interface LevelChart {
   /** for a crosshair (full view): each drawn bar's centre x and day, and the price range the plot box spans */
   bars: { x: number; t: string }[];
   range: { lo: number; hi: number };
+  /** the deck's legend: its row (1: the caption row, 2: a row of its own under it) and its estimated extent */
+  legend: { row: 1 | 2; x0: number; x1: number; y: number } | null;
 }
+
+/**
+ * The deck's legend (DD 1455): a 20 px sample of each drawn line in its own colour, width and dash (the volume profile's
+ * block as a box of its fill), 6 px, the word at the tick type (15 px, #7B8089 on the deck), 16 px to the next. It goes
+ * after the caption, 24 px on, while it ends 24 px or more before the note the deck draws at the row's right end
+ * (right-aligned to the plot); else on a row of its own under the caption, from the plot's left edge, the plot giving
+ * that row's height up. Widths are upper bounds (the theme's advance, else labelEm), so a real gap is never narrower.
+ */
+export const LEGEND = { sample: 20, gap: 6, item: 16, after: 24, clear: 24, box: 10 } as const;
+/** the legend's lines, in its order (the volume profile's 매물대 last) */
+const LEGEND_LINES = [
+  ["ma20", "20일"],
+  ["ma50", "50일"],
+  ["ma200", "200일"],
+  ["vwap", "VWAP"],
+] as const;
 
 const f1 = (x: number) => (Math.round(x * 10) / 10).toString();
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -291,7 +355,17 @@ function path(xs: readonly number[], ys: readonly Num[], y: (p: number) => numbe
   return d;
 }
 
-export function levelChart(input: LevelChartInput, theme: ChartTheme, layout: ChartLayout = PHONE_CARD): LevelChart {
+/**
+ * The chart for `input`. `opts.note` (deck): the annotation the deck draws at the caption row's right end, measured here
+ * (at the label type, an upper bound) so the legend keeps 24 px from it or takes the row under the caption.
+ */
+export function levelChart(input: LevelChartInput, theme: ChartTheme, layout: ChartLayout = PHONE_CARD, opts: { note?: string } = {}): LevelChart {
+  const one = drawChart(input, theme, layout, opts.note ?? "", 1);
+  return one.fits ? one.chart : drawChart(input, theme, layout, opts.note ?? "", 2).chart;
+}
+
+/** the chart with the caption row's legend on `rows` rows; fits: on one row, the legend clears the note (always on two) */
+function drawChart(input: LevelChartInput, theme: ChartTheme, layout: ChartLayout, note: string, rows: 1 | 2): { chart: LevelChart; fits: boolean } {
   const { bars } = input;
   const issues: ChartIssue[] = [];
   const bad = bars.find((b) => ![b.o, b.h, b.l, b.c, b.v].every(Number.isFinite));
@@ -310,7 +384,8 @@ export function levelChart(input: LevelChartInput, theme: ChartTheme, layout: Ch
   if (!Number.isFinite(current)) throw new Error("levelChart: the current price is not a number");
   const W = layout.width;
   const H = layout.mainH + layout.gap + layout.rsiH + (layout.macdH ? layout.gap + layout.macdH : 0);
-  const capH = layout.caption ? theme.tick.size + 10 : 0;
+  const capRow = layout.caption ? theme.tick.size + 10 : 0;
+  const capH = capRow * rows;
   const dateH = theme.tick.size + 6;
   // the plot's right edge waits for the label column's width (below); the vertical scale does not depend on it
   const plot = { x0: layout.left, x1: W - layout.right, y0: 8 + capH, y1: layout.mainH - dateH };
@@ -368,7 +443,9 @@ export function levelChart(input: LevelChartInput, theme: ChartTheme, layout: Ch
     const mid = lv.kind === "buyZone" ? (lv.price + (lv.hi ?? lv.price)) / 2 : lv.price;
     labs.push({ kind: lv.kind, price: lv.price, want: y(mid), word, withPrice: lv.kind !== "buyZone" });
   }
-  const top = plot.y0 + size / 2;
+  // the column's top is the one-row caption's whatever the legend's rows (DD 1634): the legend's second row ends left of
+  // the plot's right edge, and the note sits on the caption row above it
+  const top = 8 + capRow + size / 2;
   const bottom = plot.y1 - size / 2;
   const slots = Math.floor((bottom - top) / layout.minGap) + 1;
   const kept = [...labs].sort((a, b) => rank(a.kind) - rank(b.kind) || a.want - b.want);
@@ -404,7 +481,8 @@ export function levelChart(input: LevelChartInput, theme: ChartTheme, layout: Ch
     `<text x="${f1(x)}" y="${f1(yy + size * 0.35)}" font-size="${size}" fill="${color}"${extra}>${esc(str)}</text>`;
 
   // caption (deck): unit · basis · source, top left of the plot
-  if (layout.caption) s.push(text(plot.x0, 8 + theme.tick.size / 2, `${input.unit} · ${input.asOf} · ${input.source}`, theme.tick.color, theme.tick.size, ' data-role="caption"'));
+  const caption = `${input.unit} · ${input.asOf} · ${input.source}`;
+  if (layout.caption) s.push(text(plot.x0, 8 + theme.tick.size / 2, caption, theme.tick.color, theme.tick.size, ' data-role="caption"'));
 
   // grid and price ticks
   for (const { t, label } of ticks) {
@@ -429,6 +507,7 @@ export function levelChart(input: LevelChartInput, theme: ChartTheme, layout: Ch
   }
 
   // volume profile: the three largest nodes, from the plot's right edge leftwards, under the candles
+  const drawn = new Set<(typeof LEGEND_LINES)[number][0] | "profile">();
   if (layout.profile) {
     const vp = volumeProfile(bars, { days: Math.min(120, bars.length) });
     if (vp) {
@@ -439,6 +518,7 @@ export function levelChart(input: LevelChartInput, theme: ChartTheme, layout: Ch
         if (b - a < 0.5) continue;
         const w = (bin.volume / max) * theme.profile.max;
         s.push(`<rect x="${f1(plot.x1 - w)}" y="${f1(a)}" width="${f1(w)}" height="${f1(b - a)}" fill="${theme.profile.fill}" data-role="profile"/>`);
+        drawn.add("profile");
       }
     }
   }
@@ -454,6 +534,8 @@ export function levelChart(input: LevelChartInput, theme: ChartTheme, layout: Ch
   ] as const) {
     const d = path(xs, ys, y);
     if (d) s.push(`<path d="${d}" fill="none" ${stroke(theme[k])} data-role="${k}"/>`);
+    // a line in the legend only when one is drawn: two points or more
+    if (d.includes("L")) drawn.add(k);
   }
 
   // candles
@@ -529,6 +611,32 @@ export function levelChart(input: LevelChartInput, theme: ChartTheme, layout: Ch
     s.push(text(plot.x1 + 8, zero, "MACD", theme.tick.color, theme.tick.size, ' data-role="macd-label"'));
   }
 
+  // the legend (deck): what each drawn line and the grey block are, after the caption or on the row under it
+  let legend: LevelChart["legend"] = null;
+  let fits = true;
+  if (layout.caption) {
+    const ts = theme.tick.size;
+    const em = (t: string) => (theme.advance ? advanceEm(t, theme.advance) : labelEm(t));
+    const items: (readonly [(typeof LEGEND_LINES)[number][0] | "profile", string])[] = LEGEND_LINES.filter(([k]) => drawn.has(k));
+    if (drawn.has("profile")) items.push(["profile", "매물대"]);
+    const wide = (word: string) => LEGEND.sample + LEGEND.gap + em(word) * ts;
+    const width = items.reduce((sum, [, word], i) => sum + wide(word) + (i ? LEGEND.item : 0), 0);
+    const after = plot.x0 + em(caption) * ts + LEGEND.after;
+    const limit = plot.x1 - (note ? em(note) * theme.label.size + LEGEND.clear : 0);
+    fits = rows === 2 || after + width <= limit;
+    const cy = 8 + (rows === 1 ? 0 : ts + 10) + ts / 2;
+    let x = rows === 1 ? after : plot.x0;
+    legend = { row: rows, x0: x, x1: x + width, y: cy };
+    s.push(`<g data-role="legend" data-row="${rows}">`);
+    for (const [k, word] of items) {
+      if (k === "profile") s.push(`<rect x="${f1(x)}" y="${f1(cy - LEGEND.box / 2)}" width="${LEGEND.sample}" height="${LEGEND.box}" fill="${theme.profile.fill}" data-key="profile"/>`);
+      else s.push(`<line x1="${f1(x)}" x2="${f1(x + LEGEND.sample)}" y1="${f1(cy)}" y2="${f1(cy)}" ${stroke(theme[k])} data-key="${k}"/>`);
+      s.push(text(x + LEGEND.sample + LEGEND.gap, cy, word, theme.tick.color, ts));
+      x += wide(word) + LEGEND.item;
+    }
+    s.push("</g>");
+  }
+
   s.push("</svg>");
-  return { svg: s.join(""), width: W, height: H, issues, plot, bars: show.map((b, i) => ({ x: xs[i]!, t: b.t })), range: { lo, hi } };
+  return { chart: { svg: s.join(""), width: W, height: H, issues, plot, bars: show.map((b, i) => ({ x: xs[i]!, t: b.t })), range: { lo, hi }, legend }, fits };
 }

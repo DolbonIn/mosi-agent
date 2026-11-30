@@ -1,6 +1,6 @@
 /** The level chart (D10, DD 1935 §4 + DD 1949): geometry read back from the SVG string. Synthetic bars only. */
 import { describe, expect, test } from "bun:test";
-import { APP_THEME, DECK_CHART, DECK_THEME, FULL_VIEW, LABEL_PRIORITY, PHONE_CARD, labelEm, levelChart, niceTicks, stack, type ChartLevel } from "../src/chart";
+import { APP_THEME, DECK_ADVANCE, DECK_CHART, DECK_THEME, FULL_VIEW, LABEL_PRIORITY, LEGEND, PHONE_CARD, advanceEm, labelEm, levelChart, niceTicks, stack, type ChartLevel } from "../src/chart";
 import type { Bar } from "../src/types";
 import { addDays } from "./fixtures";
 
@@ -349,5 +349,161 @@ describe("full view and deck", () => {
   });
   test("deck refuses to draw without unit, basis and source (FA4 #8)", () => {
     expect(() => levelChart({ bars: B, levels: LV, summary: "x" }, DECK_THEME, DECK_CHART)).toThrow();
+  });
+});
+
+describe("the deck's legend (DD 1455)", () => {
+  const CAP = { unit: "단위 달러", asOf: "11월 26일 종가", source: "토스증권 · 합성" };
+  const deck = (note: string, bars = B) => levelChart({ bars, levels: LV, summary: "x", ...CAP }, DECK_THEME, DECK_CHART, { note });
+  const legendOf = (svg: string) => svg.match(/<g data-role="legend" data-row="(\d)">(.*?)<\/g>/)!;
+  const keys = (svg: string) => attrs(legendOf(svg)[2]!, /<(line|rect) [^>]*data-key="\w+"[^>]*\/>/g);
+  const words = (svg: string) => attrs(legendOf(svg)[2]!, /<text [^>]*>.*?<\/text>/g).map((t) => ({ x: num(t, "x"), y: num(t, "y"), text: t.replace(/<[^>]+>/g, ""), el: t }));
+  const caption = (svg: string) => svg.match(/<text [^>]*data-role="caption">.*?<\/text>/)![0];
+  const kx = (el: string) => num(el, el.startsWith("<rect") ? "x" : "x1");
+  const SHORT = "손절선은 직전 저점 아래예요";
+  const LONG = "손절선까지 남은 거리와 20일선 아래로 내려간 기간을 함께 봐요";
+
+  test("20일 · 50일 · 200일 · VWAP · 매물대, each a 20 px sample in its own line's colour, width and dash (매물대 a box of the profile's fill), the word 6 px on at 15 px #7B8089", () => {
+    const d = deck(SHORT);
+    expect(words(d.svg).map((w) => w.text)).toEqual(["20일", "50일", "200일", "VWAP", "매물대"]);
+    const k = keys(d.svg);
+    for (const [i, name] of (["ma20", "ma50", "ma200", "vwap"] as const).entries()) {
+      const st = DECK_THEME[name];
+      expect(k[i]).toContain(`data-key="${name}"`);
+      expect(k[i]).toContain(`stroke="${st.color}" stroke-width="${st.width}"${st.dash ? ` stroke-dasharray="${st.dash}"` : ""}${st.round ? ' stroke-linecap="round"' : ""}`);
+      expect(num(k[i]!, "x2") - num(k[i]!, "x1")).toBeCloseTo(LEGEND.sample, 5);
+    }
+    expect(k[4]).toContain('data-key="profile"');
+    expect(k[4]).toContain('fill="#E7E3D7"');
+    expect([num(k[4]!, "width"), num(k[4]!, "height")]).toEqual([20, 10]);
+    words(d.svg).forEach((w, i) => {
+      expect(w.el).toContain('font-size="15" fill="#7B8089"');
+      expect(w.x - kx(k[i]!) - LEGEND.sample).toBeCloseTo(LEGEND.gap, 0);
+    });
+    // 16 px from a word's end to the next sample, by the deck font's widths
+    words(d.svg).slice(0, -1).forEach((w, i) => {
+      const next = kx(k[i + 1]!);
+      expect(next - (w.x + advanceEm(w.text, DECK_ADVANCE) * 15)).toBeCloseTo(LEGEND.item, 0);
+    });
+  });
+
+  test("on the caption row 24 px after the caption while it ends 24 px or more before the note; else on the row under it, from the plot's left edge", () => {
+    const one = deck(SHORT);
+    expect(one.legend!.row).toBe(1);
+    expect(legendOf(one.svg)[1]).toBe("1");
+    const cap = caption(one.svg);
+    expect(words(one.svg).every((w) => w.y === num(cap, "y"))).toBe(true);
+    expect(one.legend!.x0).toBeCloseTo(num(cap, "x") + advanceEm(`${CAP.unit} · ${CAP.asOf} · ${CAP.source}`, DECK_ADVANCE) * 15 + LEGEND.after, 5);
+    expect(one.legend!.x1 + LEGEND.clear).toBeLessThanOrEqual(one.plot.x1 - advanceEm(SHORT, DECK_ADVANCE) * DECK_THEME.label.size);
+    const two = deck(LONG);
+    expect(LONG.length).toBeLessThanOrEqual(40);
+    expect(two.legend!.row).toBe(2);
+    expect(legendOf(two.svg)[1]).toBe("2");
+    expect(two.legend!.x0).toBe(two.plot.x0);
+    expect(words(two.svg).every((w) => w.y > num(caption(two.svg), "y") + 20)).toBe(true);
+    // with a one-row legend the note would come within 24 px
+    expect(one.legend!.x1 - one.legend!.x0).toBeCloseTo(two.legend!.x1 - two.legend!.x0, 5);
+    expect(num(caption(two.svg), "x") + (one.legend!.x0 - num(cap, "x")) + (two.legend!.x1 - two.legend!.x0) + LEGEND.clear).toBeGreaterThan(two.plot.x1 - advanceEm(LONG, DECK_ADVANCE) * DECK_THEME.label.size);
+    // no note: the plot's right edge is the limit
+    expect(deck("").legend!.row).toBe(1);
+  });
+
+  test("a second row costs the plot its height, not the chart: 1152 × 400 both ways, the plot's top 25 px lower, every label and the legend apart", () => {
+    const one = deck(SHORT);
+    const two = deck(LONG);
+    expect([two.width, two.height]).toEqual([one.width, one.height]);
+    expect([one.plot.y0, two.plot.y0]).toEqual([33, 58]);
+    expect(two.plot.y1).toBe(one.plot.y1);
+    // the labels' column starts right of the plot, far past the second row's end
+    const xs = attrs(two.svg, /<text [^>]*data-label="\w+"[^>]*>/g).map((t) => num(t, "x"));
+    expect(Math.min(...xs)).toBeGreaterThan(two.legend!.x1 + 24);
+  });
+
+  test("the label column keeps the one-row caption's top on both rows (DD 1634): seven levels and the price draw all eight labels under a long note, an off-scale level's ↑ at the same y", () => {
+    const r = (p: number) => Math.round(p * 100) / 100;
+    const L7: ChartLevel[] = [
+      { kind: "stop", price: r(last - 3) },
+      { kind: "invalidate", price: r(last - 3.5) },
+      { kind: "buyZone", price: r(last - 1.2), hi: r(last - 0.8) },
+      { kind: "resistance", price: r(last + 1) },
+      { kind: "target1", price: r(last + 2) },
+      { kind: "target2", price: r(last + 2.6) },
+      { kind: "target3", price: r(last + 400) },
+    ];
+    const at = (note: string) => levelChart({ bars: B, levels: L7, summary: "x", ...CAP }, DECK_THEME, DECK_CHART, { note });
+    const one = at(SHORT);
+    const two = at(LONG);
+    expect([one.legend!.row, two.legend!.row]).toEqual([1, 2]);
+    expect([one.plot.y0, two.plot.y0]).toEqual([33, 58]);
+    for (const d of [one, two]) {
+      expect(labels(d.svg)).toHaveLength(8);
+      expect(d.issues.filter((i) => i.code === "label_dropped")).toEqual([]);
+    }
+    const up = (d: typeof one) => labels(d.svg).find((l) => l.kind === "target3")!;
+    expect(up(one).text).toBe("3차 익절 ↑");
+    expect(two.issues.filter((i) => i.code === "level_offscale").map((i) => i.kind)).toEqual(["target3"]);
+    // at the column's top: 8 + the one-row caption (25) + half the label (15 / 2), the text's baseline 0.35 em lower
+    expect(up(one).y).toBeCloseTo(8 + 25 + 15 / 2 + 15 * 0.35, 0);
+    expect(up(two).y).toBe(up(one).y);
+    expect(up(two).y).toBeLessThan(two.plot.y0);
+  });
+
+  test("only what is drawn: 100 bars leave the 200-day average out, and its word with it", () => {
+    const d = deck(SHORT, B.slice(-100));
+    expect(d.svg).not.toContain('data-role="ma200"');
+    expect(words(d.svg).map((w) => w.text)).toEqual(["20일", "50일", "VWAP", "매물대"]);
+  });
+
+  test("no 매물대 when no volume node falls in the plot: the busy days long before, at prices the last 60 never reach", () => {
+    const fell = B.map((b, i) => {
+      const p = i < 200 ? 90 + 10 * Math.sin(i / 3) : 50 + Math.sin(i);
+      return { ...b, o: p, c: p + 0.2, h: p + 0.6, l: p - 0.6, v: i < 200 ? 1000 : 10 };
+    });
+    const lv: ChartLevel[] = [{ kind: "stop", price: 47 }];
+    const d = levelChart({ bars: fell, levels: lv, summary: "x", ...CAP }, DECK_THEME, DECK_CHART, { note: SHORT });
+    expect(d.svg).not.toContain('data-role="profile"');
+    expect(words(d.svg).map((w) => w.text)).toEqual(["20일", "50일", "200일", "VWAP"]);
+  });
+
+  test("a line of one point draws nothing, so it is not in the legend: 200 bars give the 200-day average one", () => {
+    const d = deck(SHORT, B.slice(-200));
+    expect(d.svg).toMatch(/<path d="M[-0-9.]+,[-0-9.]+" [^>]*data-role="ma200"/);
+    expect(words(d.svg).map((w) => w.text)).toEqual(["20일", "50일", "VWAP", "매물대"]);
+  });
+
+  test("the row turns at 24 px: the longest note that keeps one row leaves 24 px or more, one Hangul letter more would leave less", () => {
+    const of = (n: number) => deck("가".repeat(n));
+    let n = 1;
+    while (n <= 40 && of(n).legend!.row === 1) n++;
+    expect(n).toBeLessThanOrEqual(40);
+    const keep = of(n - 1);
+    const noteW = (k: number) => advanceEm("가".repeat(k), DECK_ADVANCE) * DECK_THEME.label.size;
+    expect(keep.plot.x1 - noteW(n - 1) - keep.legend!.x1).toBeGreaterThanOrEqual(LEGEND.clear);
+    expect(keep.plot.x1 - noteW(n) - keep.legend!.x1).toBeLessThan(LEGEND.clear);
+  });
+
+  test("the phone card and the full view draw no legend (theirs is ui/InvestChart's, outside the SVG)", () => {
+    for (const layout of [PHONE_CARD, FULL_VIEW]) {
+      const c = levelChart({ bars: B, levels: LV, summary: "x" }, APP_THEME, layout, { note: SHORT });
+      expect(c.legend).toBeNull();
+      expect(c.svg).not.toContain('data-role="legend"');
+    }
+  });
+
+  test("DECK_ADVANCE × size is at least what Chrome draws in the deck font, every dot narrow as the deck draws it", () => {
+    // 11-30, Noto Sans KR VF in Chrome, the text passed through the deck's narrowDots with its CSS: the SVG caption's box
+    // (15 px, tabular-nums), the legend words' computed lengths, the note's box (HTML, 15 px, 600, letter-spacing −0.2 px)
+    const captions: [string, number][] = [
+      ["단위 달러 · 11월 26일 종가 · 토스증권 · 합성", 274.5], ["단위 % · 11월 26일 종가 · 합성 IR · 모시 계산", 283.9], ["단위 달러 · 11월 27일 종가 · Yahoo(지연 시세)", 292.8],
+      ["단위 달러 · 11월 26일 장중 15:40 · 토스증권 · 합성", 316.2], ["단위 원 · 11월 26일 종가 · KIS · 합성", 230.2], ["단위 달러 · 11월 26일 종가 · 토스증권·합성", 266.9],
+    ];
+    const legend: [string, number][] = [["20일", 30.47], ["200일", 38.8], ["VWAP", 40.42], ["매물대", 41.41]];
+    const notes: [string, number][] = [
+      ["지지는 20일선, 저항은 직전 고점이에요", 241.5], ["손절선과의 거리를 함께 봐요", 175.2], ["SOXL·KORU는 VWAP 위예요", 186.6],
+      ["1차 익절 39.87, 손절 31.20이에요", 214.8], ["탈출·회복 두 줄 모두 위예요 (60일 기준)", 246.5], ["W·M·Q·@ 넓은 글자 시험이에요", 199.6],
+    ];
+    for (const [text, px] of [...captions, ...legend, ...notes]) expect(advanceEm(text, DECK_ADVANCE) * 15).toBeGreaterThanOrEqual(px);
+    // close enough that the gap after a caption stays near its 24 px: at most 16 px more for these
+    for (const [text, px] of captions) expect(advanceEm(text, DECK_ADVANCE) * 15).toBeLessThanOrEqual(px + 16);
   });
 });

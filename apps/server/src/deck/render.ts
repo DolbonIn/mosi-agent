@@ -332,7 +332,7 @@ function body(c: Ctx, s: Slide, n: number): string {
     case "level-chart": {
       const lc = d.charts![s.symbol]!;
       lc.sources.forEach((x) => c.sources.add(x));
-      const ch = levelChart(lc.input, DECK_THEME, DECK_CHART);
+      const ch = levelChart(lc.input, DECK_THEME, DECK_CHART, { note: s.note });
       const right = DECK_CHART.width - ch.plot.x1;
       return `<div class="lc viz" data-viz="level-chart" data-plot="${ch.plot.y0},${ch.plot.y1}" data-issues="${ch.issues.length}">${ch.svg}<div class="lc-note" style="right:${right.toFixed(0)}px">${c.t(s.note)}</div></div>`;
     }
