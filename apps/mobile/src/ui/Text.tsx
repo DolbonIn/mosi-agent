@@ -10,15 +10,20 @@ import "./Text.css";
  *   - tight spots are tied (`.t-tie`, an inline-block: one line while it fits one, wrapping inside only when wider
  *     than the whole line). A word is cut after each "·" and before a "(" that follows Hangul (a Latin letter or
  *     digit keeps it: "presentSheet()"; so does a number's unit after its digits: "7%(직접", "12일(목)"); the pieces
- *     holding "(", "·" or a ")" with
- *     more after it are tied, and a <wbr> sits between pieces: "공연<wbr>(연극·<wbr>뮤지컬·<wbr>콘서트)을". So a line may end
- *     after "·" or before "(", but never on "(" and never starts with ")" or "·" — WebKit's text-wrap: pretty picks
- *     both, and a nbsp alone does not stop it. The <wbr> adds no break: a box's edges are breaks already (the same
+ *     holding "(", "·" or a ")" with more after it are tied, and a <wbr> sits between pieces:
+ *     "공연<wbr>(연극·<wbr>뮤지컬·<wbr>콘서트·<wbr>전시)을". So a line may end after "·" or before "(", but never on "(" and
+ *     never starts with ")" or "·" — WebKit's text-wrap: pretty picks both, and a nbsp alone does not stop it. The
+ *     <wbr> adds no break: a box's edges are breaks already (the same
  *     lines without it, 22,179 blocks in both engines); it is from when ties were nowrap inlines, between which WebKit
  *     never breaks (an empty box there moves WebKit's pretty in 184 of 6,204 blocks). A box, not an inline: with four
  *     nowrap inlines in a line WebKit's pretty laid "찾아" on two lines at once (drawn twice) and left "알려줘요." alone
  *     (k_place_search, 263 px); as boxes it is two clean lines. A box takes no underline from its parent, so tied copy
  *     does not go inside a link.
+ *   - a short group opened on a word is one piece, the spaces in it nbsp: from the word's start or its last "·" to the
+ *     ")" and the rest of the piece, 12 characters at most and inside the slot's line ("Yahoo(지연 시세)",
+ *     "절상률(엔캐리)", "값(토큰 속도)만"; DD 0319 1, DD 0816 1: no line breaks inside it, nor before its "("; Chrome and
+ *     WebKit drew "Yahoo(지연 / 시세)" in 투자's condition row at 390). Past that it is cut as above
+ *     ("공연(연극·뮤지컬·콘서트)을"), and after a space a group is a word of its own ("+0.40%p (+0.3~0.5%p)").
  *   - a "·" standing between spaces ("01*** · 3일 전") rides on the word before it over a nbsp: the dot ends its line.
  *     After a line break ("준비물\n· 물") it opens its line and stays, and in a line-clamped slot it stays apart when
  *     the word and the dot would not fit the clamp: a line may then start with "·", but the word keeps its tie
@@ -30,13 +35,13 @@ import "./Text.css";
  *     lets East Asian letters break around a quote.
  *   - a number and the unit or counter after it ride together over a nbsp, tied: "3.3만 원", "회비 3만 원은", "10 km를"
  *     (the space keep-all breaks at: "3만 / 원은", the room card at W430). The unit's word may only go on with a particle
- *     or punctuation ("원이에요", "곳을", "km,"), so "1 일정" or "3 대학로" stay apart; a run longer than 16 characters
- *     is left alone.
+ *     or punctuation, or a copula ("원이에요", "곳을", "km,", "원인데요", "개죠"), so "1 일정" or "3 대학로" stay apart;
+ *     a run longer than 16 characters is left alone.
  *   - a number's 만 / 억 / 조 and the rest of the same number after the space ride together over a nbsp, tied, the rest's
  *     unit word too: "22만 4,750건이에요.", "3만 5천 원", "1억 2,000만 원" (DD 2226 on MF 2213: "22만 / 4,750건" reads
  *     as two numbers). The rest is one to three digits or one and a comma group, with no date, time, period or ratio
  *     word after it and no 만 / 억 / 조 of its own as big as the head's, so "22만 2026년", "3만 9시", "3만 12월에", "100만
- *     2주", "100만 5시간", "100만 3%", "10만 20만", "1만 3천만" and "1억 2억" stay apart ("1조 2억 원", "3만 5,000달러",
+ *     2주", "100만 5시간", "100만 3%", "100만 3할", "10만 20만", "1만 3천만" and "1억 2억" stay apart ("1조 2억 원", "3만 5,000달러",
  *     "1만 500주" ride; DD 0023, DD 0101); past 16 characters or the slot's line the two break at the space as before. A rest with its own unit word riding on it goes with the 만 only with that word too, else
  *     as before: "3만 / 5천 원이고," in a narrow slot, never "3만 5천 / 원이고,".
  *   - a piece holding a number with a separator inside, or a number with % ° ℃ and letters after it, is tied (16
@@ -91,11 +96,14 @@ import "./Text.css";
 /** a text's sentences: split after ". ", "! " and "? " */
 export const sentencesOf = (text: string): string[] => text.trim().split(/(?<=[.!?])\s+/).filter(Boolean);
 
-// a word ending in a number ("3", "3.3만", "1,200", "3천만"), and a unit or counter word after it ("원이에요", "건이었어요":
-// a past copula after it too; DD 0023, DD 0131)
-const NUM_END = /\d(?:[.,]\d+)*(?:[십백천]?[만억조]|천)?$/;
+// a word ending in a number ("3", "3.3만", "1,200", "3천만", "5백"; DD 0328 2), and a unit or counter word after it
+// with a particle or a copula ("원이에요", "건이었어요", "개였어요": DD 0023, DD 0131). The present copula's other forms
+// (DD 0328 1): a word on 인 / 일 / 죠 / 지 / 라 / 래 / 니 after any unit ("원인데요", "원일 거예요", "개죠", "개지만",
+// "개래요"; "3 번지예요" rides too), on 이 / 입 / 임 after a unit with a final consonant only ("건이라서", "명이죠", "원임"),
+// so 차이 (a difference: "1조 2조 차이예요") is no 차's word. "원짜리였어요" is no unit's word: 짜리 takes no more after it
+const NUM_END = /\d(?:[.,]\d+)*(?:[십백천]?[만억조]|[백천])?$/;
 const UNIT =
-  /^(?:원|달러|엔|위안|유로|개월|개|명|곳|건|번|회|차|분|초|시간|일|주|년|살|세|층|호|장|권|잔|병|대|마리|점|평|배|인분|인|박|가지|단계|줄|쪽|km|cm|mm|m|kg|g|L|ml|KB|MB|GB|TB|%|℃|도)(?=$|[^\p{L}]|(?:은|는|이|가|을|를|에서|에게|에는|에도|에|의|도|와|과|로|으로|만|까지|부터|씩|쯤|짜리|째|예요|이에요|입니다|이고|이나|이면|이라|이었\p{L}*|였\p{L}*|당|간|가량|여|정도|마다|보다|처럼|밖에|뿐)(?:$|[^\p{L}]))/u;
+  /^(?:원|달러|엔|위안|유로|개월|개|명|곳|건|번|회|차|분|초|시간|일|주|년|살|세|층|호|장|권|잔|병|대|마리|점|평|배|인분|인|박|가지|단계|줄|쪽|km|cm|mm|m|kg|g|L|ml|KB|MB|GB|TB|%|℃|도)(?=$|[^\p{L}]|(?:은|는|이|가|을|를|에서|에게|에는|에도|에|의|도|와|과|로|으로|만|까지|부터|씩|쯤|짜리|째|예요|이에요|입니다|이고|이나|이면|이라|이었\p{L}*|였\p{L}*|당|간|가량|여|정도|마다|보다|처럼|밖에|뿐)(?:$|[^\p{L}])|[인일죠지라래니]\p{L}*|(?<=[원엔안월명곳건번분간일년살층장권잔병점평인박줄쪽g])[이입임]\p{L}*)/u;
 // after each "·"; before "(" unless a Latin letter or digit holds it ("presentSheet()", "f(x)": no break there to keep)
 // or a number's unit right after its digits does ("버퍼 7%(직접 정함)", "12일(목)", "1,200원(할인가)"; DD 1723 1: Chrome
 // broke "7% / (직접 정함)"), its unit one of `UNIT`'s; after a space the unit is a word of its own, cut there as before
@@ -105,19 +113,66 @@ const PIECE = new RegExp(`(?<=·)(?=.)|(?<![A-Za-z0-9]|\\d[만천억조]?(?:${UN
 // the cut a number's unit holds back, made after all where the piece is wider than the slot's narrowest line: a box
 // that does not fit stays plain text, and WebKit ends lines on "(" ("8,000엔( / 내원)")
 const PIECE_UNIT = /(?<![A-Za-z0-9])(?=\()/u;
-// the place a number's digits end on, as `NUM_END` reads it: 만 / 억 / 조 (천, 백 or 십 before it: "3천만"), or 천
-const PLACE = /^(?:[십백천]?[만억조]|천)/;
+/**
+ * a short group opened on a word ("Yahoo(지연 시세)", "절상률(엔캐리)", "공연(연극·뮤지컬)을"; DD 0319 1, DD 0816 1: no
+ * line breaks inside it): from `start` (the word's start, a nbsp's end or its last "·" before the "(" at `open`) to the
+ * ")" closing it and on to a "·" (taken), a "(", a space or the word's end, the end when that is `GROUP_MAX` characters
+ * at most; else -1. Reads `GROUP_MAX` + 1 at most (qa/lib/lines.mjs "paren" reads the same; keep the two in step)
+ */
+// 12: DD's "Yahoo(지연 시세)" whole; at 16, the cap of the other ties, the longer groups ("공연(연극·뮤지컬·콘서트)을",
+// "봐요(주문은 하지 않아요).") came out wider than the line in narrow slots
+const GROUP_MAX = 12;
+const groupEnd = (s: string, start: number, open: number): number => {
+  let depth = 0;
+  for (let i = open; i < s.length && i < start + GROUP_MAX; i++) {
+    if (s[i] === "(") depth++;
+    else if (s[i] === ")" && --depth === 0) {
+      let e = i + 1;
+      while (e < s.length && e - start <= GROUP_MAX && !/[\s(]/.test(s[e]) && s[e - 1] !== "·") e++;
+      return e - start <= GROUP_MAX ? e : -1;
+    }
+  }
+  return -1;
+};
+// a "(" opened on a word: right after a character of it, not another "(" (the words here hold no space: a nbsp splits
+// them too, and no rider takes a word opening on "(")
+const OPENED = (s: string, open: number) => open > 0 && s[open - 1] !== "(";
+const PIECE_AT = new RegExp(PIECE.source, "gu");
+/** a word cut at `PIECE`, never inside a short group opened on it (`groupEnd`) that fits `limit` */
+function piecesOf(word: string, limit: number): string[] {
+  if (!word.includes("(", 1)) return word.split(PIECE).filter(Boolean);
+  const hold = new Uint8Array(word.length + 1); // 1: no cut here
+  let dot = 0; // after the last "·" or nbsp (a rider's)
+  for (let i = 1; i < word.length; i++) {
+    if (word[i - 1] === "·" || word[i - 1] === "\u00a0") dot = i;
+    if (word[i] !== "(" || !OPENED(word, i)) continue;
+    const end = groupEnd(word, dot, i);
+    if (end > 0 && (limit === Infinity || emWidth(word.slice(dot, end)) <= limit)) hold.fill(1, dot + 1, end);
+  }
+  const out: string[] = [];
+  let from = 0;
+  for (const m of word.matchAll(PIECE_AT))
+    if (m.index > from && !hold[m.index]) {
+      out.push(word.slice(from, m.index));
+      from = m.index;
+    }
+  out.push(word.slice(from));
+  return out.filter(Boolean);
+}
+// the place a number's digits end on, as `NUM_END` reads it: 만 / 억 / 조 (천, 백 or 십 before it: "3천만"), or 천 or 백
+const PLACE = /^(?:[십백천]?[만억조]|[백천])/;
 // a number ending its word on 만 / 억 / 조 (after 천, 백 or 십 too: "3천만 5천 원"; DD 0131), and the rest of the same
 // number after the space: one to three digits or one and a comma group (under 1만), then no digit, separator, or word of
 // a date, a time, a period or a ratio ("22만 4,750건", "3만 5천", "1억 2,000만"; "22만 2026년", "3만 9시", "3만 12월에",
 // "100만 3일", "5만 2분기", "100만 2주", "100만 3개월", "100만 2달", "100만 5시간", "100만 3%", "100만 3퍼센트", "100만
-// 3프로", "3만 2배" are two things; DD 2226, DD 0023 2, DD 0101 1, DD 0131). "달러" is money, and 주 after three digits
+// 3퍼", "100만 3프로", "100만 3할", "1만 25bp", "3만 2배" are two things; DD 2226, DD 0023 2, DD 0101 1, DD 0131, DD 0328
+// 3; "1만 3포인트" is a count and rides). "달러" is money, and 주 after three digits
 // or a comma group counts shares (weeks come in one or two: "52주"), so "3만 5,000달러", "1만 500주" and "1만 2,000주"
 // ride. A rest whose own 만 / 억 / 조 (after 천, too) is as big as the head's, or bigger, is a number of its own ("10만
 // 20만", "1억 2억", "1만 3천만"; `BIG_SIDE` on the head's and what follows the rest's digits; "1조 2억", "1억 3천만"
 // ride; DD 0023 1)
 const BIG_END = /\d[십백천]?[만억조]$/;
-const BIG_NEXT = /^(?:\d{1,3}|\d,\d{3})(?![\d.,:]|시|개월|달(?!러)|퍼센트|프로|[월일분초년%배]|(?<!\d{3})주)/u;
+const BIG_NEXT = /^(?:\d{1,3}|\d,\d{3})(?![\d.,:]|시|개월|달(?!러)|퍼|프로|할|bp|[월일분초년%배]|(?<!\d{3})주)/u;
 const BIG_SIDE = /^(?:만[십백천]?[만억조]|억[십백천]?[억조]|조[십백천]?조)/u;
 /** is `w` the rest of the number word `head` ends (`BIG_END`, `BIG_NEXT`, `BIG_SIDE`) */
 const big = (head: string, w: string): boolean => {
@@ -342,10 +397,7 @@ const recut = (p: string, limit: number): string[] =>
 /** `limit`: the widest tie, in em (a line-clamped slot's narrowest line; Infinity elsewhere) */
 function tiedWord(word: string, key: number, limit: number): ReactNode {
   const tie = (p: string) => tight(p) && (limit === Infinity || emWidth(p) <= limit);
-  const pieces = word
-    .split(PIECE)
-    .filter(Boolean)
-    .flatMap((p) => recut(p, limit));
+  const pieces = piecesOf(word, limit).flatMap((p) => recut(p, limit));
   if (!pieces.some(tie)) return <Fragment key={key}>{word}</Fragment>;
   return (
     <Fragment key={key}>
@@ -396,6 +448,22 @@ export function tied(text: string, { clamp = Infinity }: { clamp?: number } = {}
   let cut: RegExpExecArray | null = null;
   let head: RegExpExecArray | null = null;
   const parts = text.split(/(\s+)/).filter(Boolean);
+  // a short group opened on a word, its ")" past spaces ("Yahoo(지연 시세)", "값(토큰 속도)만"; DD 0319 1): its words go
+  // over a nbsp when the piece holding it (`groupEnd`) is 12 characters at most and fits the clamp, as one word
+  for (let k = 0; k < parts.length; k++) {
+    const w = parts[k];
+    const open = w.lastIndexOf("(");
+    if (!OPENED(w, open) || w.includes(")", open)) continue;
+    const start = w.lastIndexOf("·", open) + 1;
+    let s = w;
+    for (let j = k + 2; j < parts.length && /^[ \u00a0]+$/.test(parts[j - 1]) && s.length - start < GROUP_MAX; j += 2) {
+      s = `${s}\u00a0${parts[j]}`;
+      if (!parts[j].includes(")")) continue;
+      const end = groupEnd(s, start, open);
+      if (end > 0 && (clamp === Infinity || emWidth(s.slice(start, end)) <= clamp)) parts.splice(k, j - k + 1, s);
+      break;
+    }
+  }
   for (let k = 0; k < parts.length; k++) {
     const w = parts[k];
     const last = words.length - 1;

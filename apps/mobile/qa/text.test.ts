@@ -25,6 +25,7 @@ describe("Sentences", () => {
     expect(html("주문을 봐요. 주문은 넣지 않아요.")).toBe('<span class="t-s">주문을 봐요.</span> <span class="t-s">주문은 넣지 않아요.</span>');
   });
   test("ties: a word is cut after each · and before (, the tight pieces tied, a <wbr> between pieces", () => {
+    // (a group opened on a word past 12 characters: below, the short one is one piece)
     expect(html("시세를 봐요(주문은 하지 않아요).")).toBe('시세를 봐요<wbr/><span class="t-tie">(주문은</span> 하지 <span class="t-tie">않아요).</span>');
     expect(html("KOPIS에서 지역·장르·기간별 공연(연극·뮤지컬·콘서트)을 찾아줘요.")).toBe(
       'KOPIS에서 <span class="t-tie">지역·</span><wbr/><span class="t-tie">장르·</span><wbr/>기간별 공연<wbr/><span class="t-tie">(연극·</span><wbr/><span class="t-tie">뮤지컬·</span><wbr/><span class="t-tie">콘서트)을</span> 찾아줘요.',
@@ -37,16 +38,17 @@ describe("Sentences", () => {
   });
   test("a ( right after a number's unit is held as after a letter or digit (DD 1723 1: Chrome broke \"7% / (직접 정함)\")", () => {
     const t = (x: string) => `<span class="t-tie">${x}</span>`;
-    expect(html("장중 버퍼 7%(직접 정함)")).toBe(`장중 버퍼 ${t("7%(직접")} 정함)`);
+    expect(html("장중 버퍼 7%(직접 정함)")).toBe(`장중 버퍼 ${t("7%(직접\u00a0정함)")}`); // its group one piece (below)
     expect(html("수익률 ±2.1%(추정)")).toBe(`수익률 ${t("±2.1%(추정)")}`);
     expect(html("회의록 11월 12일(목) 14:05")).toBe(`회의록 11월 ${t("12일(목)")} ${t("14:05")}`);
     expect(html("1,200원(할인가)이에요")).toBe(t("1,200원(할인가)이에요"));
-    expect(html("3만원(부가세 포함)")).toBe(`${t("3만원(부가세")} 포함)`);
-    // after a space the unit is a word of its own: cut before the ( as before
-    expect(html("3만 원(부가세 포함)이에요")).toBe(`${t("3만\u00a0원")}<wbr/>${t("(부가세")} ${t("포함)이에요")}`);
+    expect(html("3만원(부가세 포함)")).toBe(t("3만원(부가세\u00a0포함)"));
+    // after a space the unit is a word of its own: cut before the ( as before, where its group is no short one (below)
+    expect(html("3만 원(부가세 포함)이에요 끝")).toBe(t("3만\u00a0원(부가세\u00a0포함)이에요") + " 끝");
+    expect(html("3만 원(부가세와 배송비 포함)이에요")).toBe(`${t("3만\u00a0원")}<wbr/>${t("(부가세와")} 배송비 ${t("포함)이에요")}`);
     // a word that only starts like a unit, and Hangul with no number: cut
-    expect(html("2층집(새로 지음)")).toBe(`2층집<wbr/>${t("(새로")} 지음)`);
-    expect(html("의원(달빛어린이병원)")).toBe(`의원<wbr/>${t("(달빛어린이병원)")}`);
+    expect(html("2층집(새로 지음, 남향 3층)")).toBe(`2층집<wbr/>${t("(새로")} 지음, 남향 3층)`);
+    expect(html("하이엔소아청소년과의원(달빛어린이병원)")).toBe(`하이엔소아청소년과의원<wbr/>${t("(달빛어린이병원)")}`);
     // in a clamp the held ( is cut again where its piece is wider than the narrowest line (plain text ends lines on
     // "(" in WebKit), as before
     const clamped = (text: string, clamp: number) => renderToStaticMarkup(createElement(Sentences, { text, clamp }));
@@ -58,6 +60,51 @@ describe("Sentences", () => {
     // the cut again is only for a unit's "(": one a Latin letter or digit holds is never cut (DD 1954)
     expect(clamped("presentSheet()로 열어요", 5)).toBe("presentSheet()로 열어요");
     expect(renderToStaticMarkup(createElement(Sentences, { text: "주가는 $25.80(+2.1%)이에요", line: 6 }))).toBe("주가는 $25.80(+2.1%)이에요");
+  });
+  test("a short group opened on a word is one piece, the spaces in it nbsp (DD 0319 1: 투자's condition row broke \"Yahoo(지연 / 시세)\")", () => {
+    const t = (x: string) => `<span class="t-tie">${x}</span>`;
+    // DD's three: no break inside the group nor before its "("; after a space a group is a word of its own (as before)
+    expect(html("11월 26일 · Yahoo(지연 시세) · B+")).toBe(`11월 ${t("26일\u00a0·")} ${t("Yahoo(지연\u00a0시세)\u00a0·")} B+`);
+    expect(html("엔화 절상률(엔캐리)")).toBe(`엔화 ${t("절상률(엔캐리)")}`);
+    expect(html("+0.40%p (+0.3~0.5%p)")).toBe(`${t("+0.40%p")} ${t("(+0.3~0.5%p)")}`);
+    expect(html("3만 원 (부가세 포함)")).toBe(`${t("3만\u00a0원")} ${t("(부가세")} 포함)`);
+    // a "·" inside it is no cut; the piece runs from the word's start or its last "·" to a "·" after the ")" (taken)
+    expect(html("공연(연극·뮤지컬)을 찾아요.")).toBe(`${t("공연(연극·뮤지컬)을")} 찾아요.`);
+    expect(html("FRED·KRX(지연 시세)·B+")).toBe(`${t("FRED·")}<wbr/>${t("KRX(지연\u00a0시세)·")}<wbr/>B+`);
+    expect(html("FRED·Yahoo(지연 시세)·B+")).toBe(`${t("FRED·")}<wbr/>${t("Yahoo(지연")} ${t("시세)·")}<wbr/>B+`); // 13
+    expect(html("값(토큰 속도)만 봐요")).toBe(`${t("값(토큰\u00a0속도)만")} 봐요`);
+    // three words inside 12 characters are one piece too (DD 0612 D2: the join goes on past a word with no ")")
+    expect(html("환율(원 대 달러)이 올라요")).toBe(`${t("환율(원\u00a0대\u00a0달러)이")} 올라요`);
+    // a "·" before the piece is cut after as before, and a "(" after its ")" ends it ("(KRX)" a piece of its own)
+    expect(html("금리·절상률(엔캐리)")).toBe(`${t("금리·")}<wbr/>${t("절상률(엔캐리)")}`);
+    expect(html("삼성전자(005930)(KRX)")).toBe(`${t("삼성전자(005930)")}<wbr/>${t("(KRX)")}`);
+    // a nbsp is a space: the group after it is a word of its own, and so is one opening on "(("
+    expect(html("기준\u00a0(지연 시세) 끝")).toBe(`기준\u00a0${t("(지연")} 시세) 끝`);
+    expect(html("기준 ((지연 시세)) 끝")).toBe(`기준 ${t("(")}<wbr/>${t("(지연")} ${t("시세))")} 끝`);
+    // a group closed in its word takes no word after it, though that one holds a ")"
+    expect(html("시세(지연) 기준(종가)")).toBe(`${t("시세(지연)")} ${t("기준(종가)")}`);
+    // 12 characters at most, over spaces or in one word; past that cut as before
+    expect(html("가나다(라마 바사아자)")).toBe(t("가나다(라마\u00a0바사아자)"));
+    expect(html("가나다(라마 바사아자차)")).toBe(`가나다<wbr/>${t("(라마")} 바사아자차)`);
+    expect(html("가나다라(마바사아자차)")).toBe(t("가나다라(마바사아자차)"));
+    expect(html("가나다라(마바사아자차카)")).toBe(`가나다라<wbr/>${t("(마바사아자차카)")}`);
+    // no ")" in 12 characters, or one across a line break: no group
+    expect(html("봐요(주문은 하지 않아요 오늘은 정말로 끝")).toBe(`봐요<wbr/>${t("(주문은")} 하지 않아요 오늘은 정말로 끝`);
+    expect(html("Yahoo(지연\n시세) 끝")).toBe(`${t("Yahoo(지연")}\n시세) 끝`);
+    // the riders around it as before: a time of day, a determiner
+    expect(html("오후 3:00(현지 시각)에 열어요")).toBe(`${t("오후\u00a03:00(현지\u00a0시각)에")} 열어요`);
+    expect(html("총 23곳(서울 12곳)")).toBe(t("총\u00a023곳(서울\u00a012곳)"));
+    // in a clamp only while the piece fits it ("절상률(엔캐리)" 6.77 em, "Yahoo(지연 시세)" 8.04)
+    const clamped = (text: string, clamp: number) => renderToStaticMarkup(createElement(Sentences, { text, clamp }));
+    expect(emWidth("절상률(엔캐리)")).toBeGreaterThan(6.5);
+    expect(emWidth("절상률(엔캐리)")).toBeLessThan(7);
+    expect(clamped("엔화 절상률(엔캐리)", 7)).toBe(`엔화 ${t("절상률(엔캐리)")}`);
+    expect(clamped("엔화 절상률(엔캐리)", 6.5)).toBe(`엔화 절상률<wbr/>${t("(엔캐리)")}`);
+    expect(clamped("공연(연극·뮤지컬)을 찾아요.", 5)).toBe(`공연<wbr/>${t("(연극·")}<wbr/>${t("뮤지컬)을")} 찾아요.`);
+    expect(emWidth("Yahoo(지연 시세)")).toBeGreaterThan(8);
+    expect(emWidth("Yahoo(지연 시세)")).toBeLessThan(8.5);
+    expect(clamped("Yahoo(지연 시세) · B+", 9)).toBe(`${t("Yahoo(지연\u00a0시세)\u00a0·")} B+`);
+    expect(clamped("Yahoo(지연 시세) · B+", 8)).toBe(`${t("Yahoo(지연")} ${t("시세)\u00a0·")} B+`);
   });
   test("a \"~\" inside a word after a letter: the word is one tie (DD 1818: Chrome broke \"24일 / ~28일에\", WebKit \"24일~ / 28일\")", () => {
     const t = (x: string) => `<span class="t-tie">${x}</span>`;
@@ -103,7 +150,7 @@ describe("Sentences", () => {
       '<span class="t-s">비워 두면 <span class="t-tie">‘테스트’예요.</span></span> <span class="t-s"><span class="t-tie">‘운영’이면</span> 국세청에 실제로 전송돼요.</span>',
     );
     expect(html("「모시」에게 물어봐요.")).toBe('<span class="t-tie">「모시」에게</span> 물어봐요.');
-    expect(html("‘연극’이면(공연)")).toBe('<span class="t-tie">‘연극’이면</span><wbr/><span class="t-tie">(공연)</span>');
+    expect(html("‘연극’이면(공연)")).toBe('<span class="t-tie">‘연극’이면(공연)</span>'); // a short group: one piece
     expect(html("“좋아요” 하고 답해요.")).toBe('<span class="t-tie">“좋아요”</span> 하고 답해요.');
     // with a time of day in it, the quote, 오후 and the time are one tie (DD 0311-b)
     expect(html("‘오후 3:00 · 팀 회의’처럼")).toBe('<span class="t-tie">‘오후\u00a03:00\u00a0·</span> 팀 <span class="t-tie">회의’처럼</span>');
@@ -150,6 +197,33 @@ describe("Sentences", () => {
     expect(html("사과는 3 개였어요")).toBe(`사과는 ${t("3\u00a0개였어요")}`);
     expect(html("가격은 3천 원이었다고요")).toBe(`가격은 ${t("3천\u00a0원이었다고요")}`);
     expect(html("가격은 3 원짜리였어요")).toBe("가격은 3 원짜리였어요");
+    // a present copula too (DD 0328 1: DD's sixteen, then the forms they leave out): on 인 / 일 / 죠 / 지 / 라 / 래 / 니
+    // after any unit, on 이 / 입 / 임 after one with a final consonant only (차이 is a word: "1조 2조 차이예요" below);
+    // "원짜리였어요" (above) stays apart, and so do words that only start like a unit ("3 일정을", "3 일요일", above)
+    expect(html("모두 3만 원인데요.")).toBe(`모두 ${t("3만\u00a0원인데요.")}`);
+    expect(html("모두 25만 건인데 늘었어요.")).toBe(`모두 ${t("25만\u00a0건인데")} 늘었어요.`);
+    expect(html("모두 3만 명이죠.")).toBe(`모두 ${t("3만\u00a0명이죠.")}`);
+    expect(html("재고는 3 개죠.")).toBe(`재고는 ${t("3\u00a0개죠.")}`);
+    expect(html("재고는 3 개지만 충분해요.")).toBe(`재고는 ${t("3\u00a0개지만")} 충분해요.`);
+    expect(html("모두 3만 원이지만 비싸요.")).toBe(`모두 ${t("3만\u00a0원이지만")} 비싸요.`);
+    expect(html("모두 3만 원이니까 괜찮아요.")).toBe(`모두 ${t("3만\u00a0원이니까")} 괜찮아요.`);
+    expect(html("모두 25만 건이라서 많아요.")).toBe(`모두 ${t("25만\u00a0건이라서")} 많아요.`);
+    expect(html("모두 3만 원이라고 해요.")).toBe(`모두 ${t("3만\u00a0원이라고")} 해요.`);
+    expect(html("모두 3만 원일까요?")).toBe(`모두 ${t("3만\u00a0원일까요?")}`);
+    expect(html("모두 3만 원일 거예요.")).toBe(`모두 ${t("3만\u00a0원일")} 거예요.`);
+    expect(html("재고는 3 개인데요.")).toBe(`재고는 ${t("3\u00a0개인데요.")}`);
+    expect(html("모두 3만 원인가요?")).toBe(`모두 ${t("3만\u00a0원인가요?")}`);
+    expect(html("모두 3만 원이래요.")).toBe(`모두 ${t("3만\u00a0원이래요.")}`);
+    expect(html("재고는 3 개래요.")).toBe(`재고는 ${t("3\u00a0개래요.")}`);
+    expect(html("모두 3만 원이거든요.")).toBe(`모두 ${t("3만\u00a0원이거든요.")}`);
+    expect(html("재고는 3 개라서 충분해요.")).toBe(`재고는 ${t("3\u00a0개라서")} 충분해요.`);
+    expect(html("재고는 3 개니까 충분해요.")).toBe(`재고는 ${t("3\u00a0개니까")} 충분해요.`);
+    expect(html("모두 3만 원입니까?")).toBe(`모두 ${t("3만\u00a0원입니까?")}`);
+    expect(html("합계 3만 원임.")).toBe(`합계 ${t("3만\u00a0원임.")}`);
+    expect(html("주소는 3 번지예요.")).toBe(`주소는 ${t("3\u00a0번지예요.")}`);
+    expect(html("점수는 3 차이가 나요.")).toBe("점수는 3 차이가 나요.");
+    expect(html("재고는 3 개임.")).toBe("재고는 3 개임.");
+    expect(html("모두 3 원짜리였어요.")).toBe("모두 3 원짜리였어요.");
     // not the rest of the number: four digits with no comma (a year), an hour, a decimal, five digits
     expect(html("누적 100만 2026년에 넘었어요")).toBe("누적 100만 2026년에 넘었어요");
     expect(html("누적 100만 2300명이에요")).toBe("누적 100만 2300명이에요");
@@ -174,6 +248,11 @@ describe("Sentences", () => {
     // % written out (DD 0131)
     expect(html("가입자는 100만 3퍼센트 늘었어요")).toBe("가입자는 100만 3퍼센트 늘었어요");
     expect(html("가입자는 100만 3프로 늘었어요")).toBe("가입자는 100만 3프로 늘었어요");
+    // 퍼 short for 퍼센트, 할, bp (DD 0328 3); 포인트 is a count and rides, as 주 does
+    expect(html("가입자는 100만 3퍼 늘었어요.")).toBe("가입자는 100만 3퍼 늘었어요.");
+    expect(html("타율은 100만 3할이에요.")).toBe("타율은 100만 3할이에요.");
+    expect(html("금리는 1만 25bp 올랐어요.")).toBe("금리는 1만 25bp 올랐어요.");
+    expect(html("지수는 1만 3포인트 올랐어요.")).toBe(`지수는 ${t("1만\u00a03포인트")} 올랐어요.`);
     // money in 달러, and shares: 주 after three digits or a comma group
     expect(html("모두 3만 5,000달러예요")).toBe(`모두 ${t("3만\u00a05,000달러예요")}`);
     expect(html("모두 1만 500주예요")).toBe(`모두 ${t("1만\u00a0500주예요")}`);
@@ -190,6 +269,10 @@ describe("Sentences", () => {
     expect(html("1억 3천만 원이에요")).toBe(t("1억\u00a03천만\u00a0원이에요"));
     expect(html("예산은 3천만 원이에요")).toBe(`예산은 ${t("3천만\u00a0원이에요")}`);
     expect(html("예산은 3백만 원이에요")).toBe(`예산은 ${t("3백만\u00a0원이에요")}`);
+    // 백 alone as 천 alone (DD 0328 2), a rest's too
+    expect(html("모두 5백 원이에요.")).toBe(`모두 ${t("5백\u00a0원이에요.")}`);
+    expect(html("모두 5천 원이에요.")).toBe(`모두 ${t("5천\u00a0원이에요.")}`);
+    expect(html("모두 3만 5백 원이에요.")).toBe(`모두 ${t("3만\u00a05백\u00a0원이에요.")}`);
     expect(html("모두 3천만 5천 원이에요")).toBe(`모두 ${t("3천만\u00a05천\u00a0원이에요")}`);
     // a 백 or 십 before 만 reads as the same head (DD 0328 D1)
     expect(html("모두 3백만 5천 원이에요")).toBe(`모두 ${t("3백만\u00a05천\u00a0원이에요")}`);
@@ -554,7 +637,7 @@ describe("Sentences", () => {
     expect(html("· 앞에 낱말이 없으면 그대로")).toBe('<span class="t-tie">·</span> 앞에 낱말이 없으면 그대로');
   });
   test("ties inside sentences", () => {
-    expect(html("계좌를 봐요(조회만). 주문은 넣지 않아요.")).toBe('<span class="t-s">계좌를 봐요<wbr/><span class="t-tie">(조회만).</span></span> <span class="t-s">주문은 넣지 않아요.</span>');
+    expect(html("계좌를 봐요(조회만). 주문은 넣지 않아요.")).toBe('<span class="t-s">계좌를 <span class="t-tie">봐요(조회만).</span></span> <span class="t-s">주문은 넣지 않아요.</span>');
   });
   test("sentences={false}: ties only", () => {
     expect(html("주문을 봐요. 국내·미국 주식.", false)).toBe('주문을 봐요. <span class="t-tie">국내·</span><wbr/>미국 주식.');
@@ -569,6 +652,11 @@ describe("the line checker", () => {
       expect(a).toBeTruthy();
       expect(pattern("./lib/lines.mjs", name)).toBe(a);
     }
+  });
+  test("its paren rule (a short group opened on a word, DD 0319 1) caps the group as ui/Text.tsx does: GROUP_MAX", () => {
+    const cap = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8").match(/const GROUP_MAX = (\d+);/)?.[1];
+    expect(cap("../src/ui/Text.tsx")).toBe("12");
+    expect(cap("./lib/lines.mjs")).toBe("12");
   });
   test("its RANGE_NEXT (a range's second half: a break after the dash before it is no number cut) names the parts of the day HALF_DAY does, then a space or nbsp and HOUR's time", () => {
     const src = readFileSync(new URL("./lib/lines.mjs", import.meta.url), "utf8");
@@ -895,6 +983,26 @@ describe("glued", () => {
     expect(g("123,456 원이에요).")).toBe("[123,456 원이에요)].");
     expect(g("123,456 원짜리였어요")).toBe("[123,456] 원짜리였어요");
     expect(g("실업수당은 25만 건이었어요")).toBe("실업수당은 [25만 건이었어요]");
+    // a present copula too, as in tied() (DD 0328 1); 백 alone as 천 alone (DD 0328 2)
+    expect(g("모두 3만 원인데요.")).toBe("모두 [3만 원인데요.]");
+    expect(g("모두 25만 건인데 늘었어요.")).toBe("모두 [25만 건인데] 늘었어요.");
+    expect(g("모두 3만 명이죠.")).toBe("모두 [3만 명이죠.]");
+    expect(g("재고는 3 개죠.")).toBe("재고는 [3 개죠.]");
+    expect(g("재고는 3 개지만 충분해요.")).toBe("재고는 [3 개지만] 충분해요.");
+    expect(g("모두 3만 원이지만 비싸요.")).toBe("모두 [3만 원이지만] 비싸요.");
+    expect(g("모두 3만 원이니까 괜찮아요.")).toBe("모두 [3만 원이니까] 괜찮아요.");
+    expect(g("모두 25만 건이라서 많아요.")).toBe("모두 [25만 건이라서] 많아요.");
+    expect(g("모두 3만 원이라고 해요.")).toBe("모두 [3만 원이라고] 해요.");
+    expect(g("모두 3만 원일까요?")).toBe("모두 [3만 원일까요?]");
+    expect(g("모두 3만 원일 거예요.")).toBe("모두 [3만 원일] 거예요.");
+    expect(g("재고는 3 개인데요.")).toBe("재고는 [3 개인데요.]");
+    expect(g("모두 3만 원인가요?")).toBe("모두 [3만 원인가요?]");
+    expect(g("모두 3만 원이래요.")).toBe("모두 [3만 원이래요.]");
+    expect(g("재고는 3 개래요.")).toBe("재고는 [3 개래요.]");
+    expect(g("모두 3만 원이거든요.")).toBe("모두 [3만 원이거든요.]");
+    expect(g("모두 3 원짜리였어요.")).toBe("모두 3 원짜리였어요.");
+    expect(g("모두 5백 원이에요.")).toBe("모두 [5백 원이에요.]");
+    expect(g("모두 3만 5백 원이에요.")).toBe("모두 [3만 5백 원이에요.]");
     expect(g("1,234,567,890 달러예요")).toBe("[1,234,567,890] 달러예요");
     expect(g("12,345,678,901,234 원")).toBe("12,345,678,901,234 원");
   });
@@ -944,6 +1052,10 @@ describe("glued", () => {
     expect(g("모두 3만 5,000달러예요")).toBe("모두 [3만 5,000달러예요]");
     expect(g("모두 1만 500주예요")).toBe("모두 [1만 500주예요]");
     expect(g("가입자는 100만 3퍼센트 늘었어요")).toBe("가입자는 100만 3퍼센트 늘었어요");
+    expect(g("가입자는 100만 3퍼 늘었어요.")).toBe("가입자는 100만 3퍼 늘었어요.");
+    expect(g("타율은 100만 3할이에요.")).toBe("타율은 100만 3할이에요.");
+    expect(g("금리는 1만 25bp 올랐어요.")).toBe("금리는 1만 25bp 올랐어요.");
+    expect(g("지수는 1만 3포인트 올랐어요.")).toBe("지수는 [1만 3포인트] 올랐어요.");
     // not the rest of the number: a year, an hour, a decimal, five digits (their own runs as before)
     expect(g("누적 100만 2026년에")).toBe("누적 100만 2026년에");
     expect(g("3만 9시에 와요")).toBe("3만 9시에 와요");

@@ -20,6 +20,11 @@
 //                   while the two words fit the block
 //   url             a word holding a domain ("microsoft.com/devicelogin에", "user@example.com") cut inside, while the
 //                   word fits the block: WebKit breaks after "." and "/" ("microsoft. / com"); ui/Text.tsx ties the word
+//   paren           a short group opened on a word cut inside or before its "(": "Yahoo(지연 / 시세)", "절상률 / (엔캐리)"
+//                   (DD 0319 1, DD 0816 1), the piece from the word's start or its last "·" to the ")" and on to a "·"
+//                   (taken), a "(" or a space, 12 characters at most (GROUP_MAX), while it fits the block; ui/Text.tsx
+//                   ties it (a group after a space, "(+0.3~0.5%p)", is a word of its own; a longer one is cut before
+//                   its "(")
 //   det             a one-syllable determiner standing alone at a line's end, its word opening the next: "한 / 번",
 //                   "새 / 메시지" (ui/Text.tsx ties them forward; the same lists, kept in step by a unit test)
 //   per             a one-syllable period noun at a line's end and its amount opening the next ("월 / 최대", "주 / 3회"),
@@ -82,13 +87,13 @@ export function linesInPage(opts = {}) {
   const CLOSE_END = /[)\]}”’」』〉》]/;
   const WORDY = /[\p{L}\p{N}]/u;
   // as ui/Text.tsx (keep the two in step): a word ending in a number, and a unit or counter word
-  const NUM_END = /\d(?:[.,]\d+)*(?:[십백천]?[만억조]|천)?$/;
+  const NUM_END = /\d(?:[.,]\d+)*(?:[십백천]?[만억조]|[백천])?$/;
   const UNIT =
-    /^(?:원|달러|엔|위안|유로|개월|개|명|곳|건|번|회|차|분|초|시간|일|주|년|살|세|층|호|장|권|잔|병|대|마리|점|평|배|인분|인|박|가지|단계|줄|쪽|km|cm|mm|m|kg|g|L|ml|KB|MB|GB|TB|%|℃|도)(?=$|[^\p{L}]|(?:은|는|이|가|을|를|에서|에게|에는|에도|에|의|도|와|과|로|으로|만|까지|부터|씩|쯤|짜리|째|예요|이에요|입니다|이고|이나|이면|이라|이었\p{L}*|였\p{L}*|당|간|가량|여|정도|마다|보다|처럼|밖에|뿐)(?:$|[^\p{L}]))/u;
+    /^(?:원|달러|엔|위안|유로|개월|개|명|곳|건|번|회|차|분|초|시간|일|주|년|살|세|층|호|장|권|잔|병|대|마리|점|평|배|인분|인|박|가지|단계|줄|쪽|km|cm|mm|m|kg|g|L|ml|KB|MB|GB|TB|%|℃|도)(?=$|[^\p{L}]|(?:은|는|이|가|을|를|에서|에게|에는|에도|에|의|도|와|과|로|으로|만|까지|부터|씩|쯤|짜리|째|예요|이에요|입니다|이고|이나|이면|이라|이었\p{L}*|였\p{L}*|당|간|가량|여|정도|마다|보다|처럼|밖에|뿐)(?:$|[^\p{L}])|[인일죠지라래니]\p{L}*|(?<=[원엔안월명곳건번분간일년살층장권잔병점평인박줄쪽g])[이입임]\p{L}*)/u;
   // as ui/Text.tsx (keep the two in step): a number ending its word on 만 / 억 / 조, and the rest of the same number (no
   // date, time, period or ratio word after it, its own 만 / 억 / 조 smaller than the head's: BIG_SIDE)
   const BIG_END = /\d[십백천]?[만억조]$/;
-  const BIG_NEXT = /^(?:\d{1,3}|\d,\d{3})(?![\d.,:]|시|개월|달(?!러)|퍼센트|프로|[월일분초년%배]|(?<!\d{3})주)/u;
+  const BIG_NEXT = /^(?:\d{1,3}|\d,\d{3})(?![\d.,:]|시|개월|달(?!러)|퍼|프로|할|bp|[월일분초년%배]|(?<!\d{3})주)/u;
   const BIG_SIDE = /^(?:만[십백천]?[만억조]|억[십백천]?[억조]|조[십백천]?조)/u;
   const big = (head, w) => {
     const m = BIG_END.test(head) && BIG_NEXT.exec(w);
@@ -118,6 +123,8 @@ export function linesInPage(opts = {}) {
   const MINUTE = /^(?:\d{1,2}분|반(?:쯤|께|경)?(?:에|에는|에도|에서|까지|까지는|까지만|부터|부터는|이|은|을|도|만|이면|이에요|이었어요|이죠|이요|이라|으로|이나)?(?![\p{L}\p{N}]))/u;
   // as ui/Text.tsx (keep the two in step): a domain, a letter or digit, a point and two Latin letters or more
   const URL_IN = /[\p{L}\p{N}]\.[A-Za-z]{2,}/u;
+  // as ui/Text.tsx (keep the two in step): the longest short group opened on a word, in characters (DD 0319 1)
+  const GROUP_MAX = 12;
   // grapheme clusters (an emoji with a skin tone, a ZWJ family or a flag is one); an emoji is a cluster holding a
   // default-emoji code point, a VS16, a keycap or a regional indicator ("™" alone is text)
   const seg = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("ko", { granularity: "grapheme" }) : null;
@@ -416,6 +423,34 @@ export function linesInPage(opts = {}) {
         const word = all.slice(from).match(/^\S*/)[0];
         if (URL_IN.test(word) && c.el && widthOf(word, c.el) * sx <= contentWidth - 1) findings.push({ rule: "url", line: `${all.slice(from, off[k + 1])} / ${word.slice(off[k + 1] - from)}` });
       });
+      // a short group opened on a word cut inside or before its "(" ("Yahoo(지연 / 시세)", "절상률 / (엔캐리)"; DD 0319 1):
+      // as ui/Text.tsx's groupEnd (keep the two in step), the piece from the word's start (after a space or nbsp) or its
+      // last "·" to the ")" closing it and on to a "·" (taken), a "(" or a space, GROUP_MAX characters at most, while it
+      // fits the block
+      const at = [];
+      off.forEach((o, k) => (at[o] = k));
+      for (let p = all.indexOf("(", 1); p > 0; p = all.indexOf("(", p + 1)) {
+        if (/[\s(]/.test(all[p - 1])) continue;
+        let start = p;
+        // back to a space or a "·", GROUP_MAX at most: a longer word's group runs past the cap below
+        while (start > 0 && p - start < GROUP_MAX && !/[\s·]/.test(all[start - 1])) start--;
+        let depth = 0;
+        let end = -1;
+        for (let i = p; i < all.length && i < start + GROUP_MAX; i++) {
+          if (all[i] === "(") depth++;
+          else if (all[i] === ")" && --depth === 0) {
+            end = i + 1;
+            while (end < all.length && end - start <= GROUP_MAX && !/[\s(]/.test(all[end]) && all[end - 1] !== "·") end++;
+            break;
+          }
+        }
+        if (end < 0 || end - start > GROUP_MAX) continue;
+        const ks = [];
+        for (let i = start; i < end; i++) if (at[i] !== undefined) ks.push(at[i]);
+        const cut = ks.findIndex((k, j) => j > 0 && chars[k].line !== chars[ks[j - 1]].line);
+        const el = chars[ks[0]]?.el;
+        if (cut > 0 && el && widthOf(all.slice(start, end), el) * sx <= contentWidth - 1) findings.push({ rule: "paren", line: `${all.slice(start, off[ks[cut]])} / ${all.slice(off[ks[cut]], end)}` });
+      }
     }
     // sentences: split on . ! ? followed by a space; the lines each one's characters sit on
     const pieces = block.closest('[data-lines="prose"]') ? [] : all.split(/(?<=[.!?])\s+/).filter((p) => squeeze(p));
