@@ -16,8 +16,10 @@
 //
 //   QA_BASE=http://127.0.0.1:<preview> QA_API=http://127.0.0.1:<server> node apps/mobile/qa/lines.spec.mjs
 // Env: QA_ENGINES (chromium,webkit) · QA_WIDTHS (320,360,390,430) · QA_ONLY (gallery,onboarding,chat,cards,explore,
-//      archive,profile; "checker" alone: the checker's own check and nothing else, with no server or preview) · QA_SHOTS=1 (per engine and width: the Gallery's 줄바꿈 section; the card thread a screen at a
-//      time at 1x, and each html card) · QA_OUT (docs/qa/lines) ·
+//      archive,profile; "checker" alone: the checker's own check and nothing else, with no server or preview, its
+//      results written only to a QA_OUT given: never over docs/qa/lines, a sweep's) · QA_SHOTS=1 (per engine and width:
+//      the Gallery's 줄바꿈 section; the card thread a screen at a time at 1x, and each html card) · QA_OUT
+//      (docs/qa/lines) ·
 //      QA_NARROW (160: the copy-block width below which copy rules may not add a line) · QA_RECTS=<selector> (record
 //      those elements' layout boxes per screen, to compare two builds for a no-layout-change check) · QA_BLOCKS=1
 //      (every measured block's lines go to results.blocks, to compare line counts between two builds) ·
@@ -55,6 +57,9 @@ if (!CHECKER_ONLY) {
 }
 const SHOTS = process.env.QA_SHOTS === "1";
 const OUT = path.resolve(repo, process.env.QA_OUT || "docs/qa/lines");
+// a checker-only run (no passes) writes its results only where QA_OUT says: by default it would replace the committed
+// docs/qa/lines/results.json, a whole sweep's (DD 1328)
+const WRITE = !CHECKER_ONLY || !!process.env.QA_OUT;
 const NARROW = Number(process.env.QA_NARROW || 160);
 const RECTS = process.env.QA_RECTS || "";
 const BLOCKS = process.env.QA_BLOCKS === "1";
@@ -565,11 +570,13 @@ const crashed = results.passes.filter((p) => p.errors.some((e) => e.startsWith("
 const glueBad = results.glueReply.filter((r) => !r.found || r.glue.length).length;
 const checkerBad = results.checker.filter((c) => !c.ok).length;
 results.ok = checkerBad === 0 && results.checker.length === ENGINES.length * CHECKER_CASES.length && foundation === 0 && crashed === 0 && (GLUE_EXPECT !== "0" || (ONLY.includes("cards") && glueBad === 0));
-fs.mkdirSync(OUT, { recursive: true });
-fs.writeFileSync(path.join(OUT, "results.json"), JSON.stringify(results, null, 2));
+if (WRITE) {
+  fs.mkdirSync(OUT, { recursive: true });
+  fs.writeFileSync(path.join(OUT, "results.json"), JSON.stringify(results, null, 2));
+}
 console.log(`\nchecker self-check: ${results.checker.length - checkerBad}/${results.checker.length} cases`);
 console.log(`foundation findings ${foundation} · other ${results.findings.length - foundation} · passes with page errors ${crashed}`);
 if (ONLY.includes("cards"))
   console.log(`glue reply: glue findings ${results.glueReply.reduce((n, r) => n + r.glue.length, 0)} in ${results.glueReply.filter((r) => r.glue.length).length} of ${results.glueReply.length} passes${results.glueReply.some((r) => !r.found) ? " · NOT FOUND in some" : ""}${GLUE_EXPECT === "0" ? ` · expected 0: ${glueBad ? "FAIL" : "ok"}` : ""}`);
-console.log(results.ok ? "QA: PASS" : "QA: FAIL", "→", path.relative(repo, path.join(OUT, "results.json")));
+console.log(results.ok ? "QA: PASS" : "QA: FAIL", WRITE ? `→ ${path.relative(repo, path.join(OUT, "results.json"))}` : "(QA_ONLY=checker, no QA_OUT: nothing written)");
 process.exit(results.ok ? 0 : 1);

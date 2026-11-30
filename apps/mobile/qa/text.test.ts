@@ -233,6 +233,20 @@ describe("Sentences", () => {
     expect(renderToStaticMarkup(createElement(Sentences, { text: "7:12–오후 3시", clamp: 5 }))).toBe(`${t("7:12–")}<wbr/>${t("오후\u00a03시")}`);
     expect(renderToStaticMarkup(createElement(Sentences, { text: "오전 11:50–오후 1:10에", clamp: 5 }))).toBe(`오전 ${t("11:50–")}<wbr/>오후 ${t("1:10에")}`);
   });
+  test("a range by \"~\" goes as one by \"–\" does: whole within 16 characters, else its head to the tilde and its second half (DD 1221)", () => {
+    const t = (x: string) => `<span class="t-tie">${x}</span>`;
+    expect(html("평일 오전 9시~오후 6시에 열어요")).toBe(`평일 ${t("오전\u00a09시~오후\u00a06시에")} 열어요`);
+    expect(html("오전 9시~오후 1시 30분")).toBe(t("오전\u00a09시~오후\u00a01시\u00a030분"));
+    expect(html("오전 9시~10시까지")).toBe(t("오전\u00a09시~10시까지"));
+    expect(html("영업 오전 11:30~오후 9:30까지 해요")).toBe(`영업 ${t("오전\u00a011:30~")}<wbr/>${t("오후\u00a09:30까지")} 해요`);
+    expect(renderToStaticMarkup(createElement(Sentences, { text: "7:12~오후 3시", clamp: 5 }))).toBe(`${t("7:12~")}<wbr/>${t("오후\u00a03시")}`);
+    // every "–" range of the time-of-day tests, "~" for "–": the same ties
+    for (const s of ["오전 9시–오후 6시 운영", "오전 9시–오후 1시 30분", "오전 11:50–오후 1:10", "오전 11:50–오후 1:10에 만나요", "(오전 11:50–오후 1:10에)", "오전 11시–오후 1시 30분에", "오전 11:50–오후 1:10까지는요오오오오오오", "오후 3시–4시 30분", "오전 11:50–오후쯤 3시에", "오전 11:50–오후 중에", "오후 7:12–7:30"])
+      expect(html(s.replaceAll("–", "~"))).toBe(html(s).replaceAll("–", "~"));
+    // no part of the day before it, or "~" between numbers (no engine breaks there): as before
+    expect(html("영업은 9시~10시까지")).toBe("영업은 9시~10시까지");
+    expect(html("3~5일 걸려요")).toBe("3~5일 걸려요");
+  });
   test("a word holding a domain is tied whole, path and particle too, at any length", () => {
     const t = (x: string) => `<span class="t-tie">${x}</span>`;
     expect(html("코드를 microsoft.com/devicelogin에 입력하고")).toBe(`코드를 ${t("microsoft.com/devicelogin에")} 입력하고`);
@@ -677,6 +691,42 @@ describe("glued", () => {
     expect(g("1.1.1.1.1.1.1.1.1")).toBe("1.1.1.1.1.1.1.1.1"); // 17 characters, though 7.8 em
   });
 
+  test("a number ending its word and the unit or counter word after the space go in one run, as copy() ties them (DD 1305)", () => {
+    // DD 1305: "3만 5천 원)를" broke as "5천 / 원)를" under pretty in a call script (220–256 px × 130 %)
+    expect(g("케이크(2호, 3만 5천 원)를 토요일에")).toBe("케이크|[(2]호, 3만 [5천 원)를] 토요일에");
+    expect(g("회비 3만 원은 오늘까지")).toBe("회비 [3만 원은] 오늘까지");
+    expect(g("10 km를 걸었어요")).toBe("[10 km를] 걸었어요");
+    expect(g("1,200 명이 봤어요")).toBe("[1,200 명이] 봤어요");
+    expect(g("모두 23 곳에서 찾았어요, 2 개에도")).toBe("모두 [23 곳에서] 찾았어요, [2 개에도]");
+    expect(g("최대 3.3만 원이고")).toBe("최대 [3.3만 원이고]");
+    // an opener before the number goes in too; a nbsp for the space
+    expect(g("(3만 원)")).toBe("[(3만 원)]");
+    expect(g("말했어요(3 명)")).toBe("말했어요|[(3 명)]");
+    expect(g("3만\u00a0원")).toBe("[3만\u00a0원]");
+    // the unit word ends where tied() cuts its pieces: after a "·" (a box after it), before a "(" after anything but a
+    // Latin letter or digit (the opener's own box and run)
+    expect(g("1만 원·2만 원")).toBe("[1만 원·]|[2만 원]");
+    expect(g("3만 원(부가세 포함)이에요")).toBe("[3만 원]|[(부]가세 포[함)이]에요");
+    expect(g("VRAM 62 GB(엔진 0.58)")).toBe("VRAM [62 GB(엔진] [0.58)]");
+    // apart as in tied(): no unit after the number ("3만 5천", "20명" after a time), a word going on past a particle, a
+    // Latin word, a line break, two spaces, no space
+    expect(g("3만 5천")).toBe("3만 5천");
+    expect(g("오후 3시 20 명")).toBe("[오후 3시] [20 명]");
+    expect(g("버전 3 일정을 봐요")).toBe("버전 3 일정을 봐요");
+    expect(g("3 일요일, 3 시간표")).toBe("3 일요일, 3 시간표");
+    expect(g("10 minutes")).toBe("10 minutes");
+    expect(g("3\n원, 3  원, 3만원은")).toBe("3\n원, 3  원, 3만원은");
+    expect(g("93% 원")).toBe("93% 원");
+    expect(g("3%만 원")).toBe("[3%만] 원"); // no number at its word's end (NUM_END), as in tied()
+    // too long with its unit word: without the closers and marks it ends on (a closer joins it again when it fits: 9.02
+    // em with ")." and 8.72 with ")"), else the number's own run, the unit apart; a word going on past its particle is no
+    // unit's ("원이었어요", as in tied())
+    expect(g("123,456 원이에요).")).toBe("[123,456 원이에요)].");
+    expect(g("123,456 원이었어요")).toBe("[123,456] 원이었어요");
+    expect(g("1,234,567,890 달러예요")).toBe("[1,234,567,890] 달러예요");
+    expect(g("12,345,678,901,234 원")).toBe("12,345,678,901,234 원");
+  });
+
   test("adds no character: the nodes' text is the input, character for character", () => {
     const reply = [
       "하늘 님, 이번 주 일정을 정리했어요.",
@@ -751,6 +801,15 @@ describe("glued", () => {
     expect(g("내일–오후 3시")).toBe("내일–[오후 3시]");
   });
 
+  test("a range by \"~\" is glued as one by \"–\" is (DD 1221; \"~\" 0.64 em by glueEm)", () => {
+    expect(g("평일 오전 9시~오후 6시에 열어요")).toBe("평일 [오전 9시~]|[오후 6시에] 열어요"); // 9.48 em whole
+    expect(g("오전 9시~10시까지")).toBe("[오전 9시~10시까지]"); // 8.8 em (with "~" at 1.25: 9.41, plain)
+    expect(g("영업 오전 11:30~오후 9:30까지 해요")).toBe("영업 [오전 11:30~]|[오후 9:30까지] 해요");
+    // every "–" range of the time-of-day test, "~" for "–": the same runs
+    for (const s of ["오전 9시–오후 6시 운영", "오전 9시–오후 1시 30분", "오후 3시–4시 30분", "오전 11:50–오후 1:10에 만나요", "(오전 11:50–오후 1:10에)", "오전 11:50–오후 1:10까지는요오오오", "오전 11:50–오후 중에", "영업 오전 10시–밤 10시 · 라스트 오더", "오전 9시–낮 1시 · 점심", "오후 2시–오후 3시 30분 · 회의", "점심 11:50–오후 1:10에 만나요", "11:50–오후 1:10까지는요", "11–오후 3시", "내일–오후 3시", "오후 7:12–7:30 사이"])
+      expect(g(s.replaceAll("–", "~"))).toBe(g(s).replaceAll("–", "~"));
+  });
+
   test("returns the string itself when there is nothing to glue", () => {
     const s = "그냥 한국어 문장이에요.";
     expect(glued(s)).toBe(s);
@@ -759,7 +818,7 @@ describe("glued", () => {
 
   test("linear on hostile input, and at most 2000 spans a call", () => {
     const t = performance.now();
-    const hostile = ["(".repeat(1 << 18), "1,".repeat(1 << 17), "1".repeat(1 << 18), "(1".repeat(1 << 17), "),".repeat(1 << 17), "1)".repeat(1 << 17), `${"1".repeat(1 << 18)})`, "12345678901234567)".repeat(1 << 14), "오후 1시 ".repeat(1 << 15), "오전 1:10–오후 ".repeat(1 << 14), "오후 1".repeat(1 << 16), "(오후 1시 반–오후 ".repeat(1 << 14), "오후 1:10–".repeat(1 << 15)];
+    const hostile = ["(".repeat(1 << 18), "1,".repeat(1 << 17), "1".repeat(1 << 18), "(1".repeat(1 << 17), "),".repeat(1 << 17), "1)".repeat(1 << 17), `${"1".repeat(1 << 18)})`, "12345678901234567)".repeat(1 << 14), "오후 1시 ".repeat(1 << 15), "오전 1:10–오후 ".repeat(1 << 14), "오후 1".repeat(1 << 16), "(오후 1시 반–오후 ".repeat(1 << 14), "오후 1:10–".repeat(1 << 15), "1 원".repeat(1 << 16), "1 ".repeat(1 << 17), `1 ${"원".repeat(1 << 18)}`, "1만 ".repeat(1 << 16), "오전 1시~오후 ".repeat(1 << 14)];
     for (const s of hostile) {
       const out = glued(s);
       expect(Array.isArray(out) ? (out as unknown[]).filter((x) => typeof x !== "string").length : 0).toBeLessThanOrEqual(2000);

@@ -9,9 +9,10 @@
 //   unit            a line ends on a number and the next starts with its unit or counter: "회비 3만 / 원은" (ui/Text.tsx
 //                   ties the two; the same unit list, and the unit's word may only go on with a particle or punctuation)
 //   number          a word holding a number cut inside, next to a digit or after a sign that follows one ("최대 3. / 3만
-//                   원이", "3.3% / 이고"), while the word (space to space) fits the block: under keep-all WebKit breaks
-//                   at . , : / –, Chrome after - and – and between % and Hangul. The <wbr> points (after "·", before
-//                   "(") are breaks to keep, not cuts
+//                   원이", "3.3% / 이고", "10~ / 20만"), while the word (space to space) fits the block: under keep-all
+//                   WebKit breaks at . , : / –, Chrome after - and – and between % and Hangul. The <wbr> points (after
+//                   "·", before "(") are breaks to keep, not cuts, and so is a range's break after its dash before the
+//                   time of day its second half is (RANGE_NEXT)
 //   url             a word holding a domain ("microsoft.com/devicelogin에", "user@example.com") cut inside, while the
 //                   word fits the block: WebKit breaks after "." and "/" ("microsoft. / com"); ui/Text.tsx ties the word
 //   det             a one-syllable determiner standing alone at a line's end, its word opening the next: "한 / 번",
@@ -21,9 +22,10 @@
 //   aux             a one-syllable auxiliary verb opening a line, the -아/-어 form it leans on ending the one before:
 //                   "예약해 / 둔", "적어 / 줘" (tied back)
 //   time            a time of day cut apart: a part of the day (오전 / 오후, 새벽 / 아침 / 낮 / 저녁 / 밤) at a line's end and
-//                   the time opening the next ("오전 / 8시에", "11:50–오후 / 1:10에"), or a bare hour after a part of the day
-//                   and its minutes' word or 반 ("오후 3시 / 30분까지", "아침 7시 / 반에"); ui/Text.tsx ties them (copy())
-//                   and glues them (glued()), and breaks a range too long for either after its dash
+//                   the time opening the next ("오전 / 8시에", "11:50–오후 / 1:10에", "9시~오후 / 6시": "~" is a range's
+//                   dash as "–" is), or a bare hour after a part of the day and its minutes' word or 반 ("오후 3시 /
+//                   30분까지", "아침 7시 / 반에"); ui/Text.tsx ties them (copy()) and glues them (glued()), and breaks a
+//                   range too long for either after its dash
 //   orphan          two lines or more, and the last holds two characters or fewer, counted as grapheme clusters
 //                   (👍🏻 is one): "요."; a last line of nothing but emoji is not one ("🍜🍜", the chat's bubbleFit agrees)
 //   emoji-split     two emoji side by side in the source, no space between, on different lines: "줘 🍜 / 🍜" (Chrome
@@ -84,9 +86,9 @@ export function linesInPage(opts = {}) {
   const AUX = /^(?:둔|둘|둬|뒀|준|줄|줘|줬|본|볼|봐|봤)(?![\p{L}\p{N}])/u;
   // as ui/Text.tsx (keep the two in step): a time of day, a part of the day (오전 / 오후, 새벽 / 아침 / 낮 / 저녁 / 밤) and
   // the word starting with the time (the hour or h:mm), then the minutes' word or 반 after a bare hour
-  const HALF_DAY = /(?:^[‘“(]?|[–-])(?:오전|오후|새벽|아침|낮|저녁|밤)$/u;
+  const HALF_DAY = /(?:^[‘“(]?|[–~-])(?:오전|오후|새벽|아침|낮|저녁|밤)$/u;
   const HOUR = /^\d{1,2}(?:시(?!간)|:\d{2})/u;
-  // a time of day opening a range's second half, after its dash ("–오후 1:10에")
+  // a time of day opening a range's second half, after its dash ("–오후 1:10에", "~오후 6시")
   const RANGE_NEXT = /^(?:오전|오후|새벽|아침|낮|저녁|밤)[ \u00a0]\d{1,2}(?:시(?!간)|:\d{2})/u;
   const MINUTE = /^(?:\d{1,2}분|반(?:쯤|께|경)?(?:에|에는|에도|에서|까지|까지는|까지만|부터|부터는|이|은|을|도|만|이면|이에요|이었어요|이죠|이요|이라|으로|이나)?(?![\p{L}\p{N}]))/u;
   // as ui/Text.tsx (keep the two in step): a domain, a letter or digit, a point and two Latin letters or more
@@ -347,10 +349,10 @@ export function linesInPage(opts = {}) {
         const nx = chars[k + 1];
         if (!nx || c.blank || nx.blank || nx.line === c.line || c.ch === "·" || nx.ch === "(") return;
         const pv = chars[k - 1];
-        if (!(DIGIT.test(c.ch) || DIGIT.test(nx.ch) || (/[.,:/–\-%‰°℃]/.test(c.ch) && pv && DIGIT.test(pv.ch)))) return;
-        // a range's break after its dash, before the time of day its second half is ("오전 11:50– / 오후 1:10에"): the
-        // break ui/Text.tsx puts there when the range is too long to go whole
-        if (/[–-]/.test(c.ch) && RANGE_NEXT.test(all.slice(off[k + 1], off[k + 1] + 12))) return;
+        if (!(DIGIT.test(c.ch) || DIGIT.test(nx.ch) || (/[.,:/–~\-%‰°℃]/.test(c.ch) && pv && DIGIT.test(pv.ch)))) return;
+        // a range's break after its dash, "–" or "~", before the time of day its second half is ("오전 11:50– / 오후
+        // 1:10에", "오전 11:30~ / 오후 9:30까지"): the break ui/Text.tsx puts there when the range is too long to go whole
+        if (/[–~-]/.test(c.ch) && RANGE_NEXT.test(all.slice(off[k + 1], off[k + 1] + 12))) return;
         const from = all.slice(0, off[k + 1]).search(/\S*$/);
         const word = all.slice(from).match(/^\S*/)[0];
         if (c.el && widthOf(word, c.el) * sx <= contentWidth - 1) findings.push({ rule: "number", line: `${all.slice(from, off[k + 1])} / ${word.slice(off[k + 1] - from)}` });

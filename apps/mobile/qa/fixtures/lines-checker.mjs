@@ -2,7 +2,8 @@
 // no ties) on which qa/lib/lines.mjs must say exactly what it says. Each case names the rules watched here, "time" and
 // "number", that it must find; any other rule a case trips is not this check's. DD 1221 (dd-tg/checker.mjs, 14 lines):
 // the two judgments added with time-glued (a range's break after its dash before a time of day is no number cut:
-// RANGE_NEXT; "N시 / 반에" is a cut time only after a part of the day: dayBefore) had no test of their own.
+// RANGE_NEXT; "N시 / 반에" is a cut time only after a part of the day: dayBefore) had no test of their own. A range by
+// "~" is one by "–" (DD 1221, DD 1328): each range case has its "~" twin.
 
 /** the rules this check watches; a case's `want` is the set of them it must find */
 export const CHECKER_RULES = ["time", "number"];
@@ -20,6 +21,19 @@ export const CHECKER_CASES = [
   ["range-daypart-on-head", "회의는 오전 11:50–오후 <br>1:10에 끝나요.", ["time"]],
   ["range-hm-cut", "회의는 오전 11:5<br>0–오후 1:10에 끝나요.", ["number"]],
   ["plain-range-dash", "가격은 10–<br>20만 원이에요.", ["number"]],
+  ["range-minutes", "오전 9시–오후 3시 <br>30분에 끝나요.", ["time"]],
+  // a sign right after a digit, a letter (no time of day) after it: a cut number
+  ["range-sign-word", "기온은 영하 3–<br>영상 2도예요.", ["number"]],
+  // the same by "~" (a sign after a digit as "–" is, and RANGE_NEXT's break after it)
+  ["tilde-head-break", "회의는 오전 11:50~<br>오후 1:10에 끝나요.", []],
+  ["tilde-head-break-nbsp", "회의는 오전 11:50~<br>오후&nbsp;1:10에 끝나요.", []],
+  ["tilde-head-break-hour", "점심은 오전 11:30~<br>오후 1시에 끝나요.", []],
+  ["tilde-head-break-night", "영업 오후 5:30~<br>밤 10시 · 라스트 오더 밤 9시 반", []],
+  ["tilde-daypart-on-head", "회의는 오전 11:50~오후 <br>1:10에 끝나요.", ["time"]],
+  ["tilde-hm-cut", "회의는 오전 11:5<br>0~오후 1:10에 끝나요.", ["number"]],
+  ["plain-range-tilde", "가격은 10~<br>20만 원이에요.", ["number"]],
+  ["tilde-minutes", "오전 9시~오후 3시 <br>30분에 끝나요.", ["time"]],
+  ["tilde-sign-word", "기온은 영하 3~<br>영상 2도예요.", ["number"]],
   ["clock-colon", "오전 9:<br>00에 만나요.", ["number"]],
   // "N시 / 반에" and "N시 / 30분": a cut time only when the word before the hour is a part of the day (dayBefore), the
   // same words again later in the paragraph found too
