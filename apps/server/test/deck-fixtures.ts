@@ -411,7 +411,7 @@ export function deckFixture(kind: FixtureKind, captureSrc: (id: string) => { src
   const missingToday = new Set<InputKey>(b ? ["coreCpiMoM", "capex"] : []);
   const stages = deckStages(assessedOf(items, aStatus, dStatus, rStatus), {
     values,
-    scenario: c ? "C 침체 경계" : "B 둔화",
+    scenario: c ? "A 닷컴·서브프라임형" : "B 2022 금리 인상형",
     // (c): the day before was (a)'s reading, 탈출 2단계 경계
     ...(c ? { before: (({ a, d, r }) => assessedOf(items, a, d, r))(triOf(false, false)) } : {}),
     sources: ["fred", "cboe", "bls", "krx", "rule"],

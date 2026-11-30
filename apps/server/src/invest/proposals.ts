@@ -494,10 +494,12 @@ export function syncCards(core: Core, userId: string, card: InvestRuleChangeCard
 
 /**
  * A turn's cards as stored (turns.ts, at the insert): each proposal card as its row has it now (the person may have
- * decided while the turn was still running), and the A17 line on the message's last invest card only (DD 1935 §2).
+ * decided while the turn was still running), each deck card as its job stands (deck-3b: a job that failed within the
+ * turn never shows making), and the A17 line on the message's last invest card only (DD 1935 §2).
  */
 export function settleInvestCards(core: Core, userId: string, cards: Card[]): Card[] {
   const out = cards.map((c): Card => {
+    if (c.type === "invest_deck") return core.invest.decks.deckCard(userId, c.deckId) ?? c;
     if (c.type !== "invest_rule_change") return c;
     const r = proposalRow(core, userId, c.proposalId);
     return r ? cardOf(r) : c;

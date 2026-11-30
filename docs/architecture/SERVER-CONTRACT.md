@@ -1364,8 +1364,11 @@ imports; `validate.ts`; `render.ts`; `build.ts`; `chrome.ts`; the job `job.ts`),
   …), the condition ids, the source keys with their grades, and the schema's limits (24–30 slides, 4–8 sections, 3–5
   summary lines of at most 60 characters, the kinds below); at most 12 KB of JSON (a fixed set per kind; the fixtures'
   is 6.9 KB: 56 figures, 19 conditions, 9 sources). It refuses first what would refuse the deck before a job, so the
-  model writes no slides in vain: `{ok: false, code, sentence}` for `not_watched`, `deck_making`, `deck_day_cap`,
-  `deck_font_off`, `deck_no_browser`. `startDeck({userId, threadId, kind, symbol?, spec})` checks them again and decides:
+  model writes no slides in vain: `{ok: false, code, sentence}` for `not_watched`, `deck_no_data`, `deck_making`,
+  `deck_day_cap`, `deck_font_off`, `deck_no_browser`. `deck_no_data` (no stage reading for `daily`; a watched symbol
+  without bars for `symbol`; after `not_watched`, before the guards; no job, not counted) with `시장 단계 판정이 없어서
+  심층판을 만들 수 없어요.` / `<symbol> 일봉이 없어서 심층판을 만들 수 없어요.` (DD 1020, team-lead 1019).
+  `startDeck({userId, threadId, kind, symbol?, spec})` checks them again and decides:
   `{ok: true, deckId, card}` (the making card) or `{ok: false, code, sentence, fails?}`. It returns once the row and the
   snapshot are written; the job is not tied to the turn: after Stop a deck that started goes on to the end, its card
   changes in that turn's row, and it counts toward the day's 3 as any other (team-lead 0150). `deckCard(userId, deckId)`
@@ -1373,10 +1376,21 @@ imports; `validate.ts`; `render.ts`; `build.ts`; `chrome.ts`; the job `job.ts`),
   passes `sentence` (or `fails`) on to the model as it comes.
 - **Slide kinds for the model**: hero, numbers3, signal-board, table, grid11, gauges, roe-pbr, flows, level-chart,
   scenarios, timeline, risks, if-then, appendix, sources, disclaimer. `issue+capture` is left out until there is a
-  capture store: no web tool returns a picture and 3b adds no fetcher (team-lead 0052b b).
+  capture store: no web tool returns a picture and 3b adds no fetcher (team-lead 0052b b). `deckData`'s `kinds` are the
+  ones this deck's data can fill, and a slide of another kind is a `deck_invalid` fail (`schema`, `이 심층판에서는 <kind>
+  장을 쓸 수 없어요`). In 3b: `roe-pbr` and `flows` are always out (no valuation figures, no D8 inputs; KOSPI's foreign
+  flows stay as figures, from the person's own Toss cache through the day's reading: team-lead 1019, 1027); 3b 동안만:
+  level-chart는 stop 하나 이상 (and at least 30 daily bars; its levels are the symbol screen's `chartLevels`, nothing
+  added or left out: team-lead 1024, DD 1024); `timeline` only with events ahead; `signal-board`, `grid11` and `gauges`
+  only with a stage reading. A daily deck charts at most 3 watched symbols with a stop (the 12 KB menu).
 - **The checks before a job** (`validateDeck`, DD 1935 §5-2): a number written by the model (FA4-9: numbers are data ids),
   an emoji, an exclamation mark, a listed adverb, hype or advice word, a text over its limit, an unknown id, a gauges note
-  naming a condition that cannot move the next stage, the disclaimer slide not last. `deck_invalid` always comes with
+  naming a condition that cannot move the next stage, the disclaimer slide not last. The three-capture rule
+  (`B2-captures`) applies only when the data has a capture store (`captures` not empty; 3b's never has one); in 3b a
+  level chart needs a stop alone (`B2-levels`, `LEVELS_NEEDED_3B`; the five-level `LEVELS_NEEDED` stays for later).
+  The signal board's `scenario` is optional: with none, the `시나리오` label and its value are both left out (3b sets
+  none; 원문 A4 판정을 코드로 is a later board, with A4's names and `혼합형/보류`: team-lead 1028, DD 1028, 1030).
+  `deck_invalid` always comes with
   `fails [{slide, rule, what}]` (the words the model can fix by) and the sentence; the tool passes the fails on the turn's
   first and the sentence alone on its second (it counts them: the tools are made per turn). Neither starts a job or counts.
 - **Guards** (the user's 11-26 decision: no token quota for invest, the guards stay): one job in flight per person (a
@@ -1389,21 +1403,29 @@ imports; `validate.ts`; `render.ts`; `build.ts`; `chrome.ts`; the job `job.ts`),
   starts a job or counts.
 - **The job** (migration v18 `invest_decks`: one row per job, `making` → `ready` | `failed`): the row and the data
   snapshot (`DeckData`, built from the person's stored values at that moment: the day's stage reading, core 11, the
-  ledger figures, the symbol's bars and flows) are written before the browser starts, so a retry draws the same deck. It
+  ledger figures, the symbol's bars and their rules' levels, their events ahead; no new fetcher) are written before the
+  browser starts, so a retry draws the same deck. It
   renders, prints the PDF and checks every page (`buildDeck`: as many PDF pages as slides, no text under 12 px, no
   overlap or clipping, every level line inside its axis, the font's licence line, the disclaimer word for word; DD 0059
   §6-2). A job a restart left `making` is `failed` at the next start with its sentence. Never a half deck: a failed job
   puts nothing in 보관함.
 - **Ready**: the PDF goes into 보관함 as an attachment of the person's (`application/pdf`, `<name>.pdf` —
   `11월 27일 일일 심층판.pdf`, no tail when a name repeats; the turn's thread), at most 10 MB (`DECK_FILE_MAX`), and slide 1's
-  picture is the thumbnail (`/api/blobs/:id`, the person's own). 보관함 holds the PDF alone, so a deck shows once (DD 0153
+  picture is the thumbnail (`/api/blobs/<deckId>`: the owner's alone, checked against the `invest_decks` row's
+  `user_id`, the file's path built from that row's `user_id` and `id`, never from the URL; `Cache-Control: private,
+  no-store`; anyone else, a friend included, gets 404; the artifact lookup and the deck lookup are separate, each with
+  its own owner check; deleting the PDF removes the thumbnail: team-lead 1026). 보관함 holds the PDF alone, so a deck shows once (DD 0153
   A-7, 0156 ③ with the lead's OK; this changes team-lead 1651 ①). The archived HTML is a later board, which writes 1651
   ①'s checks again for it (no `<script`, no `file:`, no outside `src` / `href` / `url(`, no font bytes); the stored spec
   and snapshot can draw it then. The deck folder's deck-2 checks stay as they are.
 - **Failed**: `failReason` is the server's sentence — `NO_FONT_FAIL`, `NO_BROWSER_FAIL`, `CHECK_FAIL` (none offers a retry:
-  the same spec, data, font and Chrome fail the same way; a new request gets a new spec), `BROWSER_START_FAIL` and the
-  restart's (`retry: true`). A deck is retried once: a retried deck that fails again keeps its reason and no retry. No
-  error text, path or stderr reaches a sentence.
+  the same spec, data, font and Chrome fail the same way; a new request gets a new spec), `BROWSER_START_FAIL`, the
+  restart's, and anything else thrown while building or storing — Chrome's 90 s limit, a page error, a PDF or
+  thumbnail not written — `JOB_FAIL` `문제가 생겨서 심층판을 만들지 못했어요.` (`retry: true`; DD 1026, team-lead 1026). A deck is
+  retried once: a retried deck that fails again keeps its reason and no retry. `BROWSER_START_FAIL` comes after
+  chrome.ts's own second start, so with the deck's retry Chrome is started at most 4 times. No error text, path or
+  stderr reaches a sentence, a card or the log: the log line is `deck job failed` with the deck id and the kind of
+  error alone.
 - **The card** (`invest_deck`, made by the deck folder, in the turn's own assistant message; `settleInvestCards` swaps it
   for `deckCard` right before the row is written, so a job that failed within the turn never shows `making`; after that
   it is rewritten in place with a `message` event as the job moves, found by its `deckId`, like `invest_stop`). A17 is
@@ -1420,7 +1442,7 @@ imports; `validate.ts`; `render.ts`; `build.ts`; `chrome.ts`; the job `job.ts`),
     `보관함에서 지웠어요`; name, summary, foot and disclaimer stay.
 - **Again**: `POST /api/invest/decks/:deckId/retry` (the card's button; no message is sent) → 202 and the same card back
   to `making` in place, from the stored spec and snapshot (the same as-of); 409 `deck_making` · 429 `deck_day_cap` (with
-  the sentence) · 404 for anyone else's deck or one without `retry`.
+  the sentence) · 404 `심층판을 찾을 수 없어요` for anyone else's deck, one not failed, or one without `retry`.
 - **The overview**: `InvestOverview.decks`, newest first, the last 5 ready decks whose PDF is still in 보관함: `{id,
   headline (slide 1's headline), meta, attachmentId, thumbUrl}` with `meta` `일일 심층판 · 28장 · 11월 27일` / `SOXL 심층판 ·
   28장 · 11월 27일` (the list's title is the headline, so the meta says the kind and the day). A deck whose PDF is
@@ -1433,7 +1455,9 @@ imports; `validate.ts`; `render.ts`; `build.ts`; `chrome.ts`; the job `job.ts`),
   `deck_making` `지금 만들고 있는 심층판이 있어요. 다 되면 하나 더 만들 수 있어요.` (also the retry's 409) · `deck_day_cap`
   `심층판은 하루에 세 번까지 만들어요. 내일 다시 만들 수 있어요.` · the tool's start `심층판을 만들기 시작했어요. 다 되면 여기서 바로
   열 수 있어요.` · a second `deck_invalid` `심층판 초안이 검사를 통과하지 못해서 만들지 못했어요.` · the restart `서버가 다시 시작되어서
-  심층판을 만들지 못했어요.` · the deleted PDF's meta `보관함에서 지웠어요` · and the deck folder's `NO_FONT_ROW`,
+  심층판을 만들지 못했어요.` · anything else thrown `문제가 생겨서 심층판을 만들지 못했어요.` · the retry's 404 `심층판을 찾을 수
+  없어요` · `deck_no_data` `시장 단계 판정이 없어서 심층판을 만들 수 없어요.` / `<symbol> 일봉이 없어서 심층판을 만들 수
+  없어요.` · the deleted PDF's meta `보관함에서 지웠어요` · and the deck folder's `NO_FONT_ROW`,
   `NO_FONT_FAIL`, `NO_BROWSER_FAIL`, `BROWSER_START_FAIL`, `CHECK_FAIL` as they are.
 
 ## Web Push (B1c) — the lock-screen line

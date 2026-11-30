@@ -15,6 +15,8 @@ import { createLogger, errInfo } from "./log.ts";
 import { CHAT_MAX_TOKENS, chatToolTimeoutMs, deepSearchOn, thinkingMode, withThinking } from "./llm-policy.ts";
 import { ttsUrlFromEnv } from "./tts.ts";
 import { investConfigFromEnv } from "./invest/config.ts";
+import { DEFAULT_CHROME } from "./deck/chrome.ts";
+import { loadDeckFont } from "./deck/font.ts";
 import { pushConfigFromEnv } from "./push.ts";
 import { startPublicAudio } from "./audio.ts";
 import {
@@ -241,6 +243,11 @@ export async function buildDeps(env: Record<string, string | undefined> = proces
   const meetUrl = serviceUrlFromEnv(env.MEET_BOT_URL, DEFAULT_MEET_BOT_URL);
   const sttUrl = serviceUrlFromEnv(env.STT_URL, DEFAULT_STT_URL);
 
+  // deck-3b: the deck's font is judged once, with one log line and never its path; Chrome from PICKLE_DECK_CHROME
+  const deckFont = await loadDeckFont(env.PICKLE_DECK_FONT);
+  log.info(deckFont.ok ? "deck font ok" : `deck font off: ${deckFont.reason}`);
+  const deckChrome = env.PICKLE_DECK_CHROME?.trim() || DEFAULT_CHROME;
+
   const deps: AppDeps = {
     db,
     launcher,
@@ -276,6 +283,7 @@ export async function buildDeps(env: Record<string, string | undefined> = proces
         : null,
       stt: sttUrl ? { url: sttUrl } : null,
       invest: investConfigFromEnv(env),
+      deck: { font: deckFont, chrome: deckChrome },
       push: pushConfigFromEnv(env),
     },
   };

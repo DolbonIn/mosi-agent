@@ -550,6 +550,9 @@ function figureText(id: string, f: Fig): string {
   }
 }
 
+/** a condition's figure line as the 투자 screen writes it, for the deck's stage cell (deck/data.ts) */
+export const conditionFigureText = figureText;
+
 /** 외국인 6거래일 연속 순매수 / 외국인 2거래일 연속 순매도; a last day of exactly 0, or no flows: none */
 function foreignRun(f: Fig): string | null {
   if (typeof f.foreignBuyRun === "number" && f.foreignBuyRun > 0) return `외국인 ${f.foreignBuyRun}거래일 연속 순매수`;
@@ -642,6 +645,11 @@ function core11Value(no: number, v: number | null, extras: Fig): string | null {
     default:
       return null;
   }
+}
+
+/** a core-11 row's value as the 투자 screen shows it (null: 확인 불가), for the deck's grid (deck/data.ts) */
+export function core11ValueText(it: Judged["core"]["items"][number]): string | null {
+  return it.signal === "unknown" && !VALUE_WHEN_UNKNOWN.includes(it.no) ? null : core11Value(it.no, it.value, it.extras as Fig);
 }
 
 export interface StagesDetail {

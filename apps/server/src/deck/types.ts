@@ -247,8 +247,12 @@ export interface DeckData {
   stages?: {
     escape: { head: DeckStageHead; gauges: { a: { met: number; unknown: number; of: 8 }; d: { met: number; unknown: number; of: 5 } } };
     recovery: { head: DeckStageHead; gauge: { met: number; unknown: number; of: 6 } };
-    /** the scenario word: A 연착륙 · B 둔화 · C 침체 */
-    scenario: string;
+    /**
+     * the scenario word, the master prompt A4's judgment: A 닷컴·서브프라임형 · B 2022 금리 인상형 · C 2023년 10월형 상승
+     * 전환 · 혼합형/보류 (원문 A4). No code decides it yet, so a deck from stored values has none and signal-board draws no
+     * 시나리오 line (team-lead 1028, DD 1028)
+     */
+    scenario?: string;
     /** what moved since the last report, the 투자 screen's words: "탈출 2 → 3단계" (drawn as the slide's highlighted line) */
     moved?: string;
     conditions: { escape: DeckCondition[]; severe: DeckCondition[]; recovery: DeckCondition[] };

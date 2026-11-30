@@ -703,4 +703,42 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX invest_real_orders_due ON invest_real_orders(check_at) WHERE check_at IS NOT NULL;
   CREATE INDEX invest_real_orders_user ON invest_real_orders(user_id, state);
   `,
+  // v18 (deck-3b, team-lead 0150 · 1019): one row per deck the person asked for, `making` → `ready` | `failed`. The spec
+  // and the data snapshot are kept so a retry draws the same deck; the day guard counts the first run on `day` and a
+  // retry on `retry_day`, each unless a restart failed that run (`*_counts` 0). The PDF is an attachment of the
+  // person's; the thumbnail is a file under the deck's id (deck/job.ts).
+  `
+  CREATE TABLE invest_decks (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    thread_id TEXT,
+    kind TEXT NOT NULL,
+    symbol TEXT,
+    name TEXT NOT NULL,
+    as_of_day TEXT NOT NULL,
+    state TEXT NOT NULL,
+    spec_json TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    summary_json TEXT NOT NULL,
+    headline TEXT NOT NULL,
+    foot TEXT NOT NULL,
+    slides INTEGER NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0,
+    fail_reason TEXT,
+    retry INTEGER NOT NULL DEFAULT 0,
+    retried INTEGER NOT NULL DEFAULT 0,
+    day TEXT NOT NULL,
+    day_counts INTEGER NOT NULL DEFAULT 1,
+    retry_day TEXT,
+    retry_counts INTEGER NOT NULL DEFAULT 0,
+    attachment_id TEXT,
+    thumb INTEGER NOT NULL DEFAULT 0,
+    pdf_deleted INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    ready_at INTEGER
+  );
+  CREATE INDEX invest_decks_user ON invest_decks(user_id, state);
+  CREATE INDEX invest_decks_attachment ON invest_decks(attachment_id) WHERE attachment_id IS NOT NULL;
+  `,
 ];

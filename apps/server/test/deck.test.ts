@@ -5,7 +5,7 @@ import { inflateSync } from "node:zlib";
 import { chars, deckCss, fill, figureText, FONT_LICENCE, kstStamp, lintModelText, LOCAL_FONT_SRC, methodBars, renderDeck, validateDeck, type DeckFail, type DeckSpec, type Slide } from "../src/deck";
 import { ESCAPE_A_RULES, ESCAPE_D_RULES, RECOVERY_RULES, TRI_WORD, type Grid11Item, type Tri } from "@pickle/quant";
 import { deckStages, noteIdsFor } from "../src/deck/stages";
-import { nextLineHtml, valuePieces } from "../src/deck/render";
+import { nextLineHtml, renderSlide, valuePieces } from "../src/deck/render";
 import { narrowDots, unknownText } from "../src/deck/text";
 import { CAPTURE_SRC, noteNames } from "../src/deck/validate";
 import { escapeHead, gaugesOf, nextLines, recoveryHead, stageChanges, type Assessed, type InputKey, type Missing } from "../src/invest/stages";
@@ -208,15 +208,36 @@ describe("the deck's shape (FA4 #7, #12; B-2; FA7)", () => {
     const back = spec.slides.map((s, i) => ([5, 9, 13, 19, 23].includes(i) ? spec.slides[26]! : s));
     expect(validateDeck({ ...spec, slides: back }, data).some((x) => x.rule === "FA4-12" && x.what.includes("25%"))).toBe(true);
   });
-  test("fewer than three captures, a level chart without its five levels, no risks page", () => {
+  test("fewer than three captures from a capture store, a level chart without a stop, no risks page", () => {
     const b = deckFixture("b");
     delete b.data.captures["cap-post"];
     expect(rules(validateDeck(b.spec, b.data))).toContain("B2-captures");
+    // deck-3b (team-lead 1024, DD 1024): while 3b lasts a level chart needs a stop; the rest is what the person set
     const a = deckFixture("a");
-    a.data.charts!.SOXL!.input = { ...a.data.charts!.SOXL!.input, levels: a.data.charts!.SOXL!.input.levels.filter((l) => l.kind !== "support") };
-    expect(validateDeck(a.spec, a.data)).toContainEqual({ n: 18, kind: "level-chart", rule: "B2-levels", what: "레벨 차트에 support이 없어요" });
+    a.data.charts!.SOXL!.input = { ...a.data.charts!.SOXL!.input, levels: a.data.charts!.SOXL!.input.levels.filter((l) => l.kind !== "stop") };
+    expect(validateDeck(a.spec, a.data)).toContainEqual({ n: 18, kind: "level-chart", rule: "B2-levels", what: "레벨 차트에 stop이 없어요" });
     const r = withSlide(23, (s) => (s.kind === "risks" ? { ...s, items: s.items.slice(0, 2) } : s));
     expect(rules(validateDeck(r.spec, r.data))).toContain("B2-risks");
+  });
+  test("deck-3b: no capture store, no three-capture rule; a store with two still has it (team-lead 1022 1)", () => {
+    const none = deckFixture("a");
+    none.data.captures = {};
+    expect(none.spec.slides.length).toBeGreaterThanOrEqual(24);
+    expect(rules(validateDeck(none.spec, none.data))).not.toContain("B2-captures");
+    const two = deckFixture("a");
+    delete two.data.captures["cap-post"];
+    delete two.data.captures["cap-reply"];
+    expect(Object.keys(two.data.captures).length).toBe(2);
+    expect(rules(validateDeck(two.spec, two.data))).toContain("B2-captures");
+  });
+  test("deck-3b: a level chart with the person's own levels (stop and a first target) passes; the five-level one too", () => {
+    const real = deckFixture("a");
+    const lv = real.data.charts!.SOXL!.input.levels;
+    real.data.charts!.SOXL!.input = { ...real.data.charts!.SOXL!.input, levels: [lv.find((l) => l.kind === "stop")!, lv.find((l) => l.kind === "target1")!] };
+    expect(validateDeck(real.spec, real.data).filter((f) => f.rule === "B2-levels")).toEqual([]);
+    const five = deckFixture("a");
+    expect(five.data.charts!.SOXL!.input.levels.map((l) => l.kind).sort()).toEqual(["buyZone", "resistance", "stop", "support", "target1"]);
+    expect(validateDeck(five.spec, five.data).filter((f) => f.rule === "B2-levels")).toEqual([]);
   });
   test("a table of seven rows goes to the appendix (FA7); an appendix holds ten", () => {
     const t = withSlide(8, (s) => (s.kind === "table" ? { ...s, rows: [...s.rows, s.rows[0]!] } : s));
@@ -436,6 +457,31 @@ describe("the F-A pages (DD 1935 §5-1, §5-2)", () => {
     expect(svg).toContain(">−3.0</text>");
     expect(svg).toContain('data-role="zero"');
     expect(svg).toContain(">단위 % · 기준 · 출처</text>");
+  });
+});
+
+describe("deck-3b: the signal board's 시나리오 line only with a scenario (team-lead 1028, DD 1028)", () => {
+  const boardOf = (spec: DeckSpec) => spec.slides.findIndex((s) => s.kind === "signal-board");
+  test("a scenario draws its name and word; none draws neither, and the rest of the slide is the same", () => {
+    const { spec, data } = deckFixture("a");
+    const i = boardOf(spec);
+    expect(i).toBeGreaterThanOrEqual(0);
+    const withIt = renderSlide(spec, data, spec.slides[i]!, i + 1, spec.slides.length);
+    expect(withIt).toContain('<div class="sb-name t-body">시나리오</div><div class="sb-scen">B 2022 금리 인상형</div>');
+    const { scenario: _drop, ...rest } = data.stages!;
+    const bare = { ...data, stages: rest };
+    const without = renderSlide(spec, bare, spec.slides[i]!, i + 1, spec.slides.length);
+    expect(without).not.toContain("시나리오");
+    expect(without).not.toContain("sb-scen");
+    expect(without).toBe(withIt.replace('<div class="sb-name t-body">시나리오</div><div class="sb-scen">B 2022 금리 인상형</div>', ""));
+    expect(validateDeck(spec, bare)).toEqual(validateDeck(spec, data));
+  });
+  test("deckStages leaves the scenario out when none is given, and keeps one that is", () => {
+    const { data } = deckFixture("a");
+    const c = data.stages!.conditions;
+    const st = (o: { scenario?: string }) => deckStages(assessedOf(data.core11!.items, Object.fromEntries(c.escape.map((x) => [x.id, x.status])), Object.fromEntries(c.severe.map((x) => [x.id, x.status])), Object.fromEntries(c.recovery.map((x) => [x.id, x.status]))), { values: {}, sources: [], ...o });
+    expect("scenario" in st({})).toBe(false);
+    expect(st({ scenario: "혼합형/보류" }).scenario).toBe("혼합형/보류");
   });
 });
 

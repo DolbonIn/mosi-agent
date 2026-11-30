@@ -579,6 +579,8 @@ export interface InvestDeckCard {
   meta?: string;
   summary?: string[];
   failReason?: string;
+  /** failed: the card offers 다시 만들기 (POST /api/invest/decks/:deckId/retry), once per deck (deck-3b) */
+  retry?: true;
   foot?: string;
   disclaimer?: true;
 }

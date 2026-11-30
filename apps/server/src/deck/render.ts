@@ -253,7 +253,7 @@ function body(c: Ctx, s: Slide, n: number): string {
       const st = d.stages!;
       st.sources.forEach((x) => c.sources.add(x));
       const moved = st.moved ? `<div class="sb-moved t-body"><mark class="hl">${esc(st.moved)}</mark></div>` : "";
-      return `<div class="sb-l">${stageHead(st.escape.head, "escape")}${moved}${stageHead(st.recovery.head, "recovery")}<div class="sb-name t-body">시나리오</div><div class="sb-scen">${esc(st.scenario)}</div></div><div class="sb-r">${gaugeBlock("escape", st.escape.gauges.a, "row")}${gaugeBlock("severe", st.escape.gauges.d, "row")}${gaugeBlock("recovery", st.recovery.gauge, "row")}<p class="sb-note t-body">${c.t(s.note)}</p></div>`;
+      return `<div class="sb-l">${stageHead(st.escape.head, "escape")}${moved}${stageHead(st.recovery.head, "recovery")}${st.scenario ? `<div class="sb-name t-body">시나리오</div><div class="sb-scen">${esc(st.scenario)}</div>` : ""}</div><div class="sb-r">${gaugeBlock("escape", st.escape.gauges.a, "row")}${gaugeBlock("severe", st.escape.gauges.d, "row")}${gaugeBlock("recovery", st.recovery.gauge, "row")}<p class="sb-note t-body">${c.t(s.note)}</p></div>`;
     }
     case "gauges": {
       const st = d.stages!;

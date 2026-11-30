@@ -167,13 +167,13 @@ describe("building the deck: refused before any work when it cannot be made", ()
     const r = await buildDeck(spec, data, { ...opts, font: { ok: false, reason: "no_path", detail: "" } });
     expect(r).toEqual({ ok: false, reason: "font", sentence: NO_FONT_FAIL, retry: false });
   });
-  test("a deck the JSON check refuses is not drawn: the check names the slide, and making it again may pass", async () => {
+  test("a deck the JSON check refuses is not drawn: the check names the slide, and no retry (the same spec fails the same way)", async () => {
     const { spec, data } = deckFixture("a");
     spec.slides[2] = { ...spec.slides[2]!, headline: "매우 좋아요!" };
     const r = await buildDeck(spec, data, { ...opts, font: fakeFont });
     expect(r.ok).toBe(false);
     if (r.ok) return;
-    expect(r).toMatchObject({ reason: "check", sentence: CHECK_FAIL, retry: true });
+    expect(r).toMatchObject({ reason: "check", sentence: CHECK_FAIL, retry: false });
     expect(r.check!.pdfPages).toBe(0);
     expect(r.check!.accepted).toBe(false);
     expect(r.check!.perSlide[2]!.fails.map((f) => f.rule).sort()).toEqual(["FA4-10", "FA4-10"]);
@@ -446,6 +446,25 @@ describe.skipIf(!HAS_CHROME)("the rendered-page check (DD 1935 §5-3), in Chrome
   );
 });
 
+describe.skipIf(!HAS_CHROME)("deck-3b: the signal board without its 시나리오 line passes the page check (DD 1028)", () => {
+  test(
+    "no overlap or clipping on that slide, with the line and without it",
+    async () => {
+      const { spec, data } = deckFixture("a");
+      const n = spec.slides.findIndex((s) => s.kind === "signal-board") + 1;
+      const { scenario: _drop, ...rest } = data.stages!;
+      const opts = FONT_PATH ? { fontSrc: fontFileSrc(FONT_PATH) } : {};
+      const layout = (r: DomReport) => r.fails.filter((f) => f.n === n && (f.rule === "B2-overlap" || f.rule === "B2-clip" || f.rule === "FA4-2"));
+      const without = await checkHtml(renderDeck(spec, { ...data, stages: rest }, opts));
+      const withIt = await checkHtml(renderDeck(spec, data, opts));
+      expect(without.pages).toBe(spec.slides.length);
+      expect(layout(without)).toEqual([]);
+      expect(layout(withIt)).toEqual([]);
+    },
+    90_000,
+  );
+});
+
 // ---- the whole build, with the real font
 
 const samplesOut = process.env.PICKLE_DECK_SAMPLES_OUT;
@@ -663,7 +682,7 @@ describe.skipIf(!HAS_CHROME || !FONT_PATH)("the three samples, built (DD 0059 §
         expect(r.check).toMatchObject({ deck: `fixture-${k}`, generatedAt: "2026-11-26T23:12:00.000Z", dataAsOf: new Date(data.asOf).toISOString(), deckFails: [] });
         expect(r.pngs.length).toBe(spec.slides.length);
         for (const p of r.pngs) expect(pngSize(p)).toEqual({ width: 1280, height: 720 });
-        expect(pngSize(r.sheet)).toEqual({ width: 2064, height: 1200 });
+        expect(pngSize(r.sheet!)).toEqual({ width: 2064, height: 1200 });
         expect(r.html).not.toContain("file:");
         expect(r.html).toContain(`src:${LOCAL_FONT_SRC}`);
         expect(r.pdf.length).toBeLessThanOrEqual(DECK_FILE_MAX);
@@ -674,7 +693,7 @@ describe.skipIf(!HAS_CHROME || !FONT_PATH)("the three samples, built (DD 0059 §
           mkdirSync(join(dir, "slides"), { recursive: true });
           writeFileSync(join(dir, "deck.pdf"), r.pdf);
           writeFileSync(join(dir, "deck.html"), r.html);
-          writeFileSync(join(dir, "contact-sheet.png"), r.sheet);
+          writeFileSync(join(dir, "contact-sheet.png"), r.sheet!);
           writeFileSync(join(dir, "deck-check.json"), JSON.stringify(r.check, null, 2));
           r.pngs.forEach((p, i) => writeFileSync(join(dir, "slides", `${String(i + 1).padStart(2, "0")}.png`), p));
         }
@@ -682,6 +701,34 @@ describe.skipIf(!HAS_CHROME || !FONT_PATH)("the three samples, built (DD 0059 §
       90_000,
     );
   }
+  test(
+    "deck-3b's job build: no contact sheet, the same pictures and check; progress in numbers, and a callback that throws does not stop it (MF 1126 5, 6)",
+    async () => {
+      const font = await loadDeckFont(FONT_PATH);
+      const { spec, data } = deckFixture("a", synthCapture);
+      const seen: unknown[][] = [];
+      const r = await buildDeck(spec, data, {
+        name: "fixture-a-job",
+        font,
+        chrome: CHROME,
+        generatedAt: "2026-11-26T23:12:00.000Z",
+        sheet: false,
+        onProgress: (...args: unknown[]) => {
+          seen.push(args);
+          if (seen.length === 3) throw new Error("the card's write failed");
+        },
+      });
+      if (!r.ok) throw new Error(`refused: ${r.reason}`);
+      expect(r.sheet).toBeUndefined();
+      expect(r.check.accepted).toBe(true);
+      expect(r.check.totals.fails).toBe(0);
+      expect(r.pngs.length).toBe(spec.slides.length);
+      for (const p of r.pngs) expect(pngSize(p)).toEqual({ width: 1280, height: 720 });
+      const N = spec.slides.length;
+      expect(seen).toEqual([...Array.from({ length: N }, (_, i) => [i + 1, N]), [N, N]]);
+    },
+    90_000,
+  );
   test(
     "an archived page over the 보관함's cap is refused (B2-size)",
     async () => {
@@ -706,7 +753,7 @@ describe.skipIf(!HAS_CHROME || !FONT_PATH)("the three samples, built (DD 0059 §
       const r = await buildDeck(spec, data, { name: "fixture-a-wide", font, chrome: CHROME, generatedAt: "2026-11-26T23:12:00.000Z" });
       expect(r.ok).toBe(false);
       if (r.ok) return;
-      expect(r).toMatchObject({ reason: "check", sentence: CHECK_FAIL, retry: true });
+      expect(r).toMatchObject({ reason: "check", sentence: CHECK_FAIL, retry: false });
       expect(r.check!.accepted).toBe(false);
       expect(r.check!.pdfPages).toBe(28);
       // the cover's footer names FRED alone: it runs off the page

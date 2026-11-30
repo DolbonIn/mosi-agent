@@ -48,7 +48,7 @@ export interface DeckCheck {
 }
 
 export type DeckBuild =
-  | { ok: true; pdf: Uint8Array; html: string; pngs: Uint8Array[]; sheet: Uint8Array; check: DeckCheck }
+  | { ok: true; pdf: Uint8Array; html: string; pngs: Uint8Array[]; sheet?: Uint8Array; check: DeckCheck }
   | { ok: false; reason: "font" | "browser" | "check"; sentence: string; retry: boolean; check?: DeckCheck; pngs?: Uint8Array[]; sheet?: Uint8Array };
 
 export interface BuildOptions {
@@ -60,7 +60,23 @@ export interface BuildOptions {
   /** when the server made it, ISO */
   generatedAt: string;
   timeoutMs?: number;
+  /** the contact sheet (a second Chrome run); the job leaves it out (false): only the check tools keep it */
+  sheet?: boolean;
+  /** pages drawn so far of `total` (the spec's slides): after each slide's picture, and `total` again while the PDF is
+   * printed and checked (deck-3b: the card's progress); numbers alone, and a callback that throws never breaks the build */
+  onProgress?: (done: number, total: number) => void;
 }
+
+/** a progress callback's failure is the caller's: the build goes on (MF 1126 5) */
+const progressOf =
+  (o: BuildOptions) =>
+  (done: number, total: number): void => {
+    try {
+      o.onProgress?.(done, total);
+    } catch {
+      // the card's progress is a courtesy; the deck is what counts
+    }
+  };
 
 /** DD 0059 §6-2: a deck goes out only with no fails, as many PDF pages as slides, 24–30 slides, the disclaimer word for word */
 export function accepted(c: { slides: number; pdfPages: number; fails: number; disclaimerOk: boolean }): boolean {
@@ -131,9 +147,12 @@ export function deckPages(spec: DeckSpec, data: DeckData, o: { font: { path: str
 
 /**
  * Build the deck. Never throws for a deck that cannot be made: the font missing, no browser, a check failed — each is
- * `ok: false` with the sentence the person sees. `retry` says whether making it again could change the answer.
+ * `ok: false` with the sentence the person sees. `retry` says whether making it again could change the answer: only a
+ * browser that did not start (the same spec, data, font and Chrome fail a check the same way; deck-3b contract). Chrome
+ * out of time or a page error is thrown; the job makes it a failed deck (deck/job.ts).
  */
 export async function buildDeck(spec: DeckSpec, data: DeckData, o: BuildOptions): Promise<DeckBuild> {
+  const tell = progressOf(o);
   if (!o.font.ok) return { ok: false, reason: "font", sentence: NO_FONT_FAIL, retry: false };
   const N = spec.slides.length;
   const perSlide: SlideCheck[] = spec.slides.map((s, i) => ({ n: i + 1, kind: s.kind, fails: [] }));
@@ -159,7 +178,7 @@ export async function buildDeck(spec: DeckSpec, data: DeckData, o: BuildOptions)
     if (s) s.fails.push({ rule: f.rule, what: f.what });
     else deckFails.push({ rule: f.rule, what: f.what });
   }
-  if (deckFails.length || perSlide.some((s) => s.fails.length)) return { ok: false, reason: "check", sentence: CHECK_FAIL, retry: true, check: finish(0, null) };
+  if (deckFails.length || perSlide.some((s) => s.fails.length)) return { ok: false, reason: "check", sentence: CHECK_FAIL, retry: false, check: finish(0, null) };
 
   // 2. the page: the PDF pass reads the font file; the archived copy names it by local() only
   const { html, archived } = deckPages(spec, data, { font: o.font });
@@ -176,7 +195,11 @@ export async function buildDeck(spec: DeckSpec, data: DeckData, o: BuildOptions)
           pageCheckExpression({ disclaimer: DISCLAIMER, playbook: spec.slides.some((s) => s.kind === "disclaimer" && s.playbook) ? DISCLAIMER_PLAYBOOK : null, licence: FONT_LICENCE, palette: Object.values(FA3), fontFamily: DECK_FACE }),
         );
         const pngs: Uint8Array[] = [];
-        for (let i = 0; i < dom.pages; i++) pngs.push(await shoot(page, 0, i * PAGE_H, PAGE_W, PAGE_H));
+        for (let i = 0; i < dom.pages; i++) {
+          pngs.push(await shoot(page, 0, i * PAGE_H, PAGE_W, PAGE_H));
+          tell(Math.min(i + 1, N), N);
+        }
+        tell(N, N);
         const pdf = await page.cdp.send<{ data: string }>(
           "Page.printToPDF",
           { printBackground: true, preferCSSPageSize: true, marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0 },
@@ -199,8 +222,8 @@ export async function buildDeck(spec: DeckSpec, data: DeckData, o: BuildOptions)
     const htmlBytes = new TextEncoder().encode(archived).length;
     if (htmlBytes > DECK_FILE_MAX) deckFails.push({ rule: "B2-size", what: `보관 HTML이 ${(htmlBytes / 1048576).toFixed(1)}MB예요(10MB까지)` });
     const check = finish(pdfPages, dom);
-    const sheet = await drawSheet(o, check, pngs);
-    if (!check.accepted) return { ok: false, reason: "check", sentence: CHECK_FAIL, retry: true, check, pngs, sheet };
+    const sheet = o.sheet === false ? undefined : await drawSheet(o, check, pngs);
+    if (!check.accepted) return { ok: false, reason: "check", sentence: CHECK_FAIL, retry: false, check, pngs, sheet };
     return { ok: true, pdf, html: archived, pngs, sheet, check };
   } catch (e) {
     if (e instanceof ChromeMissing) return { ok: false, reason: "browser", sentence: NO_BROWSER_FAIL, retry: false };

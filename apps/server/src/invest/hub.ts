@@ -99,6 +99,7 @@ import {
   type Stored,
 } from "./report.ts";
 import { OrderDesk } from "./orders.ts";
+import { DeckJobs } from "../deck/job.ts";
 import { realBlockerText } from "./real.ts";
 import { judgeDay, stageCallText, stageRowText, stagesView, type FlowRead, type JudgmentRow } from "./stages.ts";
 import { alertLine, chartAria, chartFoot, chartLevels, chartNote } from "./symbol.ts";
@@ -148,6 +149,8 @@ export class InvestHub {
   readonly toss: TossClient;
   /** B3a: real stop orders, from a hit to their end */
   readonly desk: OrderDesk;
+  /** deck-3b: the decks the person asks for (deck/job.ts); its start fails a job a restart left making */
+  readonly decks: DeckJobs;
   private sent = new Map<string, string>();
   private holdingsByUser = new Map<string, { at: number; list: TossHolding[] }>();
   private ranSlots = new Set<string>();
@@ -165,6 +168,7 @@ export class InvestHub {
     const f = core.deps.investFetch ?? fetch;
     this.gate = new SourceGate(core, f);
     this.toss = new TossClient(core, f);
+    this.decks = new DeckJobs(core);
     this.desk = new OrderDesk({
       core,
       toss: this.toss,
@@ -473,7 +477,7 @@ export class InvestHub {
       watchlist: wl.map((w) => this.symbolRow(userId, w, qs.get(w.symbol), blind)),
       rules: rs.map((r) => this.ruleRow(r, s.mode)),
       reports: recentReports(this.core, userId, now),
-      decks: [],
+      decks: this.decks.overview(userId, now),
       settings: await this.settingsView(userId),
       quotesFoot,
       watch,

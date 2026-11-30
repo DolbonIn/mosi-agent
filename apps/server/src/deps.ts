@@ -196,6 +196,11 @@ export interface ServerConfig {
    */
   /** `orders` (B3a): real stop orders may go to Toss (PICKLE_INVEST_ORDERS=on); absent = off */
   invest: { sources: boolean; tossBase: string | null; outboundIp: string | null; orders?: boolean };
+  /**
+   * the deck (deck-3b): the font judged once at server start (PICKLE_DECK_FONT, main.ts; never its path in a log) and
+   * Chrome's executable (PICKLE_DECK_CHROME, else the default); absent = font off, the default Chrome
+   */
+  deck: { font: import("./deck/font.ts").DeckFont; chrome: string };
   /** Web Push (push.ts, B1c): the VAPID contact from PICKLE_PUSH_SUBJECT (mailto: or https:); null = off, no push request */
   push: { subject: string } | null;
   sseHeartbeatMs: number;
@@ -233,6 +238,8 @@ export interface AppDeps {
   investFetch?: typeof fetch;
   /** Web Push requests go through this fetch (tests: a fake push service); omitted → fetch */
   pushFetch?: typeof fetch;
+  /** the deck job's build (tests: a fake that draws nothing); omitted → deck/build.ts buildDeck in Chrome */
+  deckBuild?: typeof import("./deck/build.ts").buildDeck;
 }
 
 export interface Timers {

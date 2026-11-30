@@ -13,8 +13,13 @@ export const TABLE_ROWS = 6;
 /** FA7 allows 14 rows; at 17 px with 7.5 px padding a row is 35 px, and the body (416) holds a header and ten */
 export const APPENDIX_ROWS = 10;
 export const TIMELINE_EVENTS = 8;
-/** B-2: the level chart shows every one of these */
+/** B-2: the level chart shows every one of these (kept for the board that brings a support level; not checked in 3b) */
 export const LEVELS_NEEDED: readonly LevelKind[] = ["support", "resistance", "buyZone", "target1", "stop"];
+/**
+ * deck-3b (team-lead 1024, DD 1024): the levels a level chart needs while 3b lasts — a stop. The chart draws the levels
+ * the symbol screen draws (the person's rules, chartLevels), and those have no support kind.
+ */
+export const LEVELS_NEEDED_3B: readonly LevelKind[] = ["stop"];
 
 /** a text of the model's on a slide, with its limit */
 interface ModelText {
@@ -260,7 +265,7 @@ export function validateDeck(spec: DeckSpec, data: DeckData): DeckFail[] {
         if (!c) at("schema", `차트 데이터에 ${s.symbol}가 없어요`);
         else {
           const have = new Set(c.input.levels.filter((l) => Number.isFinite(l.price)).map((l) => l.kind));
-          const lack = LEVELS_NEEDED.filter((k) => !have.has(k));
+          const lack = LEVELS_NEEDED_3B.filter((k) => !have.has(k));
           if (lack.length) at("B2-levels", `레벨 차트에 ${lack.join(", ")}이 없어요`);
         }
         break;
@@ -326,7 +331,8 @@ export function validateDeck(spec: DeckSpec, data: DeckData): DeckFail[] {
     const back = (byKind.get("appendix") ?? 0) + (byKind.get("sources") ?? 0);
     if (back / N > 0.25) fail("FA4-12", `appendix와 sources가 ${back}장으로 전체의 25%를 넘어요`);
     if (!byKind.has("risks")) fail("B2-risks", "risks 장이 없어요");
-    if (captures < 3) fail("B2-captures", `실제 캡처가 ${captures}장이에요(3장 이상)`);
+    // deck-3b (team-lead 1022 1): three captures only when the deck has a capture store to draw from; 3b has none
+    if (Object.keys(data.captures ?? {}).length && captures < 3) fail("B2-captures", `실제 캡처가 ${captures}장이에요(3장 이상)`);
   }
   return fails;
 }

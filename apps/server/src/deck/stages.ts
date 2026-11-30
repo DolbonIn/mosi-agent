@@ -15,7 +15,8 @@ export interface DeckStagesOptions {
    * that is known ("2년물 > 상단 · 근원 CPI 확인 불가"), else nothing: its status cell already says 확인 불가 (DD 2236)
    */
   values: Readonly<Record<string, string>>;
-  scenario: string;
+  /** the A4 scenario word; none: the deck has no scenario line (team-lead 1028) */
+  scenario?: string;
   /** the reading before this one (the last report's day): the moved line is stageChanges between the two, the app's words */
   before?: Assessed;
   sources: string[];
@@ -64,7 +65,7 @@ export function deckStages(s: Assessed, o: DeckStagesOptions): DeckStages {
   return {
     escape: { head: head(escapeHead(s, missing)), gauges: { a: { ...g("worse"), of: 8 }, d: { ...g("severe"), of: 5 } } },
     recovery: { head: head(recoveryHead(s, missing)), gauge: { ...g("recover"), of: 6 } },
-    scenario: o.scenario,
+    ...(o.scenario ? { scenario: o.scenario } : {}),
     ...(moved.length ? { moved: moved.join(" · ") } : {}),
     conditions: { escape: conds(s.a), severe: conds(s.d), recovery: conds(s.r) },
     next,

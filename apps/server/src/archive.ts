@@ -659,7 +659,13 @@ export function archiveRoutes(core: Core) {
     },
     blob: (c: Ctx, userId: string) => {
       const a = readableArtifact(core, userId, c.params.id!);
-      if (!a) throw notFound("문서를 찾을 수 없어요");
+      if (!a) {
+        // deck-3b: a deck's thumbnail, the owner's alone (team-lead 1026): looked up apart from artifacts, its owner checked
+        // on the deck's row, its file named by the row's owner and id
+        const thumb = core.invest.decks.thumbFor(userId, c.params.id!);
+        if (thumb) return new Response(Bun.file(thumb), { headers: { "Content-Type": "image/png", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+        throw notFound("문서를 찾을 수 없어요");
+      }
       if (a.kind === "html") {
         // the cleaned fragment as a download; opened anyway, it is a sandboxed page that loads nothing and runs nothing
         return new Response(a.content, {
@@ -734,12 +740,18 @@ export function archiveRoutes(core: Core) {
     deleteAttachment: async (c: Ctx, userId: string) => {
       const a = db.getAttachment(userId, c.params.id!);
       if (!a) throw notFound("파일을 찾을 수 없어요");
-      const marked = db.tx(() =>
-        db.deleteAttachment(userId, a.id) ? [...markDeleted(core, userId, { kind: "attachment", id: a.id }), ...markScheduleFiles(core, userId, a.id)] : null,
-      );
+      let thumb: string | null = null;
+      const marked = db.tx(() => {
+        if (!db.deleteAttachment(userId, a.id)) return null;
+        // deck-3b: a deck's PDF — its card loses the attachment and thumbnail, and the deck leaves the overview
+        const deck = core.invest.decks.pdfDeleted(userId, a.id);
+        thumb = deck.thumb;
+        return [...markDeleted(core, userId, { kind: "attachment", id: a.id }), ...markScheduleFiles(core, userId, a.id), ...deck.messages];
+      });
       if (!marked) throw notFound("파일을 찾을 수 없어요"); // another delete got there first
-      for (const m of marked) publishMessage(core, m);
+      for (const m of new Set(marked)) publishMessage(core, m);
       await unlink(attachmentPath(core, userId, a.id)).catch(() => {});
+      if (thumb) await unlink(thumb).catch(() => {});
       return json({ ok: true });
     },
   };
