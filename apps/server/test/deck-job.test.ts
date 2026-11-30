@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { CORE11, escapeConditions, recoverySignals, type Point } from "@pickle/quant";
 import type { Card, InvestDeckCard, InvestOverview } from "@pickle/protocol";
 import { BROWSER_START_FAIL, CHECK_FAIL, NO_BROWSER_FAIL, type DeckBuild } from "../src/deck/build.ts";
-import { CHART_BARS_KEPT, DAILY_CHARTS_MAX, FIGURE_NAMES, NO_DATA_DAILY, noDataSymbol, symbolLabel, symbolPrefix, THRESHOLDS } from "../src/deck/data.ts";
+import { CHART_BARS_KEPT, DAILY_CHARTS_MAX, deckSnapshot, FIGURE_NAMES, NO_DATA_DAILY, noDataSymbol, symbolLabel, symbolPrefix, THRESHOLDS } from "../src/deck/data.ts";
 import { figureText, lintModelText } from "../src/deck/text.ts";
 import { renderSlide } from "../src/deck/render.ts";
 import { cardOf, stopped } from "../src/deck/job.ts";
@@ -30,8 +30,8 @@ import {
   RESTART_FAIL,
   type DeckMenu,
 } from "../src/deck/job.ts";
-import type { DeckData, DeckSpec } from "../src/deck/types.ts";
-import { N3_NAME_MAX, rowTokens, validateDeck, voiceEnd } from "../src/deck/validate.ts";
+import type { DeckData, DeckFigure, DeckSpec, IfThenSlide, RisksSlide, ScenariosSlide } from "../src/deck/types.ts";
+import { N3_NAME_MAX, relationFaults, rowTokens, validateDeck, voiceEnd } from "../src/deck/validate.ts";
 import { Db } from "../src/db/index.ts";
 import { MIGRATIONS } from "../src/db/schema.ts";
 import * as idb from "../src/invest/db.ts";
@@ -91,7 +91,12 @@ describe("deckData: what the model may name, or why there is no deck", () => {
     const fig = (id: string) => m.figures.find((f) => f.id === id);
     expect(fig("hy")).toEqual({ id: "hy", name: "하이일드 스프레드", text: "3.60%p", asOf: "2026-11-30", source: "fred" });
     expect(fig("vix")).toEqual({ id: "vix", name: "VIX", text: "20.00", asOf: "2026-11-30", source: "fred" });
-    expect(fig("vix_th")).toEqual({ id: "vix_th", name: "VIX 악화 신호 기준", role: "threshold", of: "vix", text: "25", asOf: "2026-12-01", source: "rule" });
+    expect(fig("vix_th")).toEqual({ id: "vix_th", name: "VIX 악화 신호 기준", role: "threshold", of: "vix", signalSide: "above", text: "25", asOf: "2026-12-01", source: "rule" });
+    // deck-3c (team-lead 1852 I, 1857; DD 1856): every threshold its side, as THRESHOLDS has it; nothing else has one here
+    const lines = m.figures.filter((f) => f.role === "threshold");
+    expect(lines.length).toBeGreaterThan(8);
+    expect(lines.filter((f) => !f.signalSide || f.signalSide !== THRESHOLDS[f.id]!.signalSide).map((f) => f.id)).toEqual([]);
+    expect(m.figures.filter((f) => !f.role && f.signalSide).map((f) => f.id)).toEqual([]);
     expect(fig("core_risk")!.text).toMatch(/^\d+개$/);
     expect(m.words.escape_label).toMatch(/^탈출/);
     expect(m.sources).toContainEqual({ key: "fred", name: "FRED", grade: "A" });
@@ -100,6 +105,8 @@ describe("deckData: what the model may name, or why there is no deck", () => {
     const text = JSON.stringify(m);
     expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(12 * 1024);
     for (const leak of [w.h.dir, FONT_PATH, ".ttf", "/Users/", "file:", process.execPath]) expect(text).not.toContain(leak);
+    // the boundary is the check's, never the menu's: no strict, and where a reading is now is never said
+    expect(text).not.toContain("strict");
     // nothing started, nothing counted
     expect(w.decks.dayCount(a.id, "2026-12-01")).toBe(0);
     expect(w.build.calls).toEqual([]);
@@ -640,7 +647,8 @@ describe("a symbol deck: the symbol screen's chart, nothing added or left out (D
     expect(m.kinds).toContain("level-chart");
     const p = symbolPrefix("SOXL");
     expect(m.figures.find((f) => f.id === `${p}_close`)).toEqual({ id: "soxl_close", name: "SOXL 종가", text: "$30.00", asOf: "2026-11-30", source: "yahoo" });
-    expect(m.figures.find((f) => f.id === `${p}_stop`)).toMatchObject({ name: "SOXL 손절", text: "$27.00", source: "mine" });
+    expect(m.figures.find((f) => f.id === `${p}_stop`)).toMatchObject({ name: "SOXL 손절", text: "$27.00", source: "mine", of: "soxl_close", signalSide: "below" });
+    expect(m.figures.find((f) => f.id === `${p}_target1`)!.signalSide).toBeUndefined();
     expect(m.figures.find((f) => f.id === `${p}_target1`)).toMatchObject({ name: "SOXL 1차 익절", text: "$33.00", source: "mine" });
     // team-lead 1309: the side in a word, never a minus sign
     expect(m.figures.find((f) => f.id === `${p}_stop_gap`)).toMatchObject({ name: "SOXL 손절까지", text: "10.0% 아래" });
@@ -1185,5 +1193,136 @@ describe("real-2's fixes: the person's name, a stage said twice, the numbers3 la
     // a stored line is kept as the model wrote it; the card adds the period
     expect(JSON.parse(deckRow(w, got.deckId)!.summary_json as string)[0]).not.toMatch(/\.$/);
     expect(cardOf({ ...deckRow(w, got.deckId)!, summary_json: JSON.stringify(["끝"]) } as never).summary).toEqual(["끝."]);
+  });
+});
+
+/**
+ * deck-3c-1 (team-lead 1852 I, 1857; DD 1856): a condition's words against where its reading is now. The figures are
+ * THRESHOLDS' own (their signal sides and boundaries), a stop's side is data.ts's below, with each run's values
+ */
+const relFigures = (vals: Record<string, number>): Record<string, DeckFigure> => {
+  const out: Record<string, DeckFigure> = {};
+  const base = { asOf: "2026-11-30", source: "rule" };
+  for (const [id, value] of Object.entries(vals)) {
+    const th = THRESHOLDS[id];
+    if (th) out[id] = { ...th, value, ...base };
+    else if (id.endsWith("_stop")) out[id] = { value, format: "usd", of: id.replace(/_stop$/, "_close"), signalSide: "below", ...base };
+    else if (id.endsWith("_ma200")) out[id] = { value, format: "index", of: id.replace(/_ma200$/, ""), ...base };
+    else out[id] = { value, format: "index", ...(id === "claims4w" ? { unit: "건" } : id === "capex_below20" ? { unit: "곳" } : {}), ...base };
+  }
+  return out;
+};
+/** real-5's and real-6's 63 places the scan found right (19 texts, the drafts repeat them): [where, text, line, its value, reading, its value] */
+const RIGHT_63: readonly [string, string, string, number, string, number][] = [
+  ["if", "실업수당이 {claims_th}에 가까워지면", "claims_th", 250000, "claims4w", 220000],
+  ["if", "코스피가 {kospi_ma200} 아래에 머물면", "kospi_ma200", 2550.37745, "kospi", 2500],
+  ["if", "SOXL이 {soxl_stop}에 닿으면", "soxl_stop", 22, "soxl_close", 28],
+  ["if", "S&P500이 {spx_ma200} 아래로 내려가면", "spx_ma200", 5607.5, "spx", 5906],
+  ["if", "지수가 {spx_ma200} 아래로 내려가면", "spx_ma200", 5607.5, "spx", 5906],
+  ["if", "TQQQ가 {tqqq_stop}에 닿으면", "tqqq_stop", 60, "tqqq_close", 80],
+  ["if", "원/달러 1개월 변화가 {usdkrw_th}에 닿으면", "usdkrw_th", 5, "usdkrw_1m", 0],
+  ["if", "10년물이 {ust10y_th}에 다가가면", "ust10y_th", 5, "ust10y", 4.5],
+  ["if", "미국 10년물 금리가 {ust10y_th}에 닿으면", "ust10y_th", 5, "ust10y", 4.5],
+  ["if", "VIX가 {vix_th}를 넘으면", "vix_th", 25, "vix", 20],
+  ["if", "변동성이 {vix_th} 위로 올라가면", "vix_th", 25, "vix", 20],
+  ["risk", "실업수당 4주 평균이 기준선에 닿으면 주의예요", "claims_th", 250000, "claims4w", 220000],
+  ["risk", "코스피는 200일선 아래에 머물러요", "kospi_ma200", 2550.37745, "kospi", 2500],
+  ["risk", "금융 여건 지수가 기준선을 넘으면 심각 신호예요", "nfci_th", 0, "nfci", -0.5],
+  ["risk", "삼의 법칙이 기준선을 넘으면 고용 우려가 커져요", "sahm_th", 0.3, "sahm", 0.1],
+  ["risk", "S&P500이 200일선 아래로 밀리면 심각 신호예요", "spx_dev_th", -5, "spx_dev200", 5.32322782],
+  ["risk", "원/달러가 급하게 오르면 악화 신호가 켜져요", "usdkrw_th", 5, "usdkrw_1m", 0],
+  ["risk", "변동성 지수가 오르면 악화 신호가 켜져요", "vix_th", 25, "vix", 20],
+  ["scen", "S&P500 200일선 대비 {spx_dev_th} 위 유지", "spx_dev_th", -5, "spx_dev200", 5.32322782],
+];
+
+describe("deck-3c-1: signalSide and the relation words (team-lead 1852 I, 1857; DD 1856)", () => {
+  test("each threshold's signal side and boundary are its rule's (A1–A8, D1–D5, core 7; > and < strict)", () => {
+    expect(Object.fromEntries(Object.entries(THRESHOLDS).map(([id, f]) => [id, `${f.signalSide}${f.strict ? " strict" : ""}`]))).toEqual({
+      vix_th: "above", vix_severe_th: "above", hy_th: "above", hy_severe_th: "above", hy_widen_th: "above", ust10y_th: "above strict",
+      core_cpi_th: "above", sahm_th: "above", sahm_severe_th: "above", claims_th: "above", nfci_th: "above", breadth_th: "below strict",
+      spx_dev_th: "below", usdkrw_th: "above", capex_th: "below strict",
+    });
+  });
+
+  test("real-6's five go back, each in DD 1856's form, with the lines not passed yet when there are some", () => {
+    const F = relFigures({ hy: 3.6, hy_th: 3.5, hy_severe_th: 4, core_cpi_mom: 0.3, core_cpi_th: 0.3 });
+    expect(relationFaults("items[0].text", "하이일드 스프레드가 기준선에 가까워지고 있어요", "hy", "hy_th", F, true)).toEqual(['items[0].text: {hy}는 이미 {hy_th}를 지나서 "가까워지"는 맞지 않아요. 아직 지나지 않은 선({hy_severe_th})을 부르거나, 되돌아오는 쪽으로 써요']);
+    expect(relationFaults("items[2].text", "근원 CPI가 다시 오르면 악화 신호가 켜져요", "core_cpi_mom", "core_cpi_th", F, true)).toEqual(['items[2].text: {core_cpi_th} 신호는 이미 켜져 있어서 "켜져"는 맞지 않아요. 꺼지는 쪽으로 써요']);
+    expect(relationFaults("cols[0].triggers[0]", "하이일드 스프레드가 {hy_th} 미만 유지", "hy", "hy_th", F, false)).toEqual(['cols[0].triggers[0]: {hy}는 지금 {hy_th} 아래가 아니라서 "미만 유지"는 맞지 않아요. 내려오는 쪽으로 써요']);
+    expect(relationFaults("rows[1].if", "하이일드 스프레드가 {hy_th}를 넘으면", "hy", "hy_th", F, false)).toEqual(['rows[1].if: {hy}는 이미 {hy_th} 위라서 "넘으면"은 맞지 않아요. 아직 넘지 않은 선({hy_severe_th})을 부르거나, 내려오는 쪽으로 써요']);
+    expect(relationFaults("rows[2].if", "근원 CPI가 {core_cpi_th}에 닿으면", "core_cpi_mom", "core_cpi_th", F, false)).toEqual(['rows[2].if: {core_cpi_mom}는 이미 {core_cpi_th}를 지나서 "닿으면"은 맞지 않아요. 되돌아오는 쪽으로 써요']);
+    // 켜지 is a risk's alone; past the severe line too, no line is left to name
+    expect(relationFaults("rows[0].if", "근원 CPI 신호가 켜지면", "core_cpi_mom", "core_cpi_th", F, false)).toEqual([]);
+    const past = relFigures({ hy: 4.2, hy_th: 3.5, hy_severe_th: 4 });
+    expect(relationFaults("rows[0].if", "하이일드 스프레드가 {hy_th}를 넘으면", "hy", "hy_th", past, false)).toEqual(['rows[0].if: {hy}는 이미 {hy_th} 위라서 "넘으면"은 맞지 않아요. 내려오는 쪽으로 써요']);
+  });
+
+  test("the two classes real-6 never broke, wrong and right: down past a line, holding above one it is below", () => {
+    const below = relFigures({ spx: 5500, spx_ma200: 5607.5, spx_dev200: -6, spx_dev_th: -5 });
+    expect(relationFaults("rows[0].if", "S&P500이 {spx_ma200} 아래로 내려가면", "spx", "spx_ma200", below, false)).toEqual(['rows[0].if: {spx}는 이미 {spx_ma200} 아래라서 "아래로 내려가면"은 맞지 않아요. 올라오는 쪽으로 써요']);
+    expect(relationFaults("cols[0].triggers[0]", "S&P500 200일선 대비 {spx_dev_th} 위 유지", "spx_dev200", "spx_dev_th", below, false)).toEqual(['cols[0].triggers[0]: {spx_dev200}는 지금 {spx_dev_th} 아래라서 "위 유지"는 맞지 않아요. 올라오는 쪽으로 써요']);
+    // a stop the close is under: the other lines of the close are named when not passed
+    const stop = relFigures({ soxl_close: 25, soxl_stop: 27 });
+    expect(relationFaults("rows[0].if", "SOXL이 {soxl_stop}을 밑돌면", "soxl_close", "soxl_stop", stop, false)).toEqual(['rows[0].if: {soxl_close}는 이미 {soxl_stop} 아래라서 "밑돌면"은 맞지 않아요. 올라오는 쪽으로 써요']);
+  });
+
+  test("real-5's and real-6's 63 right places stay right; at the line the rule decides (> is not yet on, ≥ is); no unit, no judgment", () => {
+    for (const [where, text, line, lv, reading, rv] of RIGHT_63) expect([text, relationFaults("f", text, reading, line, relFigures({ [line]: lv, [reading]: rv }), where === "risk")]).toEqual([text, []]);
+    // 10-year at 5%: A5 is > 5%, so 닿으면 and 넘으면 still fit; CPI at 0.3: A4 is ≥ 0.3, so 닿으면 does not (above)
+    const at = relFigures({ ust10y: 5, ust10y_th: 5 });
+    expect(relationFaults("f", "미국 10년물 금리가 {ust10y_th}에 닿으면", "ust10y", "ust10y_th", at, false)).toEqual([]);
+    expect(relationFaults("f", "미국 10년물 금리가 {ust10y_th}를 넘으면", "ust10y", "ust10y_th", at, false)).toEqual([]);
+    // a 200-day line has no side: at it, nothing is said
+    expect(relationFaults("f", "S&P500이 {spx_ma200}를 넘으면", "spx", "spx_ma200", relFigures({ spx: 5600, spx_ma200: 5600 }), false)).toEqual([]);
+    // a line not passed yet is one with the same signal side: a 200-day line (no signal) is never named (synthetic line)
+    const mixed = { ...relFigures({ spx: 5500, spx_ma200: 5607.5 }), spx_x_th: { value: 5550, format: "index", of: "spx", signalSide: "below", asOf: "2026-11-30", source: "rule" } as DeckFigure };
+    expect(relationFaults("f", "S&P500이 {spx_x_th}에 다가가면", "spx", "spx_x_th", mixed, false)).toEqual(['f: {spx}는 이미 {spx_x_th}를 지나서 "다가가"는 맞지 않아요. 되돌아오는 쪽으로 써요']);
+    // capex_th is a rate, its reading a count of companies: never held to each other
+    expect(relationFaults("f", "설비투자가 {capex_th}를 밑돌면", "capex_below20", "capex_th", relFigures({ capex_below20: 2, capex_th: 20 }), false)).toEqual([]);
+  });
+
+  test("in a deck: a risk against its thresholdRef, a trigger and an if with one line id; each fail at its slide", async () => {
+    const w = await world();
+    const a = await w.person("alice");
+    await judge(w);
+    const snap = await deckSnapshot(w.h.app.core, a.id, "daily", undefined, w.h.app.core.now());
+    if (!snap.ok) throw new Error("no snapshot");
+    const data = snap.snap.data;
+    data.figures.hy!.value = 3.6;
+    data.figures.core_cpi_mom!.value = 0.3;
+    const spec = dailySpec();
+    const risks = spec.slides[8] as RisksSlide;
+    risks.items[0] = { text: "하이일드 스프레드가 기준선에 가까워지고 있어요", ref: "hy", thresholdRef: "hy_th" };
+    risks.items[1] = { text: "근원 CPI가 다시 오르면 악화 신호가 켜져요", ref: "core_cpi_mom", thresholdRef: "core_cpi_th" };
+    const ifs = spec.slides[11] as IfThenSlide;
+    ifs.rows[0]!.if = "하이일드 스프레드가 {hy_th}를 넘으면";
+    ifs.rows[1]!.if = "근원 CPI가 {core_cpi_th}에 닿으면";
+    (spec.slides[14] as ScenariosSlide).cols[0]!.triggers[0] = "하이일드 스프레드가 {hy_th} 미만 유지";
+    // two line ids in one if: not judged
+    (spec.slides[15] as IfThenSlide).rows[0]!.if = "{hy_th}와 {hy_severe_th} 사이를 넘으면";
+    expect(validateDeck(spec, data).filter((f) => f.rule === "B2-relation").map((f) => `${f.n} ${f.what}`)).toEqual([
+      '9 items[0].text: {hy}는 이미 {hy_th}를 지나서 "가까워지"는 맞지 않아요. 아직 지나지 않은 선({hy_severe_th})을 부르거나, 되돌아오는 쪽으로 써요',
+      '9 items[1].text: {core_cpi_th} 신호는 이미 켜져 있어서 "켜져"는 맞지 않아요. 꺼지는 쪽으로 써요',
+      '12 rows[0].if: {hy}는 이미 {hy_th} 위라서 "넘으면"은 맞지 않아요. 아직 넘지 않은 선({hy_severe_th})을 부르거나, 내려오는 쪽으로 써요',
+      '12 rows[1].if: {core_cpi_mom}는 이미 {core_cpi_th}를 지나서 "닿으면"은 맞지 않아요. 되돌아오는 쪽으로 써요',
+      '15 cols[0].triggers[0]: {hy}는 지금 {hy_th} 아래가 아니라서 "미만 유지"는 맞지 않아요. 내려오는 쪽으로 써요',
+    ]);
+  });
+
+  test("team-lead 1852 (c): a picture's text cut to fit is no fail: the deck is made and the job logs the counts by kind, never the text; nothing when all are 0", async () => {
+    const w = await world();
+    const a = await w.person("alice");
+    await judge(w);
+    const first = await w.decks.startDeck({ userId: a.id, threadId: a.threadId, kind: "daily", spec: dailySpec() });
+    if (isRefusal(first)) throw new Error(first.code);
+    await w.decks.idle();
+    expect(w.logs.filter((l) => l.event === "deck viz issues")).toEqual([]);
+    const cut = '<div class="viz" data-viz="grid11" data-issues="2"><text>최저보다 0.5…</text></div><div class="lc viz" data-viz="level-chart" data-plot="1,2" data-issues="1"></div><div class="viz" data-viz="timeline" data-issues="0"></div>';
+    w.build.next = async () => ({ ok: true, pdf: PDF, html: `<!doctype html>${cut}`, pngs: [PNG, PNG], check: { accepted: true } as never });
+    const got = await w.decks.startDeck({ userId: a.id, threadId: a.threadId, kind: "daily", spec: dailySpec() });
+    if (isRefusal(got)) throw new Error(got.code);
+    await w.decks.idle();
+    expect(w.decks.deckCard(a.id, got.deckId)!.state).toBe("ready");
+    expect(w.logs.filter((l) => l.event === "deck viz issues")).toEqual([{ level: "warn", event: "deck viz issues", fields: { deckId: got.deckId, grid11: 2, timeline: 0, chart: 1 } }]);
   });
 });

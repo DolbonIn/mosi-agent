@@ -452,6 +452,19 @@ function withHighlight(html: string, plainHighlight: string | undefined, ring: b
   return before.slice(0, before.length - lead.length) + core + after.slice(tail.length);
 }
 
+/**
+ * deck-3c (team-lead 1852 (c), 1857): each drawn picture's text issues (a text cut to fit, wrapText's … form) by kind, read
+ * from the page's data-issues; a level chart counts as a chart. No fail: the job logs the counts
+ */
+export function vizIssues(html: string): { grid11: number; timeline: number; chart: number } {
+  const n = { grid11: 0, timeline: 0, chart: 0 };
+  for (const m of html.matchAll(/data-viz="([a-z0-9-]+)"[^>]*?data-issues="(\d+)"/g)) {
+    const k = m[1] === "level-chart" ? "chart" : m[1];
+    if (k === "grid11" || k === "timeline" || k === "chart") n[k] += Number(m[2]);
+  }
+  return n;
+}
+
 export function renderSlide(spec: DeckSpec, data: DeckData, s: Slide, n: number, total: number): string {
   const c = new Ctx(spec, data);
   const tabs =

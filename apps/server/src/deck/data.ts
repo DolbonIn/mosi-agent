@@ -118,19 +118,22 @@ const sourceList = (names: string[]) => (names.length > 3 ? `${names.slice(0, 2)
 
 // ───────────── the day's stage reading ─────────────
 
-/** core 11's basis words: what each row is judged against, from CORE11_LIMITS (DD 0059 §1-4's grid) */
+/**
+ * core 11's basis words: what each row is judged against, from CORE11_LIMITS (DD 0059 §1-4's grid). DD 1856, team-lead
+ * 1857: each fits beside the widest as-of of the year (163.8 px), so grid11 never cuts one (5: base + risk, one digit)
+ */
 const L = CORE11_LIMITS;
 export const GRID_BASIS: Readonly<Record<number, string>> = {
   1: `${L.dgs10}% 넘으면 위험`,
   2: `${L.policyGap}보다 크면 위험`,
-  3: `6개월 최저보다 ${L.hy.risk}%p 이상 위험`,
-  4: `1개월 ${L.yen.risk}% 이상 절상 위험`,
-  5: `${L.unrate.base}%보다 ${L.unrate.risk}%p 이상 위험`,
-  6: `3개월 ${Math.abs(L.eps)}% 넘게 하향 위험`,
+  3: `최저+${L.hy.risk}%p 이상 위험`,
+  4: `1개월 ${L.yen.risk}% 이상 위험`,
+  5: `${(L.unrate.base + L.unrate.risk).toFixed(1)}% 이상 위험`,
+  6: `3개월 −${Math.abs(L.eps)}% 미만 위험`,
   7: `${L.breadth}% 미만 위험`,
   8: "M7 전체 하향 시 위험",
-  9: "대규모 순매도 지속 시 주의",
-  10: `전월 대비 ${L.cpi.risk}% 이상 위험`,
+  9: "대규모 순매도 지속 주의",
+  10: `전월비 ${L.cpi.risk}% 이상 위험`,
   11: `회사별 ${L.capex}% 미만 위험`,
 };
 
@@ -181,22 +184,23 @@ export const FIGURE_NAMES: Readonly<Record<string, string>> = {
  * figure it measures (quant's input for the rule: hy_widen_th the widening from the 6-month low, capex_th the count of
  * companies under it), and a risk pairs its ref with a threshold of that ref (team-lead 1443 b)
  */
+// deck-3c (team-lead 1852 I, 1857; DD 1856): each line's signal side, and strict for a > or < rule (A5, core 7, A6)
 export const THRESHOLDS: Readonly<Record<string, Omit<DeckFigure, "asOf" | "source">>> = {
-  vix_th: { value: 25, format: "index", digits: 0, name: "VIX 악화 신호 기준", role: "threshold", of: "vix" },
-  vix_severe_th: { value: 30, format: "index", digits: 0, name: "VIX 심각 신호 기준", role: "threshold", of: "vix" },
-  hy_th: { value: 3.5, format: "spread", digits: 1, name: "하이일드 스프레드 악화 신호 기준", role: "threshold", of: "hy" },
-  hy_severe_th: { value: 4, format: "spread", digits: 1, name: "하이일드 스프레드 심각 신호 기준", role: "threshold", of: "hy" },
-  hy_widen_th: { value: 1, format: "spread", digits: 1, name: "6개월 최저 대비 악화 신호 기준", role: "threshold", of: "hy_from_low" },
-  ust10y_th: { value: L.dgs10, format: "rate", digits: 1, name: "미국 10년물 금리 악화 신호 기준", role: "threshold", of: "ust10y" },
-  core_cpi_th: { value: L.cpi.risk, format: "rate", digits: 1, name: "근원 CPI 악화 신호 기준", role: "threshold", of: "core_cpi_mom" },
-  sahm_th: { value: 0.3, format: "index", digits: 1, name: "삼의 법칙 악화 신호 기준", role: "threshold", of: "sahm" },
-  sahm_severe_th: { value: 0.5, format: "index", digits: 1, name: "삼의 법칙 심각 신호 기준", role: "threshold", of: "sahm" },
-  claims_th: { value: 250_000, format: "count", unit: "건", name: "실업수당 4주 평균 악화 신호 기준", role: "threshold", of: "claims4w" },
-  nfci_th: { value: 0, format: "index", digits: 2, name: "NFCI 심각 신호 기준", role: "threshold", of: "nfci" },
-  breadth_th: { value: L.breadth, format: "rate", digits: 0, name: "S&P500 시장 폭 기준", role: "threshold", of: "breadth" },
-  spx_dev_th: { value: -5, format: "pct", digits: 0, name: "S&P500 200일선 대비 심각 신호 기준", role: "threshold", of: "spx_dev200" },
-  usdkrw_th: { value: 5, format: "pct", digits: 0, name: "원/달러 1개월 변화 악화 신호 기준", role: "threshold", of: "usdkrw_1m" },
-  capex_th: { value: L.capex, format: "rate", digits: 0, name: "내년 설비투자 증가율 기준", role: "threshold", of: "capex_below20" },
+  vix_th: { value: 25, format: "index", digits: 0, name: "VIX 악화 신호 기준", role: "threshold", of: "vix", signalSide: "above" },
+  vix_severe_th: { value: 30, format: "index", digits: 0, name: "VIX 심각 신호 기준", role: "threshold", of: "vix", signalSide: "above" },
+  hy_th: { value: 3.5, format: "spread", digits: 1, name: "하이일드 스프레드 악화 신호 기준", role: "threshold", of: "hy", signalSide: "above" },
+  hy_severe_th: { value: 4, format: "spread", digits: 1, name: "하이일드 스프레드 심각 신호 기준", role: "threshold", of: "hy", signalSide: "above" },
+  hy_widen_th: { value: 1, format: "spread", digits: 1, name: "6개월 최저 대비 악화 신호 기준", role: "threshold", of: "hy_from_low", signalSide: "above" },
+  ust10y_th: { value: L.dgs10, format: "rate", digits: 1, name: "미국 10년물 금리 악화 신호 기준", role: "threshold", of: "ust10y", signalSide: "above", strict: true },
+  core_cpi_th: { value: L.cpi.risk, format: "rate", digits: 1, name: "근원 CPI 악화 신호 기준", role: "threshold", of: "core_cpi_mom", signalSide: "above" },
+  sahm_th: { value: 0.3, format: "index", digits: 1, name: "삼의 법칙 악화 신호 기준", role: "threshold", of: "sahm", signalSide: "above" },
+  sahm_severe_th: { value: 0.5, format: "index", digits: 1, name: "삼의 법칙 심각 신호 기준", role: "threshold", of: "sahm", signalSide: "above" },
+  claims_th: { value: 250_000, format: "count", unit: "건", name: "실업수당 4주 평균 악화 신호 기준", role: "threshold", of: "claims4w", signalSide: "above" },
+  nfci_th: { value: 0, format: "index", digits: 2, name: "NFCI 심각 신호 기준", role: "threshold", of: "nfci", signalSide: "above" },
+  breadth_th: { value: L.breadth, format: "rate", digits: 0, name: "S&P500 시장 폭 기준", role: "threshold", of: "breadth", signalSide: "below", strict: true },
+  spx_dev_th: { value: -5, format: "pct", digits: 0, name: "S&P500 200일선 대비 심각 신호 기준", role: "threshold", of: "spx_dev200", signalSide: "below" },
+  usdkrw_th: { value: 5, format: "pct", digits: 0, name: "원/달러 1개월 변화 악화 신호 기준", role: "threshold", of: "usdkrw_1m", signalSide: "above" },
+  capex_th: { value: L.capex, format: "rate", digits: 0, name: "내년 설비투자 증가율 기준", role: "threshold", of: "capex_below20", signalSide: "below", strict: true },
 };
 
 type Fig = Record<string, unknown>;
@@ -376,7 +380,7 @@ async function symbolPart(core: Core, userId: string, w: idb.WatchRow, src: Sour
     const id = LEVEL_IDS[l.kind];
     if (figures[`${p}_${id}`]) continue; // the first of a kind (LEVEL_ORDER)
     // DD 1612: a stop is its symbol's line (if-then's if and a risk may hold the close to it)
-    put(id, l.price, l.kind === "stop" ? { ...money, of: `${p}_close` } : money, mine!);
+    put(id, l.price, l.kind === "stop" ? { ...money, of: `${p}_close`, signalSide: "below" } : money, mine!);
     if (l.kind === "buyZone") put("buyzone_hi", l.hi, money, mine!);
   }
   const stop = levels.find((l) => l.kind === "stop");

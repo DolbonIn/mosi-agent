@@ -389,7 +389,7 @@ describe("the notes the model reads (real-1, 11-30: 17 slides, digits for a stag
     expect(DECK_MENU_NOTE).toContain("No person's name anywhere in the deck.");
     expect(DECK_MENU_NOTE).not.toContain("No digit in anything");
     for (const n of [deckFixNote(2), deckFixNote(1)]) {
-      expect(n).toContain(`every slide in place: hero first and only once, disclaimer last with playbook false, ${count}, any slide you add before the disclaimer and none a second copy of one the server draws.`);
+      expect(n).toContain(`every slide in place: hero first and only once, disclaimer last with playbook false, ${count}, any slide you add before the disclaimer and none a second copy of a drawn slide.`);
       expect(n).not.toContain("last check");
       // team-lead 1609: the tries left and the deck sent before any reply; with no deck, the server's sentence and no promise
       expect(n).toContain("left in this turn: send the fixed deck now, before any reply to the person; a deck that fails a third time is not made.");
@@ -422,8 +422,8 @@ describe("the shapes say what B2-repeat and B2-threshold hold (DD 1309-b 2, 4)",
   });
 
   test("and what the real-2 checks hold: the numbers3 label is the name or empty, nothing said twice, a trigger a threshold, then 관찰 or 검토, no source in a cell (team-lead 1339 E; DD/team-lead 1345)", () => {
-    expect(DECK_SHAPES.numbers3).toContain("ref: a figure id whose name is 15 characters or fewer, in no other numbers3 and none a server-drawn slide of the deck shows");
-    expect(DECK_SHAPES.numbers3).toContain("label: left empty (the server writes the figure's name) or that name exactly");
+    expect(DECK_SHAPES.numbers3).toContain("ref: a figure id whose name is 15 characters or fewer, in no other numbers3 and none a drawn slide of the deck shows");
+    expect(DECK_SHAPES.numbers3).toContain("label: left empty (the deck writes the figure's name) or that name exactly");
     // team-lead 1648: the rules the checks hold, told before the first draft (real-5: numbers3 notes left empty ×15;
     // FA4-7 tables in both of real-4's and real-5's last drafts)
     expect(DECK_SHAPES.numbers3).toContain("note ≤30, never empty}");
@@ -433,8 +433,8 @@ describe("the shapes say what B2-repeat and B2-threshold hold (DD 1309-b 2, 4)",
     expect(DECK_SHAPES.grid11).toContain("its texts never name a count it draws");
     expect(DECK_SHAPES.scenarios).toContain("each a condition: a figure id in braces only if it is a line (role threshold, or a figure with of: a 200-day line, a stop), never a reading or a word");
     expect(DECK_SHAPES["if-then"]).toContain("then ends in 관찰 or 검토, never another verb and never advice");
-    expect(DECK_SHAPES.table).toContain("never a source's name (the server writes the sources)");
-    expect(DECK_MENU_NOTE).toContain("Say each thing once: no text names what a server-drawn slide of the deck draws, and a figure is a numbers3 number at most once.");
+    expect(DECK_SHAPES.table).toContain("never a source's name (the deck writes the sources)");
+    expect(DECK_MENU_NOTE).toContain("Say each thing once: no text names what a drawn slide of the deck draws (a slide whose board, chart or list the deck draws from the data: signal-board, grid11, gauges, level-chart, timeline, sources), and a figure is a numbers3 number at most once.");
   });
 });
 
@@ -470,14 +470,18 @@ const RULES_TOLD: Readonly<Record<string, readonly string[]>> = {
   "B2-disclaimer": ["hero first and disclaimer last", "the last slide, no section: playbook: false"],
   "B2-person": ["No person's name anywhere in the deck."],
   "B2-repeat": ["one in the deck", "one per focus", "one per symbol"],
-  "B2-said": ["no text names what a server-drawn slide of the deck draws", "none a server-drawn slide of the deck shows"],
+  "B2-said": ["no text names what a drawn slide of the deck draws", "none a drawn slide of the deck shows"],
   "B2-once": ["in no other numbers3", "a figure is a numbers3 number at most once"],
-  "B2-label": ["a figure id whose name is 15 characters or fewer", "label: left empty (the server writes the figure's name) or that name exactly"],
+  "B2-label": ["a figure id whose name is 15 characters or fewer", "label: left empty (the deck writes the figure's name) or that name exactly"],
   "B2-levels": ["symbol: one of charts"],
   "B2-note": ["its note names ids only from the menu's notMetForNextStage for its focus"],
   "B2-rows": ["its kicker, headline and note name only the condition ids it draws"],
   "B2-risks": ["items: 3 to 5 of", "has a risks slide"],
-  "B2-source": ["never a source's name (the server writes the sources)"],
+  "B2-source": ["never a source's name (the deck writes the sources)"],
+  // deck-3c-1 (team-lead 1852, 1857; DD 1856)
+  "B2-sections": ["Each section's slides come together, in the order of sections, and every section has a slide."],
+  "B2-relation": ["signalSide: the side of a line where its signal turns on", "A condition's words fit where its reading is now"],
+  "B2-server": ["No text mentions the server: to point to another slide, name it by its kicker."],
   "B2-then": ["then ends in 관찰 or 검토"],
   "B2-threshold": ["ref: a figure id some line of the menu is of", "thresholdRef: the id of a line whose of is this ref"],
   "B2-trigger": ["each a condition: a figure id in braces only if it is a line", "if names a figure id in braces only if it is a line"],
@@ -534,5 +538,16 @@ describe("the shapes are types.ts's and validate.ts's (DECK_SHAPES)", () => {
       }
     }
     expect([...seen].sort()).toEqual([...offered].sort());
+  });
+});
+
+describe("deck-3c-1: the model's deck text says the deck draws, never the server (team-lead 1852, DD 1856)", () => {
+  test("server is said once, in the rule against it; the sections, signalSide and the relation words are told", () => {
+    const told = [DECK_MENU_NOTE, DECK_SLIDE_BASE, ...Object.values(DECK_SHAPES), deckFixNote(1), deckFixNote(2)].join("\n");
+    expect(told.match(/server/gi)).toEqual(["server"]);
+    expect(DECK_MENU_NOTE).toContain("No text mentions the server: to point to another slide, name it by its kicker.");
+    expect(DECK_MENU_NOTE).toContain("Each section's slides come together, in the order of sections, and every section has a slide.");
+    expect(DECK_MENU_NOTE).toContain("signalSide: the side of a line where its signal turns on.");
+    expect(DECK_MENU_NOTE).toContain("never 'crosses', 'nears', 'reaches' or 'turns on' for a line its reading is already past, never 'stays below' a line it is above, nor 'stays above' one it is below.");
   });
 });

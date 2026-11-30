@@ -215,6 +215,8 @@ export function lintModelText(text: string): TextFault[] {
   for (const w of ADVERBS) if (text.includes(w)) out.push({ rule: "FA4-10", what: `과장 부사 "${w}"` });
   for (const w of HYPE) if (text.includes(w)) out.push({ rule: "FA4-6", what: `수사 "${w}"` });
   for (const w of ADVICE) if (text.includes(w)) out.push({ rule: "copy", what: `권유하는 말 "${w}"` });
+  // deck-3c (team-lead 1852, DD 1856, 1924): the person reads a deck, not how it is made (real-6: 서버가 그린 보드 ×3, 격자 ×3, 게이지 ×1, each a drawn slide's note on its picture)
+  if (text.includes("서버")) out.push({ rule: "B2-server", what: '"서버"는 쓰지 않아요. 이 장의 그림을 가리키는 말은 빼고, 그림에 없는 것만 써요. 다른 장을 가리킬 때는 그 장의 kicker로 불러요' });
   return out;
 }
 

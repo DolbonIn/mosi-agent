@@ -5,8 +5,69 @@
  * overlaps, clipping) come after rendering. Every text of the model's is counted as read, with its figures filled.
  */
 import { textW, type LevelKind } from "@pickle/quant";
-import { chars, fill, isSentence, lintModelText, REF_RE } from "./text";
-import { DECK_KINDS, GRADES, type DeckData, type DeckFail, type DeckSpec, type Slide } from "./types";
+import { chars, fill, isSentence, josa, lintModelText, REF_RE } from "./text";
+import { DECK_KINDS, GRADES, type DeckData, type DeckFail, type DeckFigure, type DeckSpec, type Slide } from "./types";
+
+/**
+ * deck-3c (team-lead 1852 I, 1857; DD 1856): the words of a condition against where its reading is now. A phrase that
+ * moves toward a line the reading is already past, or holds a side it is not on, says what is not so (real-6: 하이일드
+ * 스프레드가 {hy_th}를 넘으면, at 3.6 over 3.5). Each class with the phrases that find it; 켜지 only in a risk
+ */
+const RELATION: readonly { kind: "up" | "down" | "hold-below" | "hold-above" | "near" | "on"; re: RegExp }[] = [
+  { kind: "up", re: /넘으면|넘어서면|넘기면|웃돌면|상회하면|돌파하면|위로\s*(올라서면|오르면|올라가면)/ },
+  { kind: "down", re: /밑돌면|하회하면|아래로\s*(내려가면|내려서면|밀리면|떨어지면|빠지면)|이탈하면|깨지면|무너지면/ },
+  { kind: "hold-below", re: /(미만|아래|밑)\S*\s*(유지|머물)/ },
+  { kind: "hold-above", re: /(이상|위)\S*\s*(유지|머물)/ },
+  { kind: "near", re: /가까워지|다가가|다가서|근접|닿으면|닿을|도달하면/ },
+  { kind: "on", re: /켜지|켜져|켜질/ },
+];
+
+/** where a reading is against a line; at the line, the line's own rule (≥ is on the signal side, > is not), and a line
+ * with no signal side (a 200-day line) says nothing there */
+function sideOf(r: number, l: DeckFigure): "above" | "below" | null {
+  if (r !== l.value) return r > (l.value as number) ? "above" : "below";
+  if (!l.signalSide) return null;
+  return !l.strict ? l.signalSide : l.signalSide === "above" ? "below" : "above";
+}
+
+/**
+ * the relation whats for one text: `field` the model's field, `readingId` what the line measures, `lineId` the line; in
+ * a risk (`risk`) 켜지 counts too. Nothing when either value is missing or the two are not in one unit (capex_th is a
+ * rate, its reading a count of companies). DD 1856's five forms: the word as written, the lines not passed yet (N)
+ */
+export function relationFaults(field: string, text: string, readingId: string, lineId: string, figures: Readonly<Record<string, DeckFigure>>, risk: boolean): string[] {
+  const l = figures[lineId];
+  const r = figures[readingId];
+  if (!l || !r || l.of !== readingId || typeof l.value !== "number" || typeof r.value !== "number" || (l.unit ?? "") !== (r.unit ?? "")) return [];
+  const rv = r.value;
+  const now = sideOf(rv, l);
+  if (!now) return [];
+  const others = Object.entries(figures).filter(([id, f]) => id !== lineId && f.of === readingId && typeof f.value === "number");
+  const lines = (keep: (f: DeckFigure) => boolean) => others.filter(([, f]) => keep(f)).map(([id]) => `{${id}}`).join("·");
+  const V = `{${readingId}}`;
+  const T = `{${lineId}}`;
+  const out: string[] = [];
+  for (const { kind, re } of RELATION) {
+    if (kind === "on" && !risk) continue;
+    const m = re.exec(text);
+    if (!m) continue;
+    const w = `"${m[0]}"${josa(m[0], "는")} 맞지 않아요`;
+    if (kind === "up" && now === "above") {
+      const n = lines((f) => sideOf(rv, f) === "below");
+      out.push(`${field}: ${V}는 이미 ${T} 위라서 ${w}. ${n ? `아직 넘지 않은 선(${n})을 부르거나, ` : ""}내려오는 쪽으로 써요`);
+    } else if (kind === "down" && now === "below") {
+      const n = lines((f) => sideOf(rv, f) === "above");
+      out.push(`${field}: ${V}는 이미 ${T} 아래라서 ${w}. ${n ? `아직 내려가지 않은 선(${n})을 부르거나, ` : ""}올라오는 쪽으로 써요`);
+    } else if (kind === "hold-below" && now !== "below") out.push(`${field}: ${V}는 지금 ${T} 아래가 아니라서 ${w}. 내려오는 쪽으로 써요`);
+    else if (kind === "hold-above" && now === "below") out.push(`${field}: ${V}는 지금 ${T} 아래라서 ${w}. 올라오는 쪽으로 써요`);
+    else if ((kind === "near" || kind === "on") && l.signalSide && now === l.signalSide) {
+      const n = lines((f) => f.signalSide === l.signalSide && sideOf(rv, f) !== f.signalSide);
+      if (kind === "near") out.push(`${field}: ${V}는 이미 ${T}를 지나서 ${w}. ${n ? `아직 지나지 않은 선(${n})을 부르거나, ` : ""}되돌아오는 쪽으로 써요`);
+      else out.push(`${field}: ${T} 신호는 이미 켜져 있어서 ${w}. ${n ? `꺼지는 쪽으로 쓰거나, 아직 켜지지 않은 선(${n})을 불러요` : "꺼지는 쪽으로 써요"}`);
+    }
+  }
+  return out;
+}
 
 /**
  * DD 1345 F1: what a server-drawn slide draws — its texts never name these, and no numbers3 takes them when the deck
@@ -216,6 +277,11 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
   // DD 1345 F5: the server writes the sources; a cell that only names one says it twice
   const sourceNames = new Set(Object.entries(data.sources ?? {}).flatMap(([k, v]) => [k, v.name, v.name.replace(/\s*\(.*\)$/, "")]).map(squeeze).filter(Boolean));
   const refsOf = (text: string) => [...String(text ?? "").matchAll(REF_RE)].map((m) => m[1]!);
+  /** deck-3c: the one line a condition names (a threshold, or a figure with of), when it names exactly one */
+  const lineOf = (text: string) => {
+    const ids = [...new Set(refsOf(text).filter((id) => data.figures[id]?.role === "threshold" || data.figures[id]?.of))];
+    return ids.length === 1 ? ids[0]! : null;
+  };
   // team-lead 1339 B: a word in braces begins with its own head (탈출 3단계 방어 준비); after that head it says it twice
   const doubled = (text: string): string[] =>
     [...text.matchAll(REF_RE)].flatMap((m) => {
@@ -253,8 +319,8 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
 
   const slides = spec.slides;
   const N = slides.length;
-  // team-lead 1609: which way (real-4 sent 23 twice)
-  if (N < DECK_MIN || N > DECK_MAX) fail("B2-pages", `장 수는 ${DECK_MIN}–${DECK_MAX}장이에요(지금 ${N}장). ${N < DECK_MIN ? "장을 더해요" : "장을 빼요"}`);
+  // team-lead 1609: which way (real-4 sent 23 twice); 1928: and how many, as FA4-7 says (real-7 added one to 22, then sent 23 again)
+  if (N < DECK_MIN || N > DECK_MAX) fail("B2-pages", `장 수는 ${DECK_MIN}–${DECK_MAX}장이에요(지금 ${N}장). ${N < DECK_MIN ? `${DECK_MIN - N}장 이상 더해요` : `${N - DECK_MAX}장 이상 빼요`}`);
   let captures = 0;
 
   // DD 1345 F1 (b, c): the first slide that draws each id, and the numbers3 figures used so far
@@ -409,6 +475,8 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
               const lines = Object.entries(data.figures).filter(([, f]) => f.of === id).map(([l]) => `{${l}}`);
               at("B2-trigger", lines.length ? `${where}는 값이라 못 불러요. 이름은 글로 쓰고, 선은 ${lines.join("·")}만 불러요` : `${where}는 값이라 못 불러요`);
             }
+            const one = lineOf(String(t ?? ""));
+            if (one) for (const w of relationFaults(`cols[${k}].triggers[${j}]`, String(t), data.figures[one]!.of ?? "", one, data.figures, false)) at("B2-relation", w);
           });
         });
         break;
@@ -428,6 +496,7 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
           if (th.role !== "threshold" && !th.of) at("B2-threshold", `items[${k}].thresholdRef {${it.thresholdRef}}는 기준선이 아니에요`);
           else if (!Object.values(data.figures).some((f) => f.of === it.ref)) at("B2-threshold", `items[${k}].ref {${it.ref}}에는 기준선이 없어요`);
           else if (th.of !== it.ref) at("B2-threshold", `items[${k}].thresholdRef {${it.thresholdRef}}는 {${it.ref}}의 기준이 아니에요`);
+          else for (const w of relationFaults(`items[${k}].text`, String(it.text ?? ""), it.ref, it.thresholdRef, data.figures, true)) at("B2-relation", w);
         });
         break;
       case "if-then":
@@ -446,6 +515,8 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
             const lines = Object.entries(data.figures).filter(([, g]) => g.of === id).map(([l]) => `{${l}}`);
             at("B2-trigger", lines.length ? `${where}는 값이라 못 불러요. 이름은 글로 쓰고, 선은 ${lines.join("·")}만 불러요. 값은 basis에 둬요` : `${where}는 값이라 못 불러요. 값은 basis에 둬요`);
           }
+          const one = lineOf(String(r?.if ?? ""));
+          if (one) for (const w of relationFaults(`rows[${k}].if`, String(r.if), data.figures[one]!.of ?? "", one, data.figures, false)) at("B2-relation", w);
         });
         break;
       case "disclaimer":
@@ -494,6 +565,27 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
     const back = (byKind.get("appendix") ?? 0) + (byKind.get("sources") ?? 0);
     if (back / N > 0.25) fail("FA4-12", `appendix와 sources가 ${back}장으로 전체의 25%를 넘어요`);
     if (!byKind.has("risks")) fail("B2-risks", "risks 장이 없어요");
+    // deck-3c (team-lead 1852 A, DD 1856): the tabs are the deck's sections in order — each section's slides in one run,
+    // in the order of sections, and none without a slide (real-2: 7 runs over 5 tabs; real-6: 15 over 6)
+    const runs: { sec: string; from: number; to: number }[] = [];
+    slides.forEach((s, i) => {
+      if (!s || s.kind === "hero" || s.kind === "disclaimer" || !spec.sections.includes(s.section ?? "")) return;
+      const last = runs[runs.length - 1];
+      if (last && last.sec === s.section) last.to = i + 1;
+      else runs.push({ sec: s.section!, from: i + 1, to: i + 1 });
+    });
+    const sec = (x: string) => `section "${x}"`;
+    runs.forEach((r, k) => {
+      const before = runs.slice(0, k).reverse().find((x) => x.sec === r.sec);
+      if (before) fail("B2-sections", `${sec(r.sec)}${josa(r.sec, "가")} ${r.from}장에서 다시 나와요(앞 토막 ${before.from === before.to ? before.from : `${before.from}–${before.to}`}장). 한 섹션의 장은 한데 모아요`);
+    });
+    const order = [...new Set(runs.map((r) => r.sec))];
+    const turn = order.findIndex((x, k) => k > 0 && spec.sections.indexOf(x) < spec.sections.indexOf(order[k - 1]!));
+    if (turn > 0) fail("B2-sections", `장의 section 순서가 sections와 달라요("${order[turn - 1]}"${josa(order[turn - 1]!, "이")} "${order[turn]}"보다 먼저예요). 장을 옮기거나 sections 순서를 바꿔요`);
+    // team-lead 1928 (b): while a slide has no tab of sections, schema says so and no tab is called empty (real-7 draft 1:
+    // 20 slides with none, then six empty tabs said again)
+    const placed = slides.every((s) => !s || s.kind === "hero" || s.kind === "disclaimer" || spec.sections.includes(s.section ?? ""));
+    if (placed) for (const x of spec.sections) if (!order.includes(x)) fail("B2-sections", `${sec(x)}에 장이 없어요. sections에서 빼거나 장을 둬요`);
     // DD 1309-b 2 (team-lead 1309): a slide the server draws comes once; drawn twice it says the same thing twice
     const drawn = new Map<string, number>();
     slides.forEach((s, i) => {

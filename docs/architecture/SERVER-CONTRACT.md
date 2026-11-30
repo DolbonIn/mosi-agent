@@ -1360,7 +1360,7 @@ imports; `validate.ts`; `render.ts`; `build.ts`; `chrome.ts`; the job `job.ts`),
   in `dayWords` (another KST year is named). No deck from the 08:00 report and none on a schedule in 3b; the report's
   `deck` stays `{state: "none"}`.
 - **The seam** (the tool hands over, the deck folder does the rest; agent-runtime 0150): `deckData(userId, kind, symbol?)`
-  → what the model may name: figure ids with their names and text (`{id, name, role?, text, asOf, source}`), the server's
+  → what the model may name: figure ids with their names and text (`{id, name, role?, of?, signalSide?, text, asOf, source}`), the server's
   words (`{escape_label}` …), the condition ids, the source keys with their grades, and the schema's limits (24–30
   slides, 4–8 sections, 3–5 summary lines of at most 60 characters, the kinds below); at most 12 KB of JSON (a fixed set
   per kind; the test world's daily menu with 3 charts is 6.3 KB: 53 figures). Every figure has the app's `name` for it
@@ -1422,7 +1422,7 @@ imports; `validate.ts`; `render.ts`; `build.ts`; `chrome.ts`; the job `job.ts`),
 - real-4 (team-lead 1609): the menu's note ids are `notMetForNextStage` (not met yet; the slide draws which rows are);
   a fix answer says the tries left (send the fixed deck now, before any reply) and carries `ifNotMade` (the third
   fail's sentence: said as given if the turn ends with no deck, with no promise); `B2-trigger` names the thresholds a
-  reading may be held to; `B2-pages` says 장을 더해요 or 장을 빼요;
+  reading may be held to; `B2-pages` says 장을 더해요 or 장을 빼요 (team-lead 1928: with how many, `1장 이상 더해요`, `N장 이상 빼요`);
 - DD 1612 (team-lead 1613): the third fail's sentence and `ifNotMade` are one text, `심층판 초안이 검사를 통과하지 못해서
   이번에는 만들지 못했어요. 다시 말해 주면 새로 만들어요.`; if-then's `if` names lines only (a threshold, a figure with
   `of`: a 200-day line, a stop, whose `of` is its close; `B2-trigger`); a model sentence that ends in 다 is `B2-voice`
@@ -1432,6 +1432,20 @@ imports; `validate.ts`; `render.ts`; `build.ts`; `chrome.ts`; the job `job.ts`),
   menu note, the slide base, the shapes or the limits before the first draft (a test pairs each rule id with its
   sentences; `B2-captures`, `B2-conflict` and `FA4-11` cannot happen in 3b); FA4-7's whats say what to do (DD 1651);
   team-lead 1717: a scenario's trigger names a line as if-then's `if` does (a threshold, a 200-day line, a stop);
+- deck-3c-1 (team-lead 1852, 1857; DD 1856): the tabs hold together: each section's slides in one run, in the order of
+  `sections`, and every section with a slide (`B2-sections`, a fail of the deck's: a run again with the run before it,
+  the first two in the wrong order, a tab with none — said only when every slide has a tab of `sections`, since schema
+  already names a slide without one: team-lead 1928, real-7). A line in the menu carries `signalSide` (`above` | `below`, the
+  side its signal turns on: every threshold, and a stop `below`; a 200-day line none); where its reading is now and the
+  rule's boundary (`strict`, a > or < rule: A5, core 7, A6) stay the server's. A condition's words fit where its
+  reading is now (`B2-relation`: a risk's text against its thresholdRef, a scenario trigger or an if-then `if` naming
+  one line; a rise word for a line already under it, a fall word, a hold word for the other side, a near word, and in a
+  risk 켜지, for a line already passed; at the line, the line's rule decides; no judgment when the two are not in one
+  unit; the what quotes the word and names the lines not passed yet). No model text says `서버` (`B2-server`); the
+  shapes and notes say the deck draws a drawn slide. grid11's bases each fit beside the widest as-of of the year
+  (163.8 px; DD 1856's six: 3, 4, 5, 6, 9, 10). A picture's text cut to fit (wrapText's `…`) is no fail: a ready job
+  logs `deck viz issues` with the deck id and the counts for grid11, timeline and chart (a level chart counts as a
+  chart), only when one is not 0, never the text;
 - a gauges row keeps a number (its unit with it) and the `이상|이하|미만|초과` after it on one line (no-break spaces,
   DD 1606);
 - R2's figure line says `20거래일 최고와 같음` when the narrowing rounds to 0.00 (no direction word on a zero; the 투자

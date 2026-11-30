@@ -24,6 +24,7 @@ import { newId, safeJson } from "../util.ts";
 import { buildDeck, NO_BROWSER_FAIL, type DeckBuild } from "./build";
 import { deckSnapshot, type DeckRequestKind, type Snapshot } from "./data";
 import { NO_FONT_ROW } from "./font";
+import { vizIssues } from "./render";
 import { fill } from "./text";
 import type { DeckFail, DeckKind, DeckSpec } from "./types";
 import { DECK_MAX, DECK_MIN, validateDeck } from "./validate";
@@ -68,7 +69,7 @@ export interface DeckMenu {
   kinds: DeckKind[];
   limits: { slides: [number, number]; sections: [number, number]; summaryLines: [number, number]; summaryChars: number };
   /** name: the app's word for it, which the deck writes as it is; role threshold: what a risk's thresholdRef takes */
-  figures: { id: string; name?: string; role?: "threshold"; of?: string; text: string; asOf: string; source: string }[];
+  figures: { id: string; name?: string; role?: "threshold"; of?: string; signalSide?: "above" | "below"; text: string; asOf: string; source: string }[];
   words: Record<string, string>;
   /**
    * the condition ids a gauges note may name, per focus: the ones not met yet that the next stage counts (team-lead 1609:
@@ -281,6 +282,9 @@ export class DeckJobs {
         onProgress: (done) => this.progress(deckId, done),
       });
       if (!out.ok) return this.fail(deckId, out.sentence, out.retry);
+      // team-lead 1852 (c), 1857: a picture's text cut to fit is no fail (the person keeps the deck); its counts are logged
+      const issues = vizIssues(out.html);
+      if (issues.grid11 + issues.timeline + issues.chart) this.core.log.warn("deck viz issues", { deckId, ...issues });
       await this.store(r, out);
     } catch (e) {
       this.core.log.warn("deck job failed", { deckId, kind: thrownKind(e) });
@@ -473,7 +477,7 @@ export function menuOf(kind: DeckRequestKind, snap: Snapshot): DeckMenu {
     name: snap.name,
     kinds: snap.kinds,
     limits: { slides: [DECK_MIN, DECK_MAX], sections: [4, 8], summaryLines: [3, 5], summaryChars: 60 },
-    figures: Object.entries(d.figures).map(([id, f]) => ({ id, ...(f.name ? { name: f.name } : {}), ...(f.role ? { role: f.role } : {}), ...(f.of ? { of: f.of } : {}), text: fill(`{${id}}`, d.figures).plain, asOf: f.asOf, source: f.source })),
+    figures: Object.entries(d.figures).map(([id, f]) => ({ id, ...(f.name ? { name: f.name } : {}), ...(f.role ? { role: f.role } : {}), ...(f.of ? { of: f.of } : {}), ...(f.signalSide ? { signalSide: f.signalSide } : {}), text: fill(`{${id}}`, d.figures).plain, asOf: f.asOf, source: f.source })),
     words: d.words ?? {},
     notMetForNextStage: { escape: d.stages?.noteIds.escape ?? [], recovery: d.stages?.noteIds.recovery ?? [] },
     sources: Object.entries(d.sources).map(([key, s]) => ({ key, name: s.name, grade: s.grade })),

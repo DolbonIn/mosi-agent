@@ -211,6 +211,13 @@ export interface DeckFigure {
    * data; a risk's thresholdRef is a line of its own ref (team-lead 1443 b, 1456)
    */
   of?: string;
+  /**
+   * deck-3c (team-lead 1852 I, 1857; DD 1856): the side of a line its signal turns on. A threshold and a stop have one, a
+   * 200-day line none. The menu gives it; where the reading is now it never gives (no text says a condition's state)
+   */
+  signalSide?: "above" | "below";
+  /** the line itself is off the signal side: a > or < rule (10-year > 5%, breadth < 60%); a ≥ or ≤ rule has none */
+  strict?: true;
 }
 
 /** a stage as the 투자 screen says it (escapeHead, recoveryHead): 탈출 2단계 and 경계, or 탈출 최소 2단계 and why */

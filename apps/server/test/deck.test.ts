@@ -1,11 +1,12 @@
 /** The deck generator's JSON checks and F-A HTML (DD 1935 §5, DD 0059 §6, DD 0103-b F): the three samples, synthetic. */
 import { describe, expect, test } from "bun:test";
-import { DISCLAIMER, DISCLAIMER_PLAYBOOK, kst, textW } from "@pickle/quant";
+import { DECK_BOARD, DECK_GRID11, DISCLAIMER, DISCLAIMER_PLAYBOOK, kst, textW } from "@pickle/quant";
 import { inflateSync } from "node:zlib";
 import { chars, deckCss, fill, figureText, FONT_LICENCE, kstStamp, lintModelText, LOCAL_FONT_SRC, methodBars, renderDeck, validateDeck, type DeckFail, type DeckSpec, type Slide } from "../src/deck";
 import { ESCAPE_A_RULES, ESCAPE_D_RULES, RECOVERY_RULES, TRI_WORD, type Grid11Item, type Tri } from "@pickle/quant";
 import { deckStages, noteIdsFor } from "../src/deck/stages";
-import { nextLineHtml, renderSlide, ruleHtml, tieBounds, valuePieces } from "../src/deck/render";
+import { nextLineHtml, renderSlide, ruleHtml, tieBounds, valuePieces, vizIssues } from "../src/deck/render";
+import { GRID_BASIS } from "../src/deck/data";
 import { JOSA, josa, narrowDots, particleAt, unknownText } from "../src/deck/text";
 import type { TableSlide } from "../src/deck/types";
 import { CAPTURE_SRC, noteNames } from "../src/deck/validate";
@@ -165,7 +166,7 @@ describe("what the model may not write (FA4 #6, #9, #10; DD 1935 §0-6)", () => 
 });
 
 describe("the deck's shape (FA4 #7, #12; B-2; FA7)", () => {
-  test("24 and 30 slides pass the count, 23 and 31 do not", () => {
+  test("24 and 30 slides pass the count, 23 and 31 do not; the what says how many to add or cut (team-lead 1928)", () => {
     const { spec, data } = deckFixture("a");
     const pages = (fs: DeckFail[]) => fs.filter((x) => x.rule === "B2-pages").map((x) => x.what);
     // copies put between the others, never three of a kind in a row
@@ -175,11 +176,14 @@ describe("the deck's shape (FA4 #7, #12; B-2; FA7)", () => {
       return out;
     };
     expect(pages(validateDeck({ ...spec, slides: grow(2) }, data))).toEqual([]);
-    expect(pages(validateDeck({ ...spec, slides: grow(3) }, data))).toEqual(["장 수는 24–30장이에요(지금 31장). 장을 빼요"]);
+    expect(pages(validateDeck({ ...spec, slides: grow(3) }, data))).toEqual(["장 수는 24–30장이에요(지금 31장). 1장 이상 빼요"]);
     const cut = spec.slides.filter((_, i) => ![9, 13, 19, 21].includes(i));
     expect(cut.length).toBe(24);
     expect(pages(validateDeck({ ...spec, slides: cut }, data))).toEqual([]);
-    expect(pages(validateDeck({ ...spec, slides: cut.filter((_, i) => i !== 6) }, data))).toEqual(["장 수는 24–30장이에요(지금 23장). 장을 더해요"]);
+    expect(pages(validateDeck({ ...spec, slides: cut.filter((_, i) => i !== 6) }, data))).toEqual(["장 수는 24–30장이에요(지금 23장). 1장 이상 더해요"]);
+    // real-7's first draft had 22: two to add; 33 has three to cut
+    expect(pages(validateDeck({ ...spec, slides: cut.filter((_, i) => i !== 6 && i !== 10) }, data))).toEqual(["장 수는 24–30장이에요(지금 22장). 2장 이상 더해요"]);
+    expect(pages(validateDeck({ ...spec, slides: [...grow(3), spec.slides[7]!, spec.slides[12]!] }, data))).toEqual(["장 수는 24–30장이에요(지금 33장). 3장 이상 빼요"]);
   });
   test("slide count 24–30, hero first, disclaimer last and once, numbers3 in the first three", () => {
     const { spec, data } = deckFixture("a");
@@ -1092,5 +1096,91 @@ describe("the samples' captures at real shapes (DD 1704 6)", () => {
         expect([k, id, dots[id]!.width, dots[id]!.height]).toEqual([k, id, 1, 1]);
       }
     }
+  });
+});
+
+describe("deck-3c-1: the tabs in order, grid11's bases, what a picture cuts, 서버 (team-lead 1852, 1857; DD 1856)", () => {
+  const sections = (spec: DeckSpec, data: Parameters<typeof validateDeck>[1]) => validateDeck(spec, data).filter((f) => f.rule === "B2-sections").map((f) => f.what);
+  test("B2-sections: each section's slides in one run, in the order of sections, none without a slide; the samples pass", () => {
+    for (const k of ["a", "b", "c"] as const) {
+      const { spec, data } = deckFixture(k);
+      expect([k, sections(spec, data)]).toEqual([k, []]);
+    }
+    // a run again (real-2: 7 runs over 5 tabs): slide 14 of 펀더멘털 put in 지표 splits both
+    const run = withSlide(14, (s) => ({ ...s, section: "지표" }));
+    expect(sections(run.spec, run.data)).toEqual([
+      'section "지표"가 14장에서 다시 나와요(앞 토막 8–12장). 한 섹션의 장은 한데 모아요',
+      'section "펀더멘털"이 15장에서 다시 나와요(앞 토막 13장). 한 섹션의 장은 한데 모아요',
+    ]);
+    // a third run names the run right before it, not the first
+    const three = withSlide(14, (s) => ({ ...s, section: "지표" }));
+    three.spec.slides[15]!.section = "지표";
+    expect(sections(three.spec, three.data)).toEqual([
+      'section "지표"가 14장에서 다시 나와요(앞 토막 8–12장). 한 섹션의 장은 한데 모아요',
+      'section "펀더멘털"이 15장에서 다시 나와요(앞 토막 13장). 한 섹션의 장은 한데 모아요',
+      'section "지표"가 16장에서 다시 나와요(앞 토막 14장). 한 섹션의 장은 한데 모아요',
+    ]);
+    // the order: sections says 레벨 before 수급, the slides the other way
+    const order = deckFixture("a");
+    order.spec.sections = ["결론", "이슈", "지표", "펀더멘털", "레벨", "수급", "대응", "부록"];
+    expect(sections(order.spec, order.data)).toEqual(['장의 section 순서가 sections와 달라요("수급"이 "레벨"보다 먼저예요). 장을 옮기거나 sections 순서를 바꿔요']);
+    // a tab with no slide: 부록's three slides moved to 대응 (still one run)
+    const empty = deckFixture("a");
+    for (const n of [25, 26, 27]) empty.spec.slides[n - 1]!.section = "대응";
+    expect(sections(empty.spec, empty.data)).toEqual(['section "부록"에 장이 없어요. sections에서 빼거나 장을 둬요']);
+    // team-lead 1928 (b): real-7's first draft wrote no section on any slide: schema says it on each, and no tab is called
+    // empty; one slide without a tab is enough to hold the empty tabs back
+    const none = deckFixture("a");
+    for (const s of none.spec.slides) delete s.section;
+    expect(sections(none.spec, none.data)).toEqual([]);
+    expect(validateDeck(none.spec, none.data).filter((f) => f.rule === "schema" && /^section "" ?이 sections에 없어요$/.test(f.what)).length).toBe(26);
+    const one = deckFixture("a");
+    for (const n of [25, 26, 27]) one.spec.slides[n - 1]!.section = "대응";
+    delete one.spec.slides[4]!.section;
+    expect(sections(one.spec, one.data)).toEqual([]);
+    // a fail is the deck's, not a slide's; hero and disclaimer have no tab
+    expect(validateDeck(run.spec, run.data).filter((f) => f.rule === "B2-sections").map((f) => f.n ?? null)).toEqual([null, null]);
+  });
+
+  test("every grid11 basis fits beside the widest as-of of the year, so grid11 never cuts one (team-lead 1852 (a), DD 1856)", () => {
+    const sz = DECK_BOARD.size;
+    const inner = (DECK_GRID11.width - 3 * DECK_GRID11.gap) / 4 - 2 * DECK_GRID11.pad;
+    let wide = 0;
+    for (let m = 1; m <= 12; m++) for (let d = 1; d <= 31; d++) wide = Math.max(wide, textW(`${String(m).padStart(2, "0")}/${String(d).padStart(2, "0")} 기준`, sz.small));
+    const room = inner - wide - 12;
+    expect(room).toBeGreaterThan(163);
+    expect(Object.keys(GRID_BASIS).map(Number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(Object.entries(GRID_BASIS).filter(([, b]) => textW(b, sz.text) > room)).toEqual([]);
+    // DD 1856's six, to the letter (5 is base + risk to one digit, never 4.3999…; 6's minus is U+2212)
+    expect([3, 4, 5, 6, 9, 10].map((n) => GRID_BASIS[n])).toEqual(["최저+0.5%p 이상 위험", "1개월 5% 이상 위험", "4.4% 이상 위험", "3개월 −5% 미만 위험", "대규모 순매도 지속 주의", "전월비 0.3% 이상 위험"]);
+  });
+
+  test("team-lead 1852 (b): the samples' pictures cut no text (grid11, timeline, charts); a cut one is counted, a level chart as a chart", () => {
+    for (const k of ["a", "b", "c"] as const) {
+      const { spec, data } = deckFixture(k);
+      expect([k, vizIssues(renderDeck(spec, data))]).toEqual([k, { grid11: 0, timeline: 0, chart: 0 }]);
+    }
+    // the old basis 3 is too wide beside its value and beside the as-of: cut, and counted
+    const { spec, data } = deckFixture("a");
+    data.core11!.items[2] = { ...data.core11!.items[2]!, basis: "6개월 최저보다 0.5%p 이상 위험" };
+    expect(vizIssues(renderDeck(spec, data))).toEqual({ grid11: 1, timeline: 0, chart: 0 });
+    const marks = '<div class="viz" data-viz="grid11" data-issues="2"></div><div class="lc viz" data-viz="level-chart" data-plot="1,2" data-issues="1"></div><div class="viz" data-viz="timeline" data-issues="3"></div><div class="fl-l viz" data-viz="chart" data-issues="4"></div>';
+    expect(vizIssues(marks)).toEqual({ grid11: 2, timeline: 3, chart: 5 });
+  });
+
+  test("B2-server: 서버 in a model text, with what to write instead (real-6: 서버가 그린 보드 ×3, 격자 ×3, 게이지 ×1)", () => {
+    const what = '"서버"는 쓰지 않아요. 이 장의 그림을 가리키는 말은 빼고, 그림에 없는 것만 써요. 다른 장을 가리킬 때는 그 장의 kicker로 불러요';
+    for (const t of ["두 국면의 판정은 서버가 그린 보드에서 확인해 주세요.", "지표별 판정은 서버가 그린 격자에서 확인해 주세요.", "조건별 충족 여부는 서버가 그린 게이지가 보여 줘요."]) expect(lintModelText(t)).toEqual([{ rule: "B2-server", what }]);
+    expect(lintModelText("조건별 충족 여부는 탈출 조건 장이 보여 줘요.")).toEqual([]);
+    const { spec, data } = withSlide(2, (s) => ({ ...s, kicker: "서버 판정" }));
+    expect(validateDeck(spec, data).filter((f) => f.rule === "B2-server").map((f) => `${f.n} ${f.what}`)).toEqual([`2 kicker: ${what}`]);
+    // DD 1924: real-6's three notes — a signal-board's and a gauges slide's each get the what once; grid11 has no note
+    // field (not read, not drawn), so none there yet (a later rule on fields outside the shape takes it alone)
+    const three = deckFixture("a");
+    (three.spec.slides[2] as unknown as { note: string }).note = "두 국면의 판정은 서버가 그린 보드에서 확인해 주세요.";
+    (three.spec.slides[10] as unknown as { note: string }).note = "조건별 충족 여부는 서버가 그린 게이지가 보여 줘요.";
+    (three.spec.slides[8] as unknown as { note: string }).note = "지표별 판정은 서버가 그린 격자에서 확인해 주세요.";
+    expect([three.spec.slides[2]!.kind, three.spec.slides[10]!.kind, three.spec.slides[8]!.kind]).toEqual(["signal-board", "gauges", "grid11"]);
+    expect(validateDeck(three.spec, three.data).filter((f) => f.rule === "B2-server").map((f) => `${f.n} ${f.what}`)).toEqual([`3 note: ${what}`, `11 note: ${what}`]);
   });
 });
