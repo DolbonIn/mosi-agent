@@ -1326,3 +1326,126 @@ describe("deck-3c-1: signalSide and the relation words (team-lead 1852 I, 1857; 
     expect(w.logs.filter((l) => l.event === "deck viz issues")).toEqual([{ level: "warn", event: "deck viz issues", fields: { deckId: got.deckId, grid11: 2, timeline: 0, chart: 1 } }]);
   });
 });
+
+/**
+ * deck-3c-2a (DD 2010-b, team-lead 2011): real-7 wrote no -면 (its ifs end 는 경우, its triggers 넘음, 머묾), so every
+ * condition form counts; a past form says what is so and never counts; a side word counts only at a word's head, with one
+ * particle at most. The quoted word of each what, or nothing
+ */
+const quoted = (text: string, reading: string, line: string, F: Record<string, DeckFigure>, risk = false) =>
+  relationFaults("f", text, reading, line, F, risk).map((w) => /"([^"]+)"/.exec(w)?.[1] ?? w);
+
+describe("deck-3c-2a: the relation words in every condition form, never a past one; a side word only at a word's head (DD 2010-b, team-lead 2011)", () => {
+  test("DD 2010-b's eight, word for word: the three it finds, the past form and the four look-alikes it leaves", () => {
+    const F = relFigures({ hy: 3.6, hy_th: 3.5, hy_severe_th: 4, core_cpi_mom: 0.3, core_cpi_th: 0.3 });
+    expect(relationFaults("rows[0].if", "하이일드 스프레드가 {hy_th}를 넘는 경우", "hy", "hy_th", F, false)).toEqual(['rows[0].if: {hy}는 이미 {hy_th} 위라서 "넘는"은 맞지 않아요. 아직 넘지 않은 선({hy_severe_th})을 부르거나, 내려오는 쪽으로 써요']);
+    expect(relationFaults("cols[0].triggers[0]", "{hy_th} 넘는 신용 스프레드", "hy", "hy_th", F, false)).toEqual(['cols[0].triggers[0]: {hy}는 이미 {hy_th} 위라서 "넘는"은 맞지 않아요. 아직 넘지 않은 선({hy_severe_th})을 부르거나, 내려오는 쪽으로 써요']);
+    expect(relationFaults("cols[1].triggers[0]", "근원 CPI 전월 대비가 {core_cpi_th} 도달", "core_cpi_mom", "core_cpi_th", F, false)).toEqual(['cols[1].triggers[0]: {core_cpi_mom}는 이미 {core_cpi_th}를 지나서 "도달"은 맞지 않아요. 되돌아오는 쪽으로 써요']);
+    // real-5's risk says what is so already
+    expect(relationFaults("items[0].text", "신용 스프레드가 기준선 위로 올라섰어요", "hy", "hy_th", F, true)).toEqual([]);
+    // DD's probe texts, each reading under its line: 위험, 범위, 우위, 순위 hold no side
+    const under = relFigures({ vix: 15, vix_th: 25, usdkrw_1m: 1, usdkrw_th: 5 });
+    for (const [text, r, l] of [["변동성 위험이 유지되면", "vix", "vix_th"], ["아래 범위에 머물면", "vix", "vix_th"], ["달러 우위 유지 시", "usdkrw_1m", "usdkrw_th"], ["아래 순위가 유지되면", "vix", "vix_th"]] as const)
+      expect([text, relationFaults("items[0].text", text, r, l, under, true)]).toEqual([text, []]);
+    // 위쪽 is a side word still (real-4: {spx_dev200}가 위쪽 유지)
+    const below = relFigures({ spx_dev200: -6, spx_dev_th: -5 });
+    expect(relationFaults("cols[0].triggers[1]", "{spx_dev200}가 위쪽 유지", "spx_dev200", "spx_dev_th", below, false)).toEqual(['cols[0].triggers[1]: {spx_dev200}는 지금 {spx_dev_th} 아래라서 "위쪽 유지"는 맞지 않아요. 올라오는 쪽으로 써요']);
+  });
+
+  test("each class in its condition forms (-면, -는, -는 경우, -음, -을, a 하다 noun bare or with 시), never in a past form nor a 하다 noun's present one (a hold's is read)", () => {
+    const hy = relFigures({ hy: 3.6, hy_th: 3.5 });
+    const spx = relFigures({ spx: 5500, spx_ma200: 5607.5 });
+    const cpi = relFigures({ core_cpi_mom: 0.3, core_cpi_th: 0.3 });
+    const kospi = relFigures({ kospi: 2600, kospi_ma200: 2550 });
+    const cases: [string, string, string, Record<string, DeckFigure>, string[], boolean?][] = [
+      // up, hy over its line
+      ["{hy_th}를 넘는 경우", "hy", "hy_th", hy, ["넘는"]],
+      ["{hy_th}를 넘음", "hy", "hy_th", hy, ["넘음"]],
+      ["{hy_th}를 넘을 때", "hy", "hy_th", hy, ["넘을"]],
+      ["{hy_th} 넘어섬", "hy", "hy_th", hy, ["넘어섬"]],
+      ["{hy_th}를 넘어서는 경우", "hy", "hy_th", hy, ["넘어서는"]],
+      ["{hy_th}를 웃도는 경우", "hy", "hy_th", hy, ["웃도는"]],
+      ["{hy_th} 돌파", "hy", "hy_th", hy, ["돌파"]],
+      ["{hy_th} 상회 시", "hy", "hy_th", hy, ["상회 시"]],
+      ["{hy_th} 위로 올라서는 경우", "hy", "hy_th", hy, ["위로 올라서는"]],
+      ["{kospi_ma200}을 회복하는 경우", "kospi", "kospi_ma200", kospi, ["회복하는"]],
+      ["{hy_th}를 넘었어요", "hy", "hy_th", hy, []],
+      ["{hy_th}를 넘어선 뒤", "hy", "hy_th", hy, []],
+      ["{hy_th} 돌파했어요", "hy", "hy_th", hy, []],
+      ["{hy_th}를 상회한 상태", "hy", "hy_th", hy, []],
+      ["{hy_th} 위로 올라섰어요", "hy", "hy_th", hy, []],
+      // a 하다 noun's present form says what is so (DD 2044-b): each true where its reading is
+      ["{hy_th}를 상회해요", "hy", "hy_th", hy, []],
+      ["{hy_th} 상회 중이에요", "hy", "hy_th", hy, []],
+      // 하향 돌파 is a fall: never read as a rise (team-lead 2044)
+      ["{hy_th}를 하향 돌파하면", "hy", "hy_th", hy, []],
+      // 회복 is the line's only right after it
+      ["지수가 회복하는 경우 {kospi_ma200}", "kospi", "kospi_ma200", kospi, []],
+      // down, spx under its 200-day line
+      ["{spx_ma200} 아래로 내려가는 경우", "spx", "spx_ma200", spx, ["아래로 내려가는"]],
+      ["{spx_ma200} 아래로 내려감", "spx", "spx_ma200", spx, ["아래로 내려감"]],
+      ["{spx_ma200} 밑으로 떨어지면", "spx", "spx_ma200", spx, ["밑으로 떨어지면"]],
+      ["{spx_ma200}를 밑도는 경우", "spx", "spx_ma200", spx, ["밑도는"]],
+      ["{spx_ma200} 이탈", "spx", "spx_ma200", spx, ["이탈"]],
+      ["{spx_ma200} 이탈 시", "spx", "spx_ma200", spx, ["이탈 시"]],
+      ["{spx_ma200} 아래로 내려갔어요", "spx", "spx_ma200", spx, []],
+      ["{spx_ma200} 이탈했어요", "spx", "spx_ma200", spx, []],
+      ["{spx_ma200}를 하회한 뒤", "spx", "spx_ma200", spx, []],
+      ["{spx_ma200}를 하회해요", "spx", "spx_ma200", spx, []],
+      ["{spx_ma200} 이탈 중이에요", "spx", "spx_ma200", spx, []],
+      ["{spx_ma200}를 하향 돌파하면", "spx", "spx_ma200", spx, ["하향 돌파하면"]],
+      // a fall with no side word is no fall past the line (DD F6)
+      ["{spx_ma200} 근처로 내려가는 경우", "spx", "spx_ma200", spx, []],
+      // hold above, spx under its line
+      ["{spx_ma200} 위를 유지함", "spx", "spx_ma200", spx, ["위를 유지함"]],
+      ["{spx_ma200} 위에 머묾", "spx", "spx_ma200", spx, ["위에 머묾"]],
+      ["{spx_ma200} 위에 머무는 경우", "spx", "spx_ma200", spx, ["위에 머무는"]],
+      ["{spx_ma200} 이상 유지 시", "spx", "spx_ma200", spx, ["이상 유지 시"]],
+      ["{spx_ma200} 위에서 유지되는 경우", "spx", "spx_ma200", spx, ["위에서 유지되는"]],
+      ["{spx_ma200} 위를 유지했어요", "spx", "spx_ma200", spx, []],
+      ["{spx_ma200} 위에 머물렀어요", "spx", "spx_ma200", spx, []],
+      // a hold's present form can be wrong now, and is read (DD 2044-b 1)
+      ["{spx_ma200} 위를 유지해요", "spx", "spx_ma200", spx, ["위를 유지해요"]],
+      ["{spx_ma200} 위를 유지 중이에요", "spx", "spx_ma200", spx, ["위를 유지 중"]],
+      // one particle at most, a word's head only
+      ["{spx_ma200} 위에서는 유지", "spx", "spx_ma200", spx, []],
+      ["{spx_ma200} 대비 우위 유지", "spx", "spx_ma200", spx, []],
+      // hold below, hy over its line
+      ["{hy_th} 아래에 머묾", "hy", "hy_th", hy, ["아래에 머묾"]],
+      ["{hy_th} 미만을 유지하는 경우", "hy", "hy_th", hy, ["미만을 유지하는"]],
+      ["{hy_th} 아래쪽 유지", "hy", "hy_th", hy, ["아래쪽 유지"]],
+      ["{hy_th} 아래에 머물렀어요", "hy", "hy_th", hy, []],
+      // near, CPI at its ≥ line
+      ["{core_cpi_th} 도달", "core_cpi_mom", "core_cpi_th", cpi, ["도달"]],
+      ["{core_cpi_th} 도달 시", "core_cpi_mom", "core_cpi_th", cpi, ["도달 시"]],
+      ["{core_cpi_th}에 닿음", "core_cpi_mom", "core_cpi_th", cpi, ["닿음"]],
+      ["{core_cpi_th}에 닿는 경우", "core_cpi_mom", "core_cpi_th", cpi, ["닿는"]],
+      ["{core_cpi_th}에 근접하는 경우", "core_cpi_mom", "core_cpi_th", cpi, ["근접하는"]],
+      ["{core_cpi_th}에 도달했어요", "core_cpi_mom", "core_cpi_th", cpi, []],
+      ["{core_cpi_th}에 도달한 뒤", "core_cpi_mom", "core_cpi_th", cpi, []],
+      ["{core_cpi_th}에 근접한 상태", "core_cpi_mom", "core_cpi_th", cpi, []],
+      ["{core_cpi_th}에 도달해요", "core_cpi_mom", "core_cpi_th", cpi, []],
+      ["{core_cpi_th}에 근접해요", "core_cpi_mom", "core_cpi_th", cpi, []],
+      // on, a risk's alone
+      ["근원 CPI 신호가 켜짐", "core_cpi_mom", "core_cpi_th", cpi, ["켜짐"], true],
+      ["근원 CPI 신호가 켜졌어요", "core_cpi_mom", "core_cpi_th", cpi, [], true],
+    ];
+    for (const [text, r, l, F, want, risk] of cases) expect([text, quoted(text, r, l, F, risk ?? false)]).toEqual([text, want]);
+  });
+
+  test("in a deck: a condition naming a 200-day line (a figure with of, no threshold) is judged too (DD D1)", async () => {
+    const w = await world();
+    const a = await w.person("alice");
+    await judge(w);
+    const snap = await deckSnapshot(w.h.app.core, a.id, "daily", undefined, w.h.app.core.now());
+    if (!snap.ok) throw new Error("no snapshot");
+    const data = snap.snap.data;
+    data.figures.spx!.value = 5500;
+    data.figures.spx_ma200!.value = 5607.5;
+    const spec = dailySpec();
+    (spec.slides[14] as ScenariosSlide).cols[0]!.triggers[0] = "S&P500이 {spx_ma200} 위를 유지";
+    expect(validateDeck(spec, data).filter((f) => f.rule === "B2-relation").map((f) => `${f.n} ${f.what}`)).toEqual([
+      '15 cols[0].triggers[0]: {spx}는 지금 {spx_ma200} 아래라서 "위를 유지"는 맞지 않아요. 올라오는 쪽으로 써요',
+    ]);
+  });
+});

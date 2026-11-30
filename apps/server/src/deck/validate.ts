@@ -11,15 +11,26 @@ import { DECK_KINDS, GRADES, type DeckData, type DeckFail, type DeckFigure, type
 /**
  * deck-3c (team-lead 1852 I, 1857; DD 1856): the words of a condition against where its reading is now. A phrase that
  * moves toward a line the reading is already past, or holds a side it is not on, says what is not so (real-6: 하이일드
- * 스프레드가 {hy_th}를 넘으면, at 3.6 over 3.5). Each class with the phrases that find it; 켜지 only in a risk
+ * 스프레드가 {hy_th}를 넘으면, at 3.6 over 3.5). Each class with the phrases that find it; 켜지 only in a risk. deck-3c-2
+ * (DD 2010-b, team-lead 2011): a condition is also written 넘는 경우, 넘음, 머묾, 도달 (real-7 wrote no -면 at all), never a
+ * past form (위로 올라섰어요 says what is so); a side word counts only at a word's head (위험이 유지, 우위 유지 are none).
+ * A 하다 noun's present form says what is so too (상회해요, 이탈 중: DD 2044-b), and 하향 돌파 is a fall (team-lead 2044)
  */
+/**
+ * a 하다 noun as a condition: 도달, 도달하면, 도달하는, 도달함, 도달할, 도달 시; never what is so already: 도달했, 도달한,
+ * 도달해요, 도달 중. A hold says what is so and can be wrong now (위를 유지해요 under the line): `now` reads its present forms
+ */
+const ha = (n: string[], now = false) => `(?:${n.join("|")})(?:하면|하는|함|할${now ? "|해요|\\s*중" : ""}|\\s*시)?(?!했|한|해|된|됐|되|하였|하여${now ? "" : "|\\s*중"})`;
+/** a side word at a word's head, with one particle at most */
+const sideWord = (w: string) => `(?<![가-힣])(?:${w})(?:을|를|에서|에|으로|로|은|는)?\\s*`;
+const HOLD = `(?:유지되(?:면|는)|유지됨|유지될|${ha(["유지"], true)}|머물(?:면|며|러)|머무는|머묾|머물(?=\\s)|머무르(?:면|는)|머무름|머무를)`;
 const RELATION: readonly { kind: "up" | "down" | "hold-below" | "hold-above" | "near" | "on"; re: RegExp }[] = [
-  { kind: "up", re: /넘으면|넘어서면|넘기면|웃돌면|상회하면|돌파하면|위로\s*(올라서면|오르면|올라가면)/ },
-  { kind: "down", re: /밑돌면|하회하면|아래로\s*(내려가면|내려서면|밀리면|떨어지면|빠지면)|이탈하면|깨지면|무너지면/ },
-  { kind: "hold-below", re: /(미만|아래|밑)\S*\s*(유지|머물)/ },
-  { kind: "hold-above", re: /(이상|위)\S*\s*(유지|머물)/ },
-  { kind: "near", re: /가까워지|다가가|다가서|근접|닿으면|닿을|도달하면/ },
-  { kind: "on", re: /켜지|켜져|켜질/ },
+  { kind: "up", re: new RegExp(["넘(?:으면|는|음|을)", "넘어(?:서면|서는|섬|설|가면|가는|감|갈)", "넘기(?:면|는)|넘김|넘길", "웃돌면|웃도는|웃돎|웃돌(?=\\s)", ha(["상회", "(?<!하향\\s*)돌파"]), `(?<=\\}(?:을|를)?\\s*)${ha(["회복"])}`, "위로\\s*(?:올라(?:서면|서는|섬|설|가면|가는|감|갈)|오르(?:면|는)|오름|오를)"].join("|")) },
+  { kind: "down", re: new RegExp(["밑돌면|밑도는|밑돎|밑돌(?=\\s)", ha(["하회", "이탈", "하향\\s*돌파"]), "(?:아래로|밑으로)\\s*(?:내려(?:가면|가는|감|갈|서면|서는|섬|설)|밀리(?:면|는)|밀림|밀릴|떨어지(?:면|는)|떨어짐|떨어질|빠지(?:면|는)|빠짐|빠질)", "깨지(?:면|는)|깨짐|깨질|무너지(?:면|는)|무너짐|무너질"].join("|")) },
+  { kind: "hold-below", re: new RegExp(`${sideWord("미만|아래쪽|아래|밑")}${HOLD}`) },
+  { kind: "hold-above", re: new RegExp(`${sideWord("이상|위쪽|위")}${HOLD}`) },
+  { kind: "near", re: new RegExp(["가까워지|가까워짐|가까워질", "다가가|다가감|다가갈|다가서|다가섬|다가설", "닿(?:으면|는|음|을)", ha(["근접", "도달"])].join("|")) },
+  { kind: "on", re: /켜지|켜져|켜질|켜짐/ },
 ];
 
 /** where a reading is against a line; at the line, the line's own rule (≥ is on the signal side, > is not), and a line

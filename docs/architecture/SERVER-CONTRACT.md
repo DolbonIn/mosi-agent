@@ -1446,6 +1446,11 @@ imports; `validate.ts`; `render.ts`; `build.ts`; `chrome.ts`; the job `job.ts`),
   (163.8 px; DD 1856's six: 3, 4, 5, 6, 9, 10). A picture's text cut to fit (wrapText's `…`) is no fail: a ready job
   logs `deck viz issues` with the deck id and the counts for grid11, timeline and chart (a level chart counts as a
   chart), only when one is not 0, never the text;
+- deck-3c-2a (DD 2010-b, team-lead 2011): `B2-relation` reads a condition in each of its forms (-면, -는, -는 경우, -음,
+  -을, a 하다 noun bare or with 시: 넘는 경우, 넘음, 머묾, 도달; real-7 wrote no -면), never in a past form (위로 올라섰어요
+  says what is so); a side word (위, 위쪽, 이상, 아래, 아래쪽, 밑, 미만) counts only at a word's head with one particle at
+  most (위험이 유지, 우위 유지 are none), and 회복 is a rise word only right after its line; a 하다 noun's present form
+  (상회해요, 이탈 중) says what is so and is not read, but a hold's is (위를 유지해요; DD 2044-b); 하향 돌파 is a fall;
 - a gauges row keeps a number (its unit with it) and the `이상|이하|미만|초과` after it on one line (no-break spaces,
   DD 1606);
 - R2's figure line says `20거래일 최고와 같음` when the narrowing rounds to 0.00 (no direction word on a zero; the 투자
