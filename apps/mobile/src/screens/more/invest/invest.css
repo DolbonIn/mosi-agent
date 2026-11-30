@@ -1,6 +1,6 @@
 /* 투자 (DD 1935 §3-2, §3-3). Paper and hairlines only; no new glass but the top bar's capsule. Directions are told by
-   sign, never by colour (§0-3): red is for risk, --caution for the worsening cells. The marks, numbers and the closing
-   sentence are ui/Invest's (SignalMark colours itself by its signal). */
+   sign, never by colour (§0-3): red is for risk. The stage board, the marks, numbers and the closing sentence are
+   ui/Invest's (SignalMark colours itself by its signal). */
 
 /* an empty section: its title and one footnote, no card (DD 2008 §2) */
 .list-footer.iv-empty-foot {
@@ -23,75 +23,11 @@
   margin-top: calc((1.45em - 1em) / 2);
 }
 
-/* ① 시장 단계 */
+/* ① 시장 단계: ui/Invest's board in the section's one row */
 .iv-stage-main {
   flex-direction: column;
   align-items: stretch;
-  gap: 14px;
   padding-block: 14px;
-}
-.iv-stage-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.iv-stage-title {
-  font-size: var(--t-title3);
-  font-weight: 600;
-  line-height: 1.3;
-}
-.iv-stage-sub {
-  font-size: var(--t-footnote);
-  line-height: 1.4;
-  color: var(--label-2);
-}
-.iv-gauges {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  column-gap: 12px;
-  row-gap: 8px;
-}
-.iv-gauge {
-  display: contents;
-}
-.iv-gauge-word {
-  font-size: var(--t-subhead);
-  color: var(--label-2);
-  white-space: nowrap;
-}
-.iv-gauge-n {
-  font-size: var(--t-subhead);
-  text-align: right;
-}
-.iv-cells {
-  display: flex;
-  gap: 3px;
-}
-.iv-cell {
-  box-sizing: border-box;
-  width: 10px;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--fill-2);
-}
-.iv-cells.is-caution .iv-cell.is-met {
-  background: var(--caution);
-}
-.iv-cells.is-danger .iv-cell.is-met {
-  background: var(--danger);
-}
-.iv-cells.is-label .iv-cell.is-met {
-  background: var(--label);
-}
-.iv-cell.is-unknown {
-  background: transparent;
-  border: 1px dashed var(--label-2);
-}
-.iv-next {
-  font-size: var(--t-footnote);
-  line-height: 1.45;
-  color: var(--label-2);
 }
 
 /* two lines on one side of a row */

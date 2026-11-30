@@ -1,15 +1,15 @@
 import { nav, type ScreenProps } from "../../../app/nav";
 import { Screen } from "../../../app/Screen";
 import { LargeTitle } from "../../../ui/LargeTitle";
-import { IvDisclaimer } from "../../../ui/Invest";
+import { IvDisclaimer, IvStages, stageEmptyLine } from "../../../ui/Invest";
 import { ListRow, ListSection } from "../../../ui/List";
 import { investRes, useResource } from "../data";
-import { copyOf, InlineError, Placeholder, Stack, useAgentName, useRouteVisible } from "../parts";
+import { InlineError, Placeholder, Stack, useAgentName, useRouteVisible } from "../parts";
 import { presentAddSymbol } from "./AddSymbolSheet";
 import { useModeCapsule } from "./mode";
 import { NoticeRow } from "./NoticeRow";
 import { EmptySection, routeClass, RuleGroup, rulesFootNode, WatchRow } from "./rows";
-import { boardOf, gaugeSaid, gaugeTone, phoneNotice, ruleGroups, stageEmptyLine, watchNotice, type StageGauge } from "./rules";
+import { phoneNotice, ruleGroups, watchNotice } from "./rules";
 import type { InvestOverview, InvestStages } from "@pickle/protocol";
 import "./invest.css";
 
@@ -18,7 +18,8 @@ import "./invest.css";
  * (investRes, kept current by the `invest` event) draws the whole screen. Every number and every rule sentence on it is
  * the server's text (agent-runtime 2006 §5): the screen never formats a number. Directions are told by sign, never by
  * colour (DD §0-3); red is for risk only: the severe cells, a live sale, a stop warning, quotes lost under a live stop.
- * An empty section is its title and one footnote (DD 2008 §2). The A17 sentence closes the screen once.
+ * An empty section is its title and one footnote (DD 2008 §2), ① with no judgment too (DD 0055 §1). The A17 sentence
+ * closes the screen once.
  *
  * The top bar says the order mode; pressed, it opens ⑥ 투자 설정 at 주문 모드 (DD 1935 §3-1, DD 2008 §1's next part).
  * ⑥ is the last row before the A17 sentence.
@@ -64,50 +65,28 @@ export function InvestScreen({ route }: ScreenProps) {
 
 // ───────────────────────────── ① 시장 단계 ─────────────────────────────
 
+/**
+ * ① (DD 1935 §3-2, DD 0141): ui/Invest's board, the one part the chat's reports draw too, as the section's one row.
+ * With no board to draw (off, none, a kind this app does not know) it is an empty section, as 보고서's (DD 0055 §1):
+ * the title and, as its footnote, the line IvStages would draw (ui/Invest's stageEmptyLine: null when it draws the
+ * board; the rule is ui/Invest's alone).
+ */
 function StageSection({ stages }: { stages: InvestStages | null }) {
-  const board = boardOf(stages);
-  if (!board)
+  const line = stageEmptyLine(stages);
+  if (line !== null)
     return (
       <EmptySection title="시장 단계" className="iv-stage">
-        {stageEmptyLine(stages)}
+        {line}
       </EmptySection>
     );
   return (
     <ListSection title="시장 단계" className="iv-stage">
       <div className="list-row iv-stage-row">
-        <span className="list-row-main iv-stage-main">
-          <span className="iv-stage-head">
-            <span className="iv-stage-title tnum">{board.line}</span>
-            <span className="iv-stage-sub tnum">{board.sub}</span>
-          </span>
-          <span className="iv-gauges">
-            {board.gauges.map((g) => (
-              <Gauge key={g.id} g={g} />
-            ))}
-          </span>
-          {board.next && <span className="iv-next t-copy">{copyOf(board.next)}</span>}
-        </span>
+        <div className="list-row-main iv-stage-main">
+          <IvStages stages={stages} />
+        </div>
       </div>
     </ListSection>
-  );
-}
-
-/** "악화 신호 ●●●○○○◌○ 3/8": a cell per condition, met in the gauge's tone, unmet as fill, not known dotted */
-function Gauge({ g }: { g: StageGauge }) {
-  return (
-    <span className="iv-gauge" role="img" aria-label={gaugeSaid(g)}>
-      <span className="iv-gauge-word" aria-hidden="true">
-        {g.label}
-      </span>
-      <span className={`iv-cells is-${gaugeTone(g.id)}`} aria-hidden="true">
-        {g.cells.map((c, i) => (
-          <i key={i} className={`iv-cell is-${c}`} />
-        ))}
-      </span>
-      <span className="iv-gauge-n tnum" aria-hidden="true">
-        {g.text}
-      </span>
-    </span>
   );
 }
 
