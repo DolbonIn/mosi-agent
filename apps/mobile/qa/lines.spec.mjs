@@ -11,10 +11,12 @@
 // finding is attributed to the stylesheet that defines the block's nearest class, and so to its owner (an html card's
 // head to agent-runtime: explore.ts writes it). Fails on findings in foundation blocks (src/ui, src/app, src/dev …); the
 // rest is listed for its owner.
+// Before the sweep, in each engine, the checker checks itself (fixtures/lines-checker.mjs: forced breaks on which
+// lib/lines.mjs must find exactly the "time" and "number" findings each case names; DD 1221): a mismatch fails the run.
 //
 //   QA_BASE=http://127.0.0.1:<preview> QA_API=http://127.0.0.1:<server> node apps/mobile/qa/lines.spec.mjs
 // Env: QA_ENGINES (chromium,webkit) · QA_WIDTHS (320,360,390,430) · QA_ONLY (gallery,onboarding,chat,cards,explore,
-//      archive,profile) · QA_SHOTS=1 (per engine and width: the Gallery's 줄바꿈 section; the card thread a screen at a
+//      archive,profile; "checker" alone: the checker's own check and nothing else, with no server or preview) · QA_SHOTS=1 (per engine and width: the Gallery's 줄바꿈 section; the card thread a screen at a
 //      time at 1x, and each html card) · QA_OUT (docs/qa/lines) ·
 //      QA_NARROW (160: the copy-block width below which copy rules may not add a line) · QA_RECTS=<selector> (record
 //      those elements' layout boxes per screen, to compare two builds for a no-layout-change check) · QA_BLOCKS=1
@@ -32,6 +34,7 @@ import { fileURLToPath } from "node:url";
 import { linesInPage } from "./lib/lines.mjs";
 import { linesCardsThread, rowsCards } from "./fixtures/lines-cards.mjs";
 import { GLUE_REPLY, GLUE_RULES } from "./fixtures/glue-reply.mjs";
+import { CHECKER_CASES, CHECKER_RULES } from "./fixtures/lines-checker.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(here, "..");
@@ -41,11 +44,15 @@ const { chromium, webkit } = require("playwright");
 
 const BASE = process.env.QA_BASE;
 const API = process.env.QA_API;
-if (!BASE || !API) throw new Error("set QA_BASE (a preview proxying /api) and QA_API (its server)");
-for (const u of [BASE, API]) if (/:(8787|5173|8781|8782|8789|8794|8795|8810)\b/.test(u)) throw new Error(`${u}: a live port; start your own server and preview`);
 const ENGINES = (process.env.QA_ENGINES || "chromium,webkit").split(",").filter(Boolean);
 const WIDTHS = (process.env.QA_WIDTHS || "320,360,390,430").split(",").map(Number);
 const ONLY = (process.env.QA_ONLY || "gallery,onboarding,chat,cards,explore,archive,profile").split(",");
+// QA_ONLY=checker: the checker's own check alone (no screens, so no server or preview)
+const CHECKER_ONLY = ONLY.length === 1 && ONLY[0] === "checker";
+if (!CHECKER_ONLY) {
+  if (!BASE || !API) throw new Error("set QA_BASE (a preview proxying /api) and QA_API (its server)");
+  for (const u of [BASE, API]) if (/:(8787|5173|8781|8782|8789|8794|8795|8810)\b/.test(u)) throw new Error(`${u}: a live port; start your own server and preview`);
+}
 const SHOTS = process.env.QA_SHOTS === "1";
 const OUT = path.resolve(repo, process.env.QA_OUT || "docs/qa/lines");
 const NARROW = Number(process.env.QA_NARROW || 160);
@@ -467,10 +474,38 @@ async function runPass(browser, engine, width, token, out) {
   return { visited, errors, narrow, rects, blocks, glue };
 }
 
-const results = { when: new Date().toISOString(), widths: WIDTHS, engines: ENGINES, narrowPx: NARROW, passes: [], findings: [], narrow: [], glueReply: [], ...(BLOCKS ? { blocks: [] } : {}) };
+// ── the checker's own check (fixtures/lines-checker.mjs): one page of forced breaks, each paragraph measured alone; a
+// case passes when the watched rules found are exactly the ones it names ──
+async function checkerSelfCheck(browser, engine) {
+  const page = await browser.newPage({ viewport: { width: 500, height: 900 }, locale: "ko-KR" });
+  try {
+    const body = CHECKER_CASES.map(([id, html]) => `<p id="chk-${id}">${html}</p>`).join("");
+    await page.setContent(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>body{margin:16px;font:17px/1.5 -apple-system,"Apple SD Gothic Neo",sans-serif;word-break:keep-all}p{width:420px;margin:0 0 12px}</style></head><body>${body}</body></html>`);
+    await page.evaluate(() => document.fonts.ready);
+    const out = [];
+    for (const [id, , want] of CHECKER_CASES) {
+      const r = await page.evaluate(linesInPage, { scope: `#chk-${id}`, narrowPx: NARROW, all: true });
+      const unit = r.units[0];
+      const found = unit ? unit.findings.filter((f) => CHECKER_RULES.includes(f.rule)) : [];
+      const got = [...new Set(found.map((f) => f.rule))].sort();
+      // a case drawn on other lines than its <br> asks for measures nothing: two lines or it fails
+      const ok = !!unit && unit.lines.length === 2 && got.join() === [...want].sort().join();
+      out.push({ engine, id, want, got, lines: unit?.lines ?? [], found: found.map((f) => `${f.rule}: ${f.line}`), ok });
+    }
+    return out;
+  } finally {
+    await page.close();
+  }
+}
+
+const results = { when: new Date().toISOString(), widths: CHECKER_ONLY ? [] : WIDTHS, engines: ENGINES, narrowPx: NARROW, checker: [], passes: [], findings: [], narrow: [], glueReply: [], ...(BLOCKS ? { blocks: [] } : {}) };
 for (const engine of ENGINES) {
   const browser = await (engine === "chromium" ? chromium : webkit).launch(engine === "chromium" ? { channel: "chrome", args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } : {});
-  for (const width of WIDTHS) {
+  const checked = await checkerSelfCheck(browser, engine);
+  results.checker.push(...checked);
+  console.log(`${engine} checker self-check: ${checked.filter((c) => c.ok).length}/${checked.length} cases`);
+  for (const c of checked.filter((c) => !c.ok)) console.log(`  CHECKER FAIL ${c.id}: found [${c.got.join(", ")}] want [${c.want.join(", ")}] · ${c.lines.join(" / ")}${c.found.length ? ` · ${c.found.join(" · ")}` : ""}`);
+  for (const width of CHECKER_ONLY ? [] : WIDTHS) {
     const token = ONLY.some((a) => ["chat", "cards", "explore", "archive", "profile"].includes(a)) ? await account() : null;
     const t0 = Date.now();
     const found = [];
@@ -528,10 +563,12 @@ for (const r of results.narrowTable) console.log(`${r.owner} · ${r.screen} · .
 const foundation = results.findings.filter((f) => f.owner === "foundation").length;
 const crashed = results.passes.filter((p) => p.errors.some((e) => e.startsWith("pageerror"))).length;
 const glueBad = results.glueReply.filter((r) => !r.found || r.glue.length).length;
-results.ok = foundation === 0 && crashed === 0 && (GLUE_EXPECT !== "0" || (ONLY.includes("cards") && glueBad === 0));
+const checkerBad = results.checker.filter((c) => !c.ok).length;
+results.ok = checkerBad === 0 && results.checker.length === ENGINES.length * CHECKER_CASES.length && foundation === 0 && crashed === 0 && (GLUE_EXPECT !== "0" || (ONLY.includes("cards") && glueBad === 0));
 fs.mkdirSync(OUT, { recursive: true });
 fs.writeFileSync(path.join(OUT, "results.json"), JSON.stringify(results, null, 2));
-console.log(`\nfoundation findings ${foundation} · other ${results.findings.length - foundation} · passes with page errors ${crashed}`);
+console.log(`\nchecker self-check: ${results.checker.length - checkerBad}/${results.checker.length} cases`);
+console.log(`foundation findings ${foundation} · other ${results.findings.length - foundation} · passes with page errors ${crashed}`);
 if (ONLY.includes("cards"))
   console.log(`glue reply: glue findings ${results.glueReply.reduce((n, r) => n + r.glue.length, 0)} in ${results.glueReply.filter((r) => r.glue.length).length} of ${results.glueReply.length} passes${results.glueReply.some((r) => !r.found) ? " · NOT FOUND in some" : ""}${GLUE_EXPECT === "0" ? ` · expected 0: ${glueBad ? "FAIL" : "ok"}` : ""}`);
 console.log(results.ok ? "QA: PASS" : "QA: FAIL", "→", path.relative(repo, path.join(OUT, "results.json")));

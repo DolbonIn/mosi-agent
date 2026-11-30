@@ -1,0 +1,39 @@
+// The line checker's own check (lines.spec runs it in each engine before the sweep): forced breaks (a <br>, plain text,
+// no ties) on which qa/lib/lines.mjs must say exactly what it says. Each case names the rules watched here, "time" and
+// "number", that it must find; any other rule a case trips is not this check's. DD 1221 (dd-tg/checker.mjs, 14 lines):
+// the two judgments added with time-glued (a range's break after its dash before a time of day is no number cut:
+// RANGE_NEXT; "N시 / 반에" is a cut time only after a part of the day: dayBefore) had no test of their own.
+
+/** the rules this check watches; a case's `want` is the set of them it must find */
+export const CHECKER_RULES = ["time", "number"];
+
+/** [id, html of one paragraph (a <br> where the line breaks), the watched rules it must find] */
+export const CHECKER_CASES = [
+  // a range: the break after its dash before a time of day is the one ui/Text.tsx makes (RANGE_NEXT; a dash after a
+  // clock's digits is where a number cut is looked for), its second half a clock or an hour's word; anywhere else in it a
+  // cut number, and its second half's part of the day left on the head a cut time
+  ["range-head-break", "회의는 오전 11:50–<br>오후 1:10에 끝나요.", []],
+  // the second half as copy() ties it, 오후 + U+00A0 + 1:10에 (lead 1324 K4): the nbsp read as the space
+  ["range-head-break-nbsp", "회의는 오전 11:50–<br>오후&nbsp;1:10에 끝나요.", []],
+  ["range-head-break-hour", "점심은 오전 11:30–<br>오후 1시에 끝나요.", []],
+  ["range-head-break-night", "영업 오후 5:30–<br>밤 10시 · 라스트 오더 밤 9시 반", []],
+  ["range-daypart-on-head", "회의는 오전 11:50–오후 <br>1:10에 끝나요.", ["time"]],
+  ["range-hm-cut", "회의는 오전 11:5<br>0–오후 1:10에 끝나요.", ["number"]],
+  ["plain-range-dash", "가격은 10–<br>20만 원이에요.", ["number"]],
+  ["clock-colon", "오전 9:<br>00에 만나요.", ["number"]],
+  // "N시 / 반에" and "N시 / 30분": a cut time only when the word before the hour is a part of the day (dayBefore), the
+  // same words again later in the paragraph found too
+  ["ban-after-hour", "아침 7시 <br>반에 만나요.", ["time"]],
+  ["ban-after-eojetbam", "어젯밤 10시 <br>반에 잤어요.", []],
+  ["ban-no-daypart", "내일 2시 <br>반에 만나요.", []],
+  ["ban-second-time", "어젯밤 10시 반에 잤고, 오늘은 밤 10시 <br>반에 자요.", ["time"]],
+  ["ban-inside-a-word", "새벽·2시 반에 깨고, 내일 2시 <br>반에 만나요.", []],
+  ["banchan", "오후 2시 <br>반찬 가게예요.", []],
+  ["minutes", "내일 오후 3시 <br>30분까지 보내 주세요.", ["time"]],
+  // a part of the day cut from its hour; a word that is no hour after it
+  ["saebyeok", "새벽 <br>4시에 다시 채워져요.", ["time"]],
+  ["bam", "매일 밤 <br>10시에 정리해요.", ["time"]],
+  ["menu", "저녁 메뉴 <br>3개를 골랐어요.", []],
+  ["before-daypart", "오늘 <br>밤 10시 반이에요.", []],
+  ["hours-of-work", "아침 <br>7시간 걸려요.", []],
+];

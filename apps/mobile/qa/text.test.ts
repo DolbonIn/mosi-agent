@@ -385,6 +385,16 @@ describe("the line checker", () => {
       expect(pattern("./lib/lines.mjs", name)).toBe(a);
     }
   });
+  test("its RANGE_NEXT (a range's second half: a break after the dash before it is no number cut) names the parts of the day HALF_DAY does, then a space or nbsp and HOUR's time", () => {
+    const src = readFileSync(new URL("./lib/lines.mjs", import.meta.url), "utf8");
+    const days = (name: string) => src.match(new RegExp(`const ${name} =\\s*/[^\\n]*?\\(\\?:((?:[가-힣]+\\|)+[가-힣]+)\\)`))?.[1];
+    expect(days("HALF_DAY")).toBe("오전|오후|새벽|아침|낮|저녁|밤");
+    expect(days("RANGE_NEXT")).toBe(days("HALF_DAY"));
+    // the whole pattern (lead 1324 K2, DD 1328 D2): no "오후 3시간" taken for a second half, no time part dropped
+    const body = (name: string) => src.match(new RegExp(`const ${name} =\\s*/(.+)/u;`))?.[1];
+    expect(body("HOUR")?.startsWith("^\\d")).toBe(true);
+    expect(body("RANGE_NEXT")).toBe(`^(?:${days("HALF_DAY")})[ \\u00a0]${body("HOUR")!.slice(1)}`);
+  });
 });
 
 describe("copy", () => {
