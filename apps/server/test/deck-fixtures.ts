@@ -272,7 +272,7 @@ export function deckFixture(kind: FixtureKind, captureSrc: (id: string) => { src
     ust10y: fig(4.53, "rate", "fred", kind === "a" ? { conflict: { value: 4.51, source: "news" } } : {}),
     us2y_spread: fig(0.12, "pp", "fred"),
     // (c) 3.92: over A1's 3.5 but under D1's 4.0, as its statuses say (A1 met, D1 not)
-    hy: fig(c ? 3.92 : 3.76, "spread", "fred", { asOf: "2026-11-25" }),
+    hy: fig(c ? 3.92 : 3.76, "spread", "fred", { asOf: "2026-11-25", name: "하이일드 스프레드" }),
     vix: fig(c ? 27.4 : 24.1, "index", "cboe"),
     sp500: fig(6012.45, "index", "toss"),
     sp500_chg: fig(c ? -1.84 : 0.42, "pct", "toss"),
@@ -287,7 +287,8 @@ export function deckFixture(kind: FixtureKind, captureSrc: (id: string) => { src
     gold: fig(2650.1, "usd", "toss"),
     gold_chg: fig(0.33, "pct", "toss"),
     nonarb: fig(-2.1, "count", "krx", { unit: "조원", digits: 1 }),
-    foreign_kospi: fig(-8130, "count", "krx", { unit: "억원" }),
+    // a name of N3_NAME_MAX characters, nearly all Hangul, that the server writes under a numbers3 number (team-lead 1339 E)
+    foreign_kospi: fig(-8130, "count", "krx", { unit: "억원", name: "외국인 코스피 현물 순매매액" }),
     unemployment: fig(4.3, "rate", "bls", { digits: 1, asOf: "2026-11-07" }),
     core_cpi: fig(b ? null : 0.1, "rate", "bls", { digits: 1, asOf: "2026-11-13" }),
     breadth: fig(52.4, "rate", "calc", { digits: 1 }),
@@ -320,12 +321,12 @@ export function deckFixture(kind: FixtureKind, captureSrc: (id: string) => { src
     ev_cpi: fig(2.5, "pm", "calc", { estimate: true }),
     ev_fomc: fig(3, "pm", "calc", { estimate: true }),
     ev_earn: fig(6, "pm", "calc", { estimate: true }),
-    vix_th: fig(25, "index", "rule"),
-    hy_th: fig(3.5, "spread", "rule", { digits: 1 }),
-    ust_th: fig(5, "rate", "rule", { digits: 1 }),
-    kospi_th: fig(2400, "index", "rule", { digits: 0 }),
-    usdkrw_th: fig(1450, "krw", "rule"),
-    breadth_th: fig(60, "rate", "rule", { digits: 0 }),
+    vix_th: fig(25, "index", "rule", { role: "threshold", of: "vix" }),
+    hy_th: fig(3.5, "spread", "rule", { digits: 1, role: "threshold", of: "hy" }),
+    ust_th: fig(5, "rate", "rule", { digits: 1, role: "threshold", of: "ust10y" }),
+    kospi_th: fig(2400, "index", "rule", { digits: 0, role: "threshold", of: "kospi" }),
+    usdkrw_th: fig(1450, "krw", "rule", { role: "threshold", of: "usdkrw" }),
+    breadth_th: fig(60, "rate", "rule", { digits: 0, role: "threshold", of: "breadth" }),
   };
 
   const sources: DeckData["sources"] = {
@@ -494,7 +495,7 @@ export function deckFixture(kind: FixtureKind, captureSrc: (id: string) => { src
         kicker: "오늘의 결론",
         headline: "세 숫자가 오늘의 판정을 정해요",
         items: [
-          { ref: "hy", label: "하이일드", note: "6개월 최저보다 넓어진 채예요" },
+          { ref: "hy", label: "", note: "6개월 최저보다 넓어진 채예요" },
           { ref: "vix", label: "VIX", note: c ? "경계선 위로 올라섰어요" : "경계선 아래에 머물러요" },
           { ref: "ust10y", label: "미 10년물", note: "위험선까지 여유가 있어요" },
         ],
@@ -532,7 +533,7 @@ export function deckFixture(kind: FixtureKind, captureSrc: (id: string) => { src
         kicker: "숫자로 보는 이슈",
         headline: "수급은 아직 매도 쪽이에요",
         items: [
-          { ref: "foreign_kospi", label: "외국인", note: "코스피에서 순매도했어요" },
+          { ref: "foreign_kospi", note: "코스피에서 순매도했어요" },
           { ref: "nonarb", label: "비차익", note: "프로그램 매도가 이어졌어요" },
           { ref: "usdkrw", label: "달러/원", note: "원화 약세가 이어져요" },
         ],
@@ -589,7 +590,7 @@ export function deckFixture(kind: FixtureKind, captureSrc: (id: string) => { src
           { name: "달러/원", now: "{usdkrw}", th: "{usdkrw_th}", read: "여유 있음" },
         ],
       },
-      { kind: "gauges", section: "지표", kicker: "탈출 조건 A", headline: c ? "악화 신호가 넷으로 늘었어요" : "악화 신호는 하나가 켜져 있어요", focus: "escape", note: c ? "다음으로 켜질 수 있는 것은 D1과 D2예요." : "다음으로 켜질 수 있는 것은 A2와 A3예요." },
+      { kind: "gauges", section: "지표", kicker: "탈출 조건 A", headline: c ? "악화 신호가 넷으로 늘었어요" : "악화 신호는 하나가 켜져 있어요", focus: "escape", note: c ? "악화 신호가 더 켜져도 단계는 그대로예요." : "다음으로 켜질 수 있는 것은 A2와 A3예요." },
       { kind: "gauges", section: "지표", kicker: "회복 조건 R", headline: b ? "회복 신호는 아직 둘이에요" : "회복 신호는 아직 셋이에요", focus: "recovery", note: "R3가 켜지기 전에는 추세 회복으로 보지 않아요." },
       { kind: "roe-pbr", section: "펀더멘털", kicker: "펀더멘털 역산", headline: "주가는 ASP 하락을 미리 반영했어요", company: "반도체 A", notes: ["네 방법 모두 하락을 가리켜요.", "고든 ROE 방법이 가장 비관적이에요."] },
       {
@@ -677,7 +678,7 @@ export function deckFixture(kind: FixtureKind, captureSrc: (id: string) => { src
           { if: "하이일드가 더 넓어지면", then: "현금 비중 점검을 검토", basis: "A1 조건" },
           { if: "외국인 순매수가 사흘 이어지면", then: "숏커버 여부를 관찰", basis: "D8 기준" },
           { if: "SOXL이 지지선 아래로 내려가면", then: "손절 규칙대로 관찰", basis: "레벨 차트" },
-          { if: "CPI가 예상보다 높으면", then: "금리 민감 자산 비중 점검", basis: "A4 조건" },
+          { if: "CPI가 예상보다 높으면", then: "금리 민감 자산 비중을 검토", basis: "A4 조건" },
         ],
       },
       {

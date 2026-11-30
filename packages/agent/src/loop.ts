@@ -827,7 +827,7 @@ export function createRunTurn(llm: LlmClient, opts: RunTurnOptions = {}): RunTur
       const gates: Gate[] = [];
       for (const p of parsed) {
         if (!p.ok) {
-          gates.push({ kind: "error", error: p.error });
+          gates.push({ kind: "error", error: p.error, ...(p.def?.badArgsSummary ? { summary: p.def.badArgsSummary } : {}) });
           continue;
         }
         try {

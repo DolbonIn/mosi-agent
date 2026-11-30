@@ -58,6 +58,12 @@ export function figureParts(f: DeckFigure): { pre: string; main: string; post: s
     case "pm":
       main = `±${num(Math.abs(v), d ?? 1)}%`;
       break;
+    case "gap": {
+      // team-lead 1309: a stop 25% under the close read "−25.0% 여유" with a sign; the side is a word
+      const a = num(Math.abs(v), d ?? 1);
+      main = Number(a.replace(/,/g, "")) === 0 ? `${a}%` : `${a}% ${v < 0 ? "아래" : "위"}`;
+      break;
+    }
   }
   return f.estimate ? { pre: "약 ", main, post: "(추정)" } : { pre: "", main, post: "" };
 }
@@ -84,6 +90,49 @@ export interface Filled {
 
 /** a text of the model's with its references filled; `words` are the server's phrases the model may also name
  * ({escape_label} → 2단계 경계) */
+/**
+ * the particle pairs a filled {ref} may take (team-lead 1443 a, DD 1455): after a final consonant, after none. The copula
+ * forms are here so {core_unknown}이라 is 5개라 and never 5개가라
+ */
+export const JOSA: readonly (readonly [string, string])[] = [
+  ["이에요", "예요"],
+  ["이라", "라"],
+  ["이고", "고"],
+  ["이나", "나"],
+  ["이며", "며"],
+  ["이면", "면"],
+  ["이었", "였"],
+  ["으로", "로"],
+  ["과", "와"],
+  ["은", "는"],
+  ["을", "를"],
+  ["이", "가"],
+];
+/** the one-letter particles count only standing alone (what follows is not Hangul): 이번 has no 이 */
+const LONE = new Set(["과", "와", "은", "는", "을", "를", "이", "가"]);
+const JOSA_FORMS = JOSA.flatMap(([a, b]) => [a, b]).sort((x, y) => y.length - x.length);
+
+/** the particle written at the start of `rest` (right after a {ref}), the longest form first; none: null */
+export function particleAt(rest: string): string | null {
+  for (const p of JOSA_FORMS) {
+    if (!rest.startsWith(p)) continue;
+    if (LONE.has(p) && /^[가-힣]/.test(rest.slice(p.length))) continue;
+    return p;
+  }
+  return null;
+}
+
+/** the particle `written` after `filled`, set to its last syllable; anything but a Hangul syllable at the end keeps it */
+export function josa(filled: string, written: string): string {
+  const code = (filled.trimEnd().at(-1) ?? "").charCodeAt(0) - 0xac00;
+  if (!(code >= 0 && code < 11172)) return written;
+  const pair = JOSA.find(([a, b]) => a === written || b === written);
+  if (!pair) return written;
+  const jong = code % 28;
+  if (pair[0] === "으로") return jong !== 0 && jong !== 8 ? "으로" : "로";
+  return jong !== 0 ? pair[0] : pair[1];
+}
+
 export function fill(text: string, figures: Readonly<Record<string, DeckFigure>>, words: Readonly<Record<string, string>> = {}): Filled {
   const refs: string[] = [];
   const missing: string[] = [];
@@ -97,21 +146,24 @@ export function fill(text: string, figures: Readonly<Record<string, DeckFigure>>
     html += esc(before);
     const f = figures[id];
     const w = words[id];
-    if (f) {
+    at = m.index! + m[0].length;
+    if (f || w != null) {
       refs.push(id);
-      const s = figureText(f);
+      const s = f ? figureText(f) : w!;
       plain += s;
       html += `<span class="fig" data-ref="${esc(id)}">${esc(s)}</span>`;
-    } else if (w != null) {
-      refs.push(id);
-      plain += w;
-      html += `<span class="fig" data-ref="${esc(id)}">${esc(w)}</span>`;
+      const p = particleAt(text.slice(at));
+      if (p) {
+        const j = josa(s, p);
+        plain += j;
+        html += esc(j);
+        at += p.length;
+      }
     } else {
       missing.push(id);
       plain += m[0];
       html += esc(m[0]);
     }
-    at = m.index! + m[0].length;
   }
   const rest = text.slice(at);
   return { plain: plain + rest, html: html + esc(rest), refs, missing };

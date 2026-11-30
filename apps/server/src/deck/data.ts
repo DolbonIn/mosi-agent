@@ -8,7 +8,7 @@
  * valuation, no D8 inputs, no capture store), level-chart without a stop or CHART_MIN_BARS bars, timeline without events,
  * signal-board, grid11 and gauges without a stage reading. No file path, font path or error text is ever in it.
  */
-import { CORE11_LIMITS, rsi, sma, type Bar, type ChartLevel } from "@pickle/quant";
+import { CORE11_LIMITS, LEVEL_WORD, rsi, sma, type Bar, type ChartLevel } from "@pickle/quant";
 import type { InvestChartLevel } from "@pickle/protocol";
 import type { Core } from "../core.ts";
 import { etToEpoch, kstDay, kstToEpochDay, type Market } from "../invest/calendar.ts";
@@ -135,25 +135,68 @@ export const GRID_BASIS: Readonly<Record<number, string>> = {
 };
 
 /**
+ * the figures' names as the app writes them (DD 1309-b 3, team-lead 1309): the 11 indicators' cells (quant's risk11),
+ * the 투자 screen's condition lines (invest/stages.ts CONDITION_TEXT, figureText; A6's 내년, DD 1335) and its group and state words (악화
+ * 신호, 충족, 확인 불가). No name holds a rule's number, so the model can copy one past lintModelText (a tenor, a window,
+ * S&P500 and 11지표 pass it); the deck test holds both
+ */
+export const FIGURE_NAMES: Readonly<Record<string, string>> = {
+  vix: "VIX",
+  hy: "하이일드 스프레드",
+  hy_from_low: "하이일드 스프레드 6개월 최저 대비",
+  spx: "S&P500",
+  spx_ma200: "S&P500 200일선",
+  spx_ma50: "S&P500 50일선",
+  spx_dev200: "S&P500 200일선 대비",
+  core_cpi_mom: "근원 CPI 전월 대비",
+  ust10y: "미국 10년물 금리",
+  capex_below20: "내년 설비투자 증가율 기준 미만 빅테크",
+  sahm: "삼의 법칙",
+  claims4w: "실업수당 4주 평균",
+  kospi: "코스피",
+  kospi_ma200: "코스피 200일선",
+  usdkrw_1m: "원/달러 1개월 변화",
+  nfci: "NFCI",
+  breadth: "S&P500 시장 폭",
+  ust2y: "2년물 금리",
+  fed_upper: "기준금리 상단",
+  foreign_buy_run: "외국인 연속 순매수",
+  foreign_sell_run: "외국인 연속 순매도",
+  foreign_20d: "외국인 코스피 순매매 20일 누적",
+  yen_1m: "엔화 절상률(엔캐리)",
+  unrate: "미국 실업률",
+  core_risk: "11지표 중 위험",
+  core_caution: "11지표 중 주의",
+  core_normal: "11지표 중 정상",
+  core_unknown: "11지표 중 확인 불가",
+  worse_met: "악화 신호 충족",
+  severe_met: "심각 신호 충족",
+  recover_met: "회복 신호 충족",
+};
+
+/**
  * the stage rules' thresholds as figures (risks' thresholdRef): quant's conditions use these numbers; the deck test
- * holds each one against quant's own status at the boundary
+ * holds each one against quant's own status at the boundary. Each is named for its indicator and the signal group whose
+ * rule holds it (DD 1309-b 3), and is the only kind of figure a risk's thresholdRef takes (role, DD 1309-b 4); `of` is the
+ * figure it measures (quant's input for the rule: hy_widen_th the widening from the 6-month low, capex_th the count of
+ * companies under it), and a risk pairs its ref with a threshold of that ref (team-lead 1443 b)
  */
 export const THRESHOLDS: Readonly<Record<string, Omit<DeckFigure, "asOf" | "source">>> = {
-  vix_th: { value: 25, format: "index", digits: 0 },
-  vix_severe_th: { value: 30, format: "index", digits: 0 },
-  hy_th: { value: 3.5, format: "spread", digits: 1 },
-  hy_severe_th: { value: 4, format: "spread", digits: 1 },
-  hy_widen_th: { value: 1, format: "spread", digits: 1 },
-  ust10y_th: { value: L.dgs10, format: "rate", digits: 1 },
-  core_cpi_th: { value: L.cpi.risk, format: "rate", digits: 1 },
-  sahm_th: { value: 0.3, format: "index", digits: 1 },
-  sahm_severe_th: { value: 0.5, format: "index", digits: 1 },
-  claims_th: { value: 250_000, format: "count", unit: "건" },
-  nfci_th: { value: 0, format: "index", digits: 2 },
-  breadth_th: { value: L.breadth, format: "rate", digits: 0 },
-  spx_dev_th: { value: -5, format: "pct", digits: 0 },
-  usdkrw_th: { value: 5, format: "pct", digits: 0 },
-  capex_th: { value: L.capex, format: "rate", digits: 0 },
+  vix_th: { value: 25, format: "index", digits: 0, name: "VIX 악화 신호 기준", role: "threshold", of: "vix" },
+  vix_severe_th: { value: 30, format: "index", digits: 0, name: "VIX 심각 신호 기준", role: "threshold", of: "vix" },
+  hy_th: { value: 3.5, format: "spread", digits: 1, name: "하이일드 스프레드 악화 신호 기준", role: "threshold", of: "hy" },
+  hy_severe_th: { value: 4, format: "spread", digits: 1, name: "하이일드 스프레드 심각 신호 기준", role: "threshold", of: "hy" },
+  hy_widen_th: { value: 1, format: "spread", digits: 1, name: "6개월 최저 대비 악화 신호 기준", role: "threshold", of: "hy_from_low" },
+  ust10y_th: { value: L.dgs10, format: "rate", digits: 1, name: "미국 10년물 금리 악화 신호 기준", role: "threshold", of: "ust10y" },
+  core_cpi_th: { value: L.cpi.risk, format: "rate", digits: 1, name: "근원 CPI 악화 신호 기준", role: "threshold", of: "core_cpi_mom" },
+  sahm_th: { value: 0.3, format: "index", digits: 1, name: "삼의 법칙 악화 신호 기준", role: "threshold", of: "sahm" },
+  sahm_severe_th: { value: 0.5, format: "index", digits: 1, name: "삼의 법칙 심각 신호 기준", role: "threshold", of: "sahm" },
+  claims_th: { value: 250_000, format: "count", unit: "건", name: "실업수당 4주 평균 악화 신호 기준", role: "threshold", of: "claims4w" },
+  nfci_th: { value: 0, format: "index", digits: 2, name: "NFCI 심각 신호 기준", role: "threshold", of: "nfci" },
+  breadth_th: { value: L.breadth, format: "rate", digits: 0, name: "S&P500 시장 폭 기준", role: "threshold", of: "breadth" },
+  spx_dev_th: { value: -5, format: "pct", digits: 0, name: "S&P500 200일선 대비 심각 신호 기준", role: "threshold", of: "spx_dev200" },
+  usdkrw_th: { value: 5, format: "pct", digits: 0, name: "원/달러 1개월 변화 악화 신호 기준", role: "threshold", of: "usdkrw_1m" },
+  capex_th: { value: L.capex, format: "rate", digits: 0, name: "내년 설비투자 증가율 기준", role: "threshold", of: "capex_below20" },
 };
 
 type Fig = Record<string, unknown>;
@@ -183,14 +226,14 @@ function marketPart(core: Core, userId: string, src: Sources): MarketPart | null
   const put = (id: string, value: unknown, input: InputKey, f: Omit<DeckFigure, "value" | "asOf" | "source">) => {
     const b = j.basis[input];
     if (!isNum(value) || !b) return;
-    figures[id] = { value, ...f, asOf: b.asOf, source: keyOf(input)! };
+    figures[id] = { value, ...f, asOf: b.asOf, source: keyOf(input)!, ...(FIGURE_NAMES[id] ? { name: FIGURE_NAMES[id] } : {}) };
   };
   const cf = (id: string): Fig => (cond.get(id)?.figures ?? {}) as Fig;
   put("vix", cf("A2").vix, "vix", { format: "index", digits: 2 });
   put("hy", cf("A1").hy, "hy", { format: "spread", digits: 2 });
   put("hy_from_low", cf("A1").fromLow, "hy", { format: "pp", digits: 2 });
   put("spx", cf("A3").close, "spx", { format: "index", digits: 2 });
-  put("spx_ma200", cf("A3").ma200, "spx", { format: "index", digits: 2 });
+  put("spx_ma200", cf("A3").ma200, "spx", { format: "index", digits: 2, of: "spx" });
   put("spx_ma50", cf("D3").ma50, "spx", { format: "index", digits: 2 });
   put("spx_dev200", cf("D3").dev200, "spx", { format: "pct", digits: 2 });
   put("core_cpi_mom", cf("A4").mom, "coreCpiMoM", { format: "rate", digits: 1 });
@@ -199,7 +242,7 @@ function marketPart(core: Core, userId: string, src: Sources): MarketPart | null
   put("sahm", cf("A7").sahm, "sahm", { format: "index", digits: 2 });
   put("claims4w", cf("A7").claims4w, "claims4w", { format: "count", unit: "건" });
   put("kospi", cf("A8").kospi, "kospi", { format: "index", digits: 2 });
-  put("kospi_ma200", cf("A8").ma200, "kospi", { format: "index", digits: 2 });
+  put("kospi_ma200", cf("A8").ma200, "kospi", { format: "index", digits: 2, of: "kospi" });
   put("usdkrw_1m", cf("A8").usdkrw1m, "usdkrw", { format: "pct", digits: 1 });
   put("nfci", cf("D5").nfci, "nfci", { format: "index", digits: 2 });
   put("breadth", cf("R4").breadth, "breadth200", { format: "rate", digits: 1 });
@@ -215,12 +258,18 @@ function marketPart(core: Core, userId: string, src: Sources): MarketPart | null
 
   // the counts and the thresholds are the rules' own
   const rule = src.own("rule", row.day);
-  const count = (id: string, n: number) => (figures[id] = { value: n, format: "count", unit: "개", asOf: row.day, source: rule });
+  const count = (id: string, n: number) => (figures[id] = { value: n, format: "count", unit: "개", asOf: row.day, source: rule, name: FIGURE_NAMES[id]! });
   for (const s of ["risk", "caution", "normal", "unknown"] as const) count(`core_${s}`, j.core.items.filter((x) => x.signal === s).length);
   count("worse_met", j.a.filter((c) => c.status === "met").length);
   count("severe_met", j.d.filter((c) => c.status === "met").length);
   count("recover_met", j.r.filter((c) => c.status === "met").length);
   for (const [id, f] of Object.entries(THRESHOLDS)) figures[id] = { ...f, asOf: row.day, source: rule };
+  // a line pairs only with a figure the menu has (team-lead 1456: breadth_th and capex_th when breadth, capex_below20 are)
+  for (const [id, f] of Object.entries(figures)) {
+    if (!f.of || figures[f.of]) continue;
+    const { of: _gone, ...kept } = f;
+    figures[id] = kept;
+  }
 
   // the stage cell: the 투자 screen's heads, gauges and next lines; each condition's figures only when an input is here
   const used = new Set<string>([rule]);
@@ -274,6 +323,25 @@ const LEVEL_IDS: Readonly<Record<InvestChartLevel["kind"], string>> = {
   support: "support",
 };
 
+/** a watched symbol's figure names: the chart's level words (LEVEL_WORD) and the symbol screen's (종가, 전일 대비, RSI) */
+const SYMBOL_NAMES: Readonly<Record<string, string>> = {
+  close: "종가",
+  chg1d: "전일 대비",
+  chg20d: "20거래일 변화",
+  ma20: "20일선",
+  ma60: "60일선",
+  ma200: "200일선",
+  rsi14: "RSI",
+  hi60: "60거래일 고가",
+  lo60: "60거래일 저가",
+  buyzone_hi: "매수 검토 위쪽",
+  stop_gap: "손절까지",
+  ...Object.fromEntries((Object.keys(LEVEL_IDS) as InvestChartLevel["kind"][]).map((k) => [LEVEL_IDS[k], LEVEL_WORD[k]])),
+};
+
+/** the name a symbol goes by in the deck: a US ticker, a KR company's name (its code would read as a number) */
+export const symbolLabel = (w: Pick<idb.WatchRow, "symbol" | "market" | "name">) => (w.market === "US" ? w.symbol : w.name || w.symbol);
+
 async function symbolPart(core: Core, userId: string, w: idb.WatchRow, src: Sources): Promise<SymbolPart | null> {
   const hub = core.invest;
   const got = (await hub.hasSource(userId)) ? await hub.dailyBars(w.symbol, w.market, userId) : null;
@@ -285,8 +353,9 @@ async function symbolPart(core: Core, userId: string, w: idb.WatchRow, src: Sour
   const p = symbolPrefix(w.symbol);
   const money: Pick<DeckFigure, "format" | "digits"> = w.market === "US" ? { format: "usd" } : { format: "krw" };
   const figures: Record<string, DeckFigure> = {};
+  const label = symbolLabel(w);
   const put = (id: string, value: unknown, f: Omit<DeckFigure, "value" | "asOf" | "source">, source = key) => {
-    if (isNum(value)) figures[`${p}_${id}`] = { value, ...f, asOf: day, source };
+    if (isNum(value)) figures[`${p}_${id}`] = { value, ...f, asOf: day, source, ...(SYMBOL_NAMES[id] ? { name: `${label} ${SYMBOL_NAMES[id]}` } : {}) };
   };
   const closes = bars.map((b) => b.c);
   const change = (back: number) => (closes.length > back ? (last.c / closes[closes.length - 1 - back]! - 1) * 100 : null);
@@ -306,11 +375,12 @@ async function symbolPart(core: Core, userId: string, w: idb.WatchRow, src: Sour
   for (const l of levels) {
     const id = LEVEL_IDS[l.kind];
     if (figures[`${p}_${id}`]) continue; // the first of a kind (LEVEL_ORDER)
-    put(id, l.price, money, mine!);
+    // DD 1612: a stop is its symbol's line (if-then's if and a risk may hold the close to it)
+    put(id, l.price, l.kind === "stop" ? { ...money, of: `${p}_close` } : money, mine!);
     if (l.kind === "buyZone") put("buyzone_hi", l.hi, money, mine!);
   }
   const stop = levels.find((l) => l.kind === "stop");
-  if (stop) put("stop_gap", (stop.price / last.c - 1) * 100, { format: "pct", digits: 1 }, mine!);
+  if (stop) put("stop_gap", (stop.price / last.c - 1) * 100, { format: "gap", digits: 1 }, mine!);
 
   const asOf = w.market === "US" ? etToEpoch(day, 16, 0) : kstToEpochDay(day, 15, 30);
   const sourceName = SOURCE_TABLE[got.source].name;

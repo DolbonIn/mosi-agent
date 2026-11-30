@@ -309,6 +309,11 @@ export interface ToolDef<A = Record<string, unknown>> {
   /** this tool's result cap for the model (1–24 KB; default the runner's 6 KB): a page reader needs more */
   maxResultBytes?: number;
   /**
+   * the chip line of a call of this tool whose arguments are broken (not JSON, or a required one missing), the tool not
+   * run; default 도구 호출 오류. A tool whose arguments are long drafts says the draft is being fixed (team-lead 1339 D)
+   */
+  badArgsSummary?: string;
+  /**
    * sys_file_read only: its result carries up to FILE_READ_CALL_CHARS characters of a file, so its cap is
    * FILE_RESULT_MAX_BYTES (maxResultBytes is ignored)
    */

@@ -52,8 +52,11 @@ export interface HeroSlide extends SlideBase {
 }
 export interface Numbers3Slide extends SlideBase {
   kind: "numbers3";
-  /** exactly three: a figure id, a label ≤10, a note ≤30 */
-  items: { ref: string; label: string; note: string }[];
+  /**
+   * exactly three: a figure id, its label, a note ≤30. A named figure's label is its name (team-lead 1339): left empty,
+   * the server writes it; written, it is the name to the letter. A figure without a name (the fixtures') takes a label ≤10
+   */
+  items: { ref: string; label?: string; note: string }[];
 }
 export interface SignalBoardSlide extends SlideBase {
   kind: "signal-board";
@@ -186,7 +189,8 @@ export interface DeckSource {
 export interface DeckFigure {
   value: number | null;
   /** pm: an expected move, ±2.0%; spread: a spread's level, 3.76%p (pp is a change, +0.12%p) */
-  format: "usd" | "krw" | "index" | "rate" | "pct" | "pp" | "spread" | "count" | "multiple" | "pm";
+  /** gap: the distance from a close to a level in words, 25.0% 아래 / 3.0% 위 (team-lead 1309: never a minus sign) */
+  format: "usd" | "krw" | "index" | "rate" | "pct" | "pp" | "spread" | "count" | "multiple" | "pm" | "gap";
   digits?: number;
   /** count: the unit written after the number (조, 억원, 명) */
   unit?: string;
@@ -198,6 +202,15 @@ export interface DeckFigure {
   source: string;
   /** another source's value for the same thing (the data layer marked a conflict): written beside it (B-2) */
   conflict?: { value: number; source: string };
+  /** the app's name for it (DD 1309-b 3): the menu gives it, so the deck says what the app says */
+  name?: string;
+  /** a stage rule's number: only these go in a risk's thresholdRef (DD 1309-b 4) */
+  role?: "threshold";
+  /**
+   * a line's figure: for a threshold or a rule's 200-day line, the id of what it measures, when that figure is in the
+   * data; a risk's thresholdRef is a line of its own ref (team-lead 1443 b, 1456)
+   */
+  of?: string;
 }
 
 /** a stage as the 투자 screen says it (escapeHead, recoveryHead): 탈출 2단계 and 경계, or 탈출 최소 2단계 and why */

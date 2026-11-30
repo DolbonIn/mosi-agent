@@ -38,7 +38,8 @@ export const DECK_DAY_CAP_SENTENCE = `심층판은 하루에 ${COUNT_WORD[DECK_D
 /** the tool's line when a job starts (deck-3b s2) */
 export const DECK_STARTED = "심층판을 만들기 시작했어요. 다 되면 여기서 바로 열 수 있어요.";
 /** deck_invalid's sentence (the tool passes it alone on the turn's second) */
-export const DECK_INVALID = "심층판 초안이 검사를 통과하지 못해서 만들지 못했어요.";
+/** DD 1612, team-lead 1613: a fact and what asking again does — no apology, no promise (a draft that fails starts no job, so it is none of the day's three) */
+export const DECK_INVALID = "심층판 초안이 검사를 통과하지 못해서 이번에는 만들지 못했어요. 다시 말해 주면 새로 만들어요.";
 export const RESTART_FAIL = "서버가 다시 시작되어서 심층판을 만들지 못했어요.";
 /** anything else thrown while building or storing (Chrome out of time, a page error, a file not written): DD 1026 */
 export const JOB_FAIL = "문제가 생겨서 심층판을 만들지 못했어요.";
@@ -66,10 +67,14 @@ export interface DeckMenu {
   name: string;
   kinds: DeckKind[];
   limits: { slides: [number, number]; sections: [number, number]; summaryLines: [number, number]; summaryChars: number };
-  figures: { id: string; text: string; asOf: string; source: string }[];
+  /** name: the app's word for it, which the deck writes as it is; role threshold: what a risk's thresholdRef takes */
+  figures: { id: string; name?: string; role?: "threshold"; of?: string; text: string; asOf: string; source: string }[];
   words: Record<string, string>;
-  /** the condition ids a gauges note may name, per focus (the unmet ones the next stage counts) */
-  conditions: { escape: string[]; recovery: string[] };
+  /**
+   * the condition ids a gauges note may name, per focus: the ones not met yet that the next stage counts (team-lead 1609:
+   * real-4 read a key named conditions as the met ones)
+   */
+  notMetForNextStage: { escape: string[]; recovery: string[] };
   sources: { key: string; name: string; grade: string }[];
   /** level-chart's symbols */
   charts: string[];
@@ -186,7 +191,9 @@ export class DeckJobs {
     const got = await deckSnapshot(core, o.userId, o.kind, o.symbol, core.now());
     if (!got.ok) return refusal(got.code, got.sentence);
     const snap = got.snap;
-    const fails = specFails(o.spec, snap);
+    // team-lead 1339 A: the person's own name is looked for in every text (never written into a fail)
+    const me = core.db.userById(o.userId);
+    const fails = specFails(o.spec, snap, me ? [me.display_name] : []);
     if (fails.length) return { ok: false, code: "deck_invalid", sentence: DECK_INVALID, fails: fails.map((f) => ({ ...(f.n ? { slide: f.n } : {}), rule: f.rule, what: f.what })) };
     // nothing awaits from here to the insert: two requests cannot both pass the guards
     const now = core.now();
@@ -430,10 +437,13 @@ export class DeckJobs {
   }
 }
 
+/** DD 1352: a summary line ends as a sentence does; the server adds the period a line left out */
+export const stopped = (line: string): string => (!line.trim() || /[.?!]$/.test(line.trimEnd()) ? line : `${line.trimEnd()}.`);
+
 /** the card for a row (DD 0153 D, 0154): what each state shows */
 export function cardOf(r: DeckRow): InvestDeckCard {
   const base = { type: "invest_deck" as const, deckId: r.id, name: r.name };
-  const summary = safeJson<string[]>(r.summary_json, []);
+  const summary = safeJson<string[]>(r.summary_json, []).map((l) => stopped(String(l)));
   if (r.state === "making") return { ...base, state: "making", progress: { done: r.done, total: r.slides } };
   if (r.state === "failed") return { ...base, state: "failed", failReason: r.fail_reason ?? JOB_FAIL, summary, ...(r.retry ? { retry: true as const } : {}), foot: r.foot };
   if (r.pdf_deleted || !r.attachment_id) return { ...base, state: "ready", meta: PDF_DELETED_META, summary, foot: r.foot };
@@ -441,7 +451,7 @@ export function cardOf(r: DeckRow): InvestDeckCard {
 }
 
 /** the slide JSON against this deck's data: the kinds it may use, then validateDeck */
-function specFails(spec: unknown, snap: Snapshot): DeckFail[] {
+function specFails(spec: unknown, snap: Snapshot, personNames: readonly string[] = []): DeckFail[] {
   if (!spec || typeof spec !== "object" || Array.isArray(spec)) return [{ rule: "schema", what: "spec은 sections, summary, slides가 든 객체예요" }];
   const s = spec as DeckSpec;
   const out: DeckFail[] = [];
@@ -450,7 +460,7 @@ function specFails(spec: unknown, snap: Snapshot): DeckFail[] {
       const k = (x as { kind?: unknown } | null)?.kind;
       if (typeof k === "string" && !(snap.kinds as readonly string[]).includes(k)) out.push({ n: i + 1, kind: k, rule: "schema", what: `이 심층판에서는 ${k} 장을 쓸 수 없어요` });
     });
-  return [...out, ...validateDeck(s, snap.data)];
+  return [...out, ...validateDeck(s, snap.data, { personNames })];
 }
 
 /** deckData's menu: a fixed set per kind (contract: at most 12 KB of JSON) */
@@ -463,9 +473,9 @@ export function menuOf(kind: DeckRequestKind, snap: Snapshot): DeckMenu {
     name: snap.name,
     kinds: snap.kinds,
     limits: { slides: [DECK_MIN, DECK_MAX], sections: [4, 8], summaryLines: [3, 5], summaryChars: 60 },
-    figures: Object.entries(d.figures).map(([id, f]) => ({ id, text: fill(`{${id}}`, d.figures).plain, asOf: f.asOf, source: f.source })),
+    figures: Object.entries(d.figures).map(([id, f]) => ({ id, ...(f.name ? { name: f.name } : {}), ...(f.role ? { role: f.role } : {}), ...(f.of ? { of: f.of } : {}), text: fill(`{${id}}`, d.figures).plain, asOf: f.asOf, source: f.source })),
     words: d.words ?? {},
-    conditions: { escape: d.stages?.noteIds.escape ?? [], recovery: d.stages?.noteIds.recovery ?? [] },
+    notMetForNextStage: { escape: d.stages?.noteIds.escape ?? [], recovery: d.stages?.noteIds.recovery ?? [] },
     sources: Object.entries(d.sources).map(([key, s]) => ({ key, name: s.name, grade: s.grade })),
     charts: snap.charts,
   };

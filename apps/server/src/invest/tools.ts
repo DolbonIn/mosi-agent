@@ -18,6 +18,10 @@ import { createEvent, listEvents } from "./events.ts";
 import { createForecast, proposeJudgement } from "./forecasts.ts";
 import { unsourced, writeLedger } from "./ledger.ts";
 import { createProposal, type ProposalArgs } from "./proposals.ts";
+import { DECK_INVALID, DECK_STARTED, type DeckMenu, type DeckRefusal } from "../deck/job.ts";
+import type { DeckRequestKind } from "../deck/data.ts";
+import { DECK_KINDS, type DeckKind } from "../deck/types.ts";
+import { DECK_MAX, DECK_MIN } from "../deck/validate.ts";
 import { money } from "./rules.ts";
 import { STAGES_OFF_AGAIN, stagesDetail } from "./stages.ts";
 import { SOURCE_TABLE } from "./sources.ts";
@@ -102,7 +106,53 @@ export const INVEST_WHERE_NOTE =
 /** the system prompt's invest line: INVEST_WHERE_NOTE for someone without the invest tools, else null */
 export const investPromptNote = (core: Core, userId: string): string | null => (usesInvest(core, userId) ? null : INVEST_WHERE_NOTE);
 
-export function investTools(core: Core, userId: string | undefined): ToolDef[] {
+/**
+ * deck-3b s2: each slide kind's fields as the model writes them (types.ts; the limits are validate.ts modelTexts', a test
+ * holds them together). Structure only, no sample words. Sent with the menu, for the kinds that deck may use.
+ */
+export const DECK_SHAPES: Readonly<Partial<Record<DeckKind, string>>> = {
+  hero: "the first slide, no section: lead ≤80; highlight? (a part of the headline or the lead); mark? (boolean, only with highlight)",
+  numbers3:
+    "items: exactly 3 of {ref: a figure id whose name is 15 characters or fewer, in no other numbers3 and none a server-drawn slide of the deck shows; label: left empty (the server writes the figure's name) or that name exactly; note ≤30, never empty}",
+  "signal-board": "one in the deck; note ≤40; its texts never name a stage or a count it draws (the board itself is the server's)",
+  table: "columns: 2 to 6 of {key, label ≤10, unit?, align?: left|right}; rows: 1 to 6 of {<key>: a cell ≤24, a figure id in braces or words, never a source's name (the server writes the sources); every column's key in every row}; highlightRow? (an index into rows)",
+  grid11: "one in the deck; nothing more, and its texts never name a count it draws (the server draws the 11 indicators)",
+  gauges: "focus: escape|recovery, one per focus; note ≤40; its kicker, headline and note name only the condition ids it draws (escape A1–A8, recovery R1–R6); its note names ids only from the menu's notMetForNextStage for its focus, as ones to watch, never as met: those are not met yet, and which rows are met the slide draws; its texts never name a stage or a count it draws",
+  "level-chart": "symbol: one of charts, one per symbol; note ≤40",
+  scenarios: "cols: exactly 3 of {name ≤12, triggers: 1 to 3 of ≤30, each a condition: a figure id in braces only if it is a line (role threshold, or a figure with of: a 200-day line, a stop), never a reading or a word}",
+  timeline: "nothing more (the server draws the events)",
+  risks: "items: 3 to 5 of {text ≤40, ref: a figure id some line of the menu is of (none, no risk item), thresholdRef: the id of a line whose of is this ref (a threshold or a 200-day line)}",
+  "if-then": "rows: ≤6 of {if ≤30, then ≤30, basis ≤30}; if names a figure id in braces only if it is a line (role threshold, or a figure with of: a 200-day line, a stop), never a reading: a reading goes in basis; then ends in 관찰 or 검토, never another verb and never advice",
+  appendix: "as table, but columns 2 to 5 and rows 1 to 10",
+  sources: "one in the deck; nothing more (the server lists the sources)",
+  disclaimer: "the last slide, no section: playbook: false",
+};
+
+/** every slide's own fields (DECK_SHAPES has the rest) */
+export const DECK_SLIDE_BASE = "every slide: kind; section (one of sections; hero and disclaimer have none); kicker ≤16; headline ≤30; every field its shape names is required and none is empty, except a field marked ?, a numbers3 label and a table cell";
+
+/**
+ * what the model reads with the menu: write from it alone (no sample lines: no-sample-lines-in-model-notes). real-1
+ * (11-30 13:02): the model wrote 17 slides and a stage number and counts in digits, and named figures its own way
+ * (DD 1309-b 3), so the count, the digits and the names are spelled out here; a name keeps its digits (DD 1315), and no
+ * person's name goes in a deck (DD 1309-b, team-lead 1309). real-2: slides said again what a board drew (DD 1345 F1)
+ */
+export const DECK_MENU_NOTE = `Write the deck from this menu alone: ${DECK_MIN} to ${DECK_MAX} slides (count them before you call), hero first and disclaimer last, sections and summary within their limits, only the kinds listed with their fields. No kind is more than a quarter of the slides (6 of 24, 7 of 28), nor are appendix and sources together; no three slides in a row are one kind (appendix aside); the deck uses at least 8 kinds, puts a numbers3 among its first three slides and has a risks slide. Tab names are distinct, each at most 8 characters and all of them at most 45 together. Every text is in the polite style whose sentences end in -yo, never one that ends in -da; a slide has at most two sentences over 40 characters; no emoji, no exclamation mark, no intensifying adverb or hype word, and no advice to buy or sell. Never write a value in digits, in any field: not a reading, a change, a stage, a count or a level. A value is a figure id in braces, a stage is a word from words in braces, and a count with no figure id is left out (boards, gauges and charts show their own numbers). A word in braces begins with its own first word: never write that word just before it. Call a figure by its name in the menu, written exactly as it is there, digits and all, and never by a name of your own; a ticker and a period word (a tenor, a window, a moving average) are written as they are too. No person's name anywhere in the deck. Say each thing once: no text names what a server-drawn slide of the deck draws, and a figure is a numbers3 number at most once. No text says whether a condition is met (the gauges slides draw it), and no table or appendix row is a condition's state. Then call invest_report again with the same kind and symbol and sections, summary and slides. Tell the person nothing about the menu.`;
+/** a server sentence the model passes on as it is */
+export const DECK_RELAY_NOTE = "Say data.sentence as given, once, and stop: offer no other way, and promise nothing for later.";
+/** after a start: the card shows the deck being made */
+export const DECK_STARTED_NOTE = "Say data.sentence as given, once. The card shows the deck as it is made: do not describe its slides or its numbers.";
+/**
+ * the turn's first and second deck_invalid: the fails to fix and the tries left (team-lead 1309: the third draft is the
+ * last; 1609: real-4 stopped after two and promised a try it never made) and what to say if the turn ends with no deck
+ */
+export const deckFixNote = (left: 1 | 2): string =>
+  `Fix exactly what fails names (slide is 1-based) and send the whole deck again, every slide in place: hero first and only once, disclaimer last with playbook false, ${DECK_MIN} to ${DECK_MAX} slides, any slide you add before the disclaimer and none a second copy of one the server draws. ${left === 2 ? "Two tries are" : "One try is"} left in this turn: send the fixed deck now, before any reply to the person; a deck that fails a third time is not made. Tell the person nothing about the fails. If the turn ends with no deck made, say ifNotMade as given, once, and nothing more: no apology, no promise.`;
+
+/** the tool's chip line for a refusal or a fix (the person sees chips) */
+const DECK_FIX_SUMMARY = "심층판 초안을 고치고 있어요";
+
+export function investTools(core: Core, userId: string | undefined, o: { person?: boolean } = {}): ToolDef[] {
   if (!userId || !usesInvest(core, userId)) return [];
   const hub = core.invest;
   /** this turn's invest_technicals answers by symbol: a proposal's "technicals" basis rests only on one of these */
@@ -360,5 +410,65 @@ export function investTools(core: Core, userId: string | undefined): ToolDef[] {
       }, "제안을 만들지 못했어요"),
   };
 
-  return [watchList, snapshot, technicalsTool, ledgerAdd, forecastAdd, forecastJudge, events, eventAdd, propose] as ToolDef[];
+  /** this turn's menus by kind and symbol (a spec only after its menu) and its deck_invalid answers (the third: the sentence) */
+  const menus = new Set<string>();
+  let invalids = 0;
+  const report: ToolDef<{ kind: DeckRequestKind; symbol?: string; sections?: unknown; summary?: unknown; slides?: unknown }> = {
+    name: "invest_report",
+    description:
+      "Makes the person's 심층판: a PDF deck of 24–30 slides, kept in 보관함. Only when they ask for one (심층판, a PDF report, a deck) in this turn; never on your own. kind \"daily\" is the day's market, kind \"symbol\" one of their watched symbols. First call with kind (and symbol) alone: it gives the menu (figure ids with their names and text, the server's words, condition ids, source keys, the slide kinds this deck may use with their fields, the limits) or data.sentence saying why there is none. Then write the deck from that menu and call again with sections, summary and slides. The server checks them, starts the deck and shows its card; the deck is made after the turn ends. Not in a call.",
+    parameters: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["daily", "symbol"] },
+        symbol: { type: "string", description: "a watched symbol, with kind symbol" },
+        sections: { type: "array", description: "the second call: 4–8 tab names", items: { type: "string" } },
+        summary: { type: "array", description: "the second call: 3–5 lines ≤60, figure ids in braces", items: { type: "string" } },
+        slides: {
+          type: "array",
+          description: "the second call: 24–30 slides, each with the fields the menu's shapes give for its kind",
+          items: {
+            type: "object",
+            properties: { kind: { type: "string", enum: [...DECK_KINDS] }, section: str, kicker: str, headline: str },
+            required: ["kind", "kicker", "headline"],
+          },
+        },
+      },
+      required: ["kind"],
+      additionalProperties: false,
+    },
+    icon: "chart",
+    title: (a) => `${a.kind === "symbol" ? `${String(a.symbol ?? "").toUpperCase()} ` : "일일 "}심층판 ${a.slides === undefined ? "자료 확인" : "만들기"}`,
+    maxResultBytes: 16 * 1024,
+    // team-lead 1339 D: a draft that is no JSON never reaches run(), so it is not one of the turn's three
+    badArgsSummary: "심층판 초안을 고치고 있어요",
+    async run(a, ctx) {
+      if (ctx.mode === "voice") return { ok: false, summary: "통화 중에는 심층판을 만들 수 없어요", data: { error: "voice", note: "A deck cannot be made or shown in a call. Offer to make it in chat." } };
+      const kind = a.kind === "symbol" ? "symbol" : a.kind === "daily" ? "daily" : null;
+      if (!kind) return { ok: false, summary: "심층판 종류를 확인하지 못했어요", data: { error: "bad_kind", note: 'kind is "daily" or "symbol".' } };
+      const symbol = kind === "symbol" ? (normalizeSymbol(a.symbol) ?? undefined) : undefined;
+      if (kind === "symbol" && !symbol) return { ok: false, summary: "종목 기호를 확인하지 못했어요", data: { error: "unknown_symbol", note: "kind symbol needs one of the watched symbols." } };
+      const key = `${kind}:${symbol ?? ""}`;
+      const refused = (r: DeckRefusal): ToolResult => ({ ok: false, summary: r.sentence, data: { error: r.code, sentence: r.sentence, note: DECK_RELAY_NOTE } });
+      if (a.slides === undefined && a.sections === undefined && a.summary === undefined) {
+        const m: DeckMenu | DeckRefusal = await hub.decks.deckData(ctx.userId, kind, symbol);
+        if (!m.ok) return refused(m);
+        menus.add(key);
+        const shapes = Object.fromEntries(m.kinds.map((k) => [k, DECK_SHAPES[k] ?? ""]));
+        return { ok: true, summary: `${m.name} 자료를 받았어요`, data: { menu: m, slide: DECK_SLIDE_BASE, shapes, note: DECK_MENU_NOTE } };
+      }
+      if (!menus.has(key)) return { ok: false, summary: DECK_FIX_SUMMARY, data: { error: "menu_first", note: "First call invest_report in this turn with the same kind and symbol alone, and write the deck from its menu." } };
+      const spec = { sections: a.sections, summary: a.summary, slides: a.slides };
+      const got = await hub.decks.startDeck({ userId: ctx.userId, threadId: ctx.threadId, kind, symbol, spec });
+      if (got.ok) return { ok: true, summary: DECK_STARTED, card: got.card, data: { deckId: got.deckId, sentence: DECK_STARTED, note: DECK_STARTED_NOTE } };
+      if (got.code !== "deck_invalid") return refused(got);
+      // team-lead 1309 (after real-1, where the one fix brought new fails): the turn's first two give the fails, the
+      // third the sentence alone; a draft that fails starts nothing, so none counts toward the day's three
+      invalids++;
+      if (invalids >= 3) return refused({ ok: false, code: "deck_invalid", sentence: DECK_INVALID });
+      return { ok: false, summary: DECK_FIX_SUMMARY, data: { error: "deck_invalid", fails: got.fails ?? [], note: deckFixNote(invalids === 1 ? 2 : 1), ifNotMade: DECK_INVALID } };
+    },
+  };
+
+  return [watchList, snapshot, technicalsTool, ledgerAdd, forecastAdd, forecastJudge, events, eventAdd, propose, ...(o.person ? [report] : [])] as ToolDef[];
 }

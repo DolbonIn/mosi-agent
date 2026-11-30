@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import type { AgentEvent } from "@pickle/protocol";
-import { FILE_RESULT_MAX_BYTES, LlmClient, UpstreamError, createRunTurn, partialOutcome, repairHistory, systemTools, type LlmMessage, type ToolDef, type TurnInput, type TurnOutcome } from "../src/index.ts";
+import { DEFAULT_MAX_STEPS, FILE_RESULT_MAX_BYTES, LlmClient, UpstreamError, createRunTurn, partialOutcome, repairHistory, systemTools, type LlmMessage, type ToolDef, type TurnInput, type TurnOutcome } from "../src/index.ts";
 import { fakeCtx, fakeStore, startMockLlm } from "./mock-llm.ts";
 
 const KEY = "sk-loop-SECRET-0123456789abcdefXYZ";
@@ -418,6 +418,60 @@ test("invalid tool arguments become an error result the model can react to", asy
   const toolMsg = mock.requests[1]!.body.messages.find((m) => m.role === "tool")!;
   expect(JSON.parse(toolMsg.content as string)).toMatchObject({ ok: false });
   expect(toolMsg.content).toContain("invalid JSON");
+});
+
+/** a tool whose arguments are long drafts (invest_report's kind): its own chip line for a broken call (team-lead 1339 D) */
+const draft: ToolDef<{ kind: string }> = {
+  name: "k_draft",
+  description: "takes a long draft",
+  parameters: { type: "object", properties: { kind: { type: "string" }, slides: { type: "array", items: { type: "object", properties: {} } } }, required: ["kind"] },
+  icon: "chart",
+  title: () => "초안 보내기",
+  badArgsSummary: "초안을 고치고 있어요",
+  async run() {
+    log.push("draft");
+    return { ok: true, summary: "받았어요" };
+  },
+};
+
+test("a tool's badArgsSummary is its broken call's chip (not JSON, or a required argument missing), the tool not run; another tool's stays 도구 호출 오류", async () => {
+  mock.script.push(
+    {
+      toolCalls: [
+        { id: "d1", name: "k_draft", args: '{"kind": "daily", "slides": [{"kicker": "S&P500")}]}' },
+        { id: "d2", name: "k_draft", args: '{"slides": []}' },
+        { id: "w1", name: "k_weather", args: '{"city": 서울' },
+      ],
+    },
+    { text: ["다시 보낼게요"] },
+  );
+  const { outcome, events } = await turn({ tools: [...TOOLS, draft] as ToolDef[] });
+  expect(log).toEqual([]);
+  expect(outcome.tools.map((t) => [t.id, t.state, t.summary])).toEqual([
+    ["d1", "error", "초안을 고치고 있어요"],
+    ["d2", "error", "초안을 고치고 있어요"],
+    ["w1", "error", "도구 호출 오류"],
+  ]);
+  const shown = events.flatMap((e) => (e.type === "tool" && e.tool.state === "error" ? [`${e.tool.id} ${e.tool.summary}`] : []));
+  expect(shown).toEqual(["d1 초안을 고치고 있어요", "d2 초안을 고치고 있어요", "w1 도구 호출 오류"]);
+  // the model still reads why: the parse error and the missing argument
+  const toolMsgs = mock.requests[1]!.body.messages.filter((m) => m.role === "tool").map((m) => m.content as string);
+  expect(toolMsgs[0]).toContain("invalid JSON");
+  expect(toolMsgs[1]).toContain("missing required argument(s): kind");
+});
+
+test("the default step budget (8) ends a turn of endless broken drafts: eight calls with tools, a ninth without, nothing run", async () => {
+  expect(DEFAULT_MAX_STEPS).toBe(8);
+  mock.fallback = { toolCalls: [{ name: "k_draft", args: '{"kind": "daily", "slides": [' }] };
+  mock.script.push(...Array.from({ length: DEFAULT_MAX_STEPS }, () => ({ toolCalls: [{ name: "k_draft", args: '{"kind": "daily", "slides": [' }] })), () => ({ text: ["초안을 끝내지 못했어요."] }));
+  const { outcome } = await turn({ tools: [...TOOLS, draft] as ToolDef[] });
+  expect(log).toEqual([]);
+  expect(mock.requests).toHaveLength(DEFAULT_MAX_STEPS + 1);
+  expect(mock.requests.slice(0, DEFAULT_MAX_STEPS).every((r) => r.body.tool_choice !== "none")).toBe(true);
+  expect(mock.requests.at(-1)!.body.tool_choice).toBe("none");
+  expect(outcome.tools).toHaveLength(DEFAULT_MAX_STEPS);
+  expect(outcome.tools.every((t) => t.state === "error" && t.summary === "초안을 고치고 있어요")).toBe(true);
+  expect(outcome.text).toBe("초안을 끝내지 못했어요.");
 });
 
 test("missing required args and unknown tools are reported, not thrown", async () => {

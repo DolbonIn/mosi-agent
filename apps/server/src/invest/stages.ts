@@ -513,7 +513,12 @@ function figureText(id: string, f: Fig): string {
     case "D1":
       return join(hyp(f.hy), f.fromLow != null ? `6개월 최저보다 ${p2(f.fromLow)}` : null);
     case "R2":
-      return join(hyp(f.hy), f.offHigh20 != null ? `20거래일 최고보다 ${num(f.offHigh20 as number, 2)}%p 좁음` : null, f.fromLow != null ? `6개월 최저보다 ${p2(f.fromLow)}` : null);
+      // DD 1455: no direction word on a zero (0.00%p 좁음 says a move that did not happen)
+      return join(
+        hyp(f.hy),
+        f.offHigh20 == null ? null : Math.round(Number(f.offHigh20) * 100) === 0 ? "20거래일 최고와 같음" : `20거래일 최고보다 ${num(f.offHigh20 as number, 2)}%p 좁음`,
+        f.fromLow != null ? `6개월 최저보다 ${p2(f.fromLow)}` : null,
+      );
     case "A2":
     case "D2":
     case "R1":

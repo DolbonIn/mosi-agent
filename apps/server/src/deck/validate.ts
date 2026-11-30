@@ -1,12 +1,24 @@
 /**
  * The checks the slide JSON must pass before a page is drawn (DD 1935 §5-2 limits, §5-3 rows that JSON can decide, B-2).
- * A broken rule goes back to the model once with these words (§5-2: one rewrite at most); the DOM checks (font sizes,
+ * A broken rule goes back to the model with these words (§5-2 said one rewrite; team-lead 1309 gives the model's tool two,
+ * the third draft is the last); the DOM checks (font sizes,
  * overlaps, clipping) come after rendering. Every text of the model's is counted as read, with its figures filled.
  */
 import { textW, type LevelKind } from "@pickle/quant";
 import { chars, fill, isSentence, lintModelText, REF_RE } from "./text";
 import { DECK_KINDS, GRADES, type DeckData, type DeckFail, type DeckSpec, type Slide } from "./types";
 
+/**
+ * DD 1345 F1: what a server-drawn slide draws — its texts never name these, and no numbers3 takes them when the deck
+ * has that slide (the stage board and the gauges draw the stages and the met counts, the grid the core counts)
+ */
+export const DRAWN_IDS: Readonly<Record<string, readonly string[]>> = {
+  "signal-board": ["escape_label", "recovery_label", "worse_met", "severe_met", "recover_met"],
+  gauges: ["escape_label", "recovery_label", "worse_met", "severe_met", "recover_met"],
+  grid11: ["core_risk", "core_caution", "core_normal", "core_unknown"],
+};
+/** team-lead 1339 (가): a numbers3 figure's name is its label, on one line of the 368 px column at 19 px bold */
+export const N3_NAME_MAX = 15;
 export const DECK_MIN = 24;
 export const DECK_MAX = 30;
 export const TABLE_ROWS = 6;
@@ -40,9 +52,11 @@ export function noteNames(note: string, focus: "escape" | "severe" | "recovery",
   const line = focus === "recovery" ? st.next.recovery : st.next.escape;
   const allowed = new Set(focus === "recovery" ? st.noteIds.recovery : st.noteIds.escape);
   const all = [...st.conditions.escape, ...st.conditions.severe, ...st.conditions.recovery];
+  // a row the slide does not draw is B2-rows' (team-lead 1456)
+  const drawn = new Set(st.conditions[focus].map((c) => c.id));
   const out: string[] = [];
   for (const id of new Set(note.match(COND_ID) ?? [])) {
-    if (allowed.has(id)) continue;
+    if (allowed.has(id) || !drawn.has(id)) continue;
     const c = all.find((x) => x.id === id);
     if (!c) out.push(`note가 부르는 ${id}는 없는 조건이에요`);
     else if (c.status === "unknown") out.push(`note가 부르는 ${id}는 확인 불가라서 부르지 않아요`);
@@ -52,24 +66,53 @@ export function noteNames(note: string, focus: "escape" | "severe" | "recovery",
   return out;
 }
 
+/**
+ * DD 1612, team-lead 1613: the deck speaks 해요체 — a sentence that ends in 다 (해라체, 합쇼체: 이르다, 가른다, 합니다) is
+ * a fail; a noun or a particle that ends in 다 (과다, 바다, 보다, 마다) is not a sentence end
+ */
+const VOICE_OK = /(?:과다|바다|보다|마다)$/;
+export function voiceEnd(text: string): string | null {
+  for (const sentence of String(text ?? "").split(/[.?!…]+/)) {
+    const last = (sentence.trim().split(/\s+/).at(-1) ?? "").replace(/[^가-힣]+$/, "");
+    if (/다$/.test(last) && !VOICE_OK.test(last)) return last;
+  }
+  return null;
+}
+
+/** the condition rows a text names: A/D/R and a number, a range (D1~D5, A1–A8) spread out (DD 1455) */
+const ROW_RE = /(?<![A-Za-z0-9])([ADR])(\d{1,2})(?:\s*[~∼〜–—-]\s*([ADR])?(\d{1,2}))?(?![0-9])/g;
+export function rowTokens(text: string): { text: string; ids: string[] }[] {
+  return [...text.matchAll(ROW_RE)].map((m) => {
+    const [all, l, a, l2, b] = m as unknown as [string, string, string, string | undefined, string | undefined];
+    if (b === undefined) return { text: all, ids: [`${l}${a}`] };
+    const lo = Number(a);
+    const hi = Number(b);
+    if ((l2 && l2 !== l) || hi < lo || hi - lo > 20) return { text: all, ids: [`${l}${a}`, `${l2 ?? l}${b}`] };
+    return { text: all, ids: Array.from({ length: hi - lo + 1 }, (_, i) => `${l}${lo + i}`) };
+  });
+}
+
 /** every text the model wrote on a slide, with its limit (DD 1935 §5-2) */
 export function modelTexts(s: Slide): ModelText[] {
   const out: ModelText[] = [
     { field: "kicker", text: s.kicker, max: 16 },
     { field: "headline", text: s.headline, max: 30 },
   ];
+  // real-3: a field the model must write is listed even when missing, so validateDeck says it is empty (render needs it)
   const add = (field: string, text: unknown, max: number) => {
-    if (typeof text === "string") out.push({ field, text, max });
+    out.push({ field, text: text as string, max });
+  };
+  // a table cell may be left out (an empty cell); one that is there is listed, text or not
+  const cell = (field: string, text: unknown, max: number) => {
+    if (text !== undefined && text !== null) out.push({ field, text: text as string, max });
   };
   switch (s.kind) {
     case "hero":
       add("lead", s.lead, 80);
       break;
     case "numbers3":
-      (s.items ?? []).forEach((it, i) => {
-        add(`items[${i}].label`, it.label, 10);
-        add(`items[${i}].note`, it.note, 30);
-      });
+      // the label is checked in validateDeck's numbers3 case: it is the figure's name, or for a figure without one ≤10
+      (s.items ?? []).forEach((it, i) => add(`items[${i}].note`, it.note, 30));
       break;
     case "signal-board":
     case "gauges":
@@ -86,7 +129,7 @@ export function modelTexts(s: Slide): ModelText[] {
     case "table":
     case "appendix":
       (s.columns ?? []).forEach((c, i) => add(`columns[${i}].label`, c.label, 10));
-      (s.rows ?? []).forEach((r, i) => Object.entries(r ?? {}).forEach(([k, v]) => add(`rows[${i}].${k}`, v, 24)));
+      (s.rows ?? []).forEach((r, i) => Object.entries(r ?? {}).forEach(([k, v]) => cell(`rows[${i}].${k}`, v, 24)));
       break;
     case "roe-pbr":
     case "flows":
@@ -144,7 +187,7 @@ export function presentCaptures(s: Slide, data: DeckData): { assetId: string; ca
   return s.kind === "issue+capture" ? (s.captures ?? []).filter((c) => data.captures[c.assetId]) : [];
 }
 
-export function validateDeck(spec: DeckSpec, data: DeckData): DeckFail[] {
+export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: readonly string[] } = {}): DeckFail[] {
   const fails: DeckFail[] = [];
   const fail = (rule: string, what: string, n?: number, kind?: string) => fails.push({ ...(n ? { n } : {}), ...(kind ? { kind } : {}), rule, what });
   if (!spec || !Array.isArray(spec.slides) || !Array.isArray(spec.sections) || !Array.isArray(spec.summary)) {
@@ -152,6 +195,36 @@ export function validateDeck(spec: DeckSpec, data: DeckData): DeckFail[] {
     return fails;
   }
   const words = data.words ?? {};
+  // team-lead 1339 A: the person's name is in no text (real-2's disclaimer had it past the note); spaces are left out on
+  // both sides, so 하늘님, 하늘 님 and a padded name are all found; a fail never repeats the name
+  const squeeze = (x: string) => x.replace(/\s+/g, "").toLowerCase();
+  // team-lead 1418: where the name lies inside one of the menu's own words in a text (a figure's name, a stage word),
+  // that place is not the person's name (no deck could leave it out); every other place is looked at
+  const vocab = [...new Set([...Object.values(data.figures).map((f) => f.name ?? ""), ...Object.values(words)].map(squeeze).filter(Boolean))];
+  const people = (o.personNames ?? []).map(squeeze).filter((x) => chars(x) >= 2);
+  const placesOf = (t: string, w: string): number[] => {
+    const out: number[] = [];
+    for (let i = t.indexOf(w); i >= 0; i = t.indexOf(w, i + 1)) out.push(i);
+    return out;
+  };
+  const named = (text: string): boolean => {
+    if (!people.length) return false;
+    const t = squeeze(text);
+    const menu = vocab.flatMap((w) => placesOf(t, w).map((i) => [i, i + w.length] as const));
+    return people.some((p) => placesOf(t, p).some((i) => !menu.some(([a, b]) => a <= i && i + p.length <= b)));
+  };
+  // DD 1345 F5: the server writes the sources; a cell that only names one says it twice
+  const sourceNames = new Set(Object.entries(data.sources ?? {}).flatMap(([k, v]) => [k, v.name, v.name.replace(/\s*\(.*\)$/, "")]).map(squeeze).filter(Boolean));
+  const refsOf = (text: string) => [...String(text ?? "").matchAll(REF_RE)].map((m) => m[1]!);
+  // team-lead 1339 B: a word in braces begins with its own head (탈출 3단계 방어 준비); after that head it says it twice
+  const doubled = (text: string): string[] =>
+    [...text.matchAll(REF_RE)].flatMap((m) => {
+      const head = (words[m[1]!] ?? "").trim().split(/\s+/)[0];
+      if (!head) return [];
+      const before = text.slice(0, m.index).replace(/\s+$/, "");
+      // DD 1455: 탈출 단계는 {escape_label} too
+      return new RegExp(`(^|[^가-힣])${head.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\s*단계)?(은|는|이|가|도|의|:)?$`).test(before) ? [`{${m[1]}} 앞의 "${head}": 같은 낱말이 두 번이에요(빼요)`] : [];
+    });
 
   // sections (tabs) and the summary lines
   if (!count(spec.sections, 4, 8)) fail("schema", `sections는 4–8개예요(지금 ${spec.sections.length}개)`);
@@ -161,6 +234,7 @@ export function validateDeck(spec: DeckSpec, data: DeckData): DeckFail[] {
     else {
       if (chars(name) > 8) fail("limit", `sections[${i}] "${name}"은 8자까지예요`);
       for (const f of lintModelText(name)) fail(f.rule, `sections[${i}]: ${f.what}`);
+      if (named(name)) fail("B2-person", `sections[${i}]: 사람 이름은 쓰지 않아요`);
     }
   });
   const tabsW = spec.sections.reduce((w, x) => w + textW(String(x ?? ""), 19), 0) + 28 * Math.max(0, spec.sections.length - 1);
@@ -171,13 +245,24 @@ export function validateDeck(spec: DeckSpec, data: DeckData): DeckFail[] {
     if (f.missing.length) fail("schema", `summary[${i}]: 없는 데이터 id ${f.missing.map((m) => `{${m}}`).join(", ")}`);
     if (chars(f.plain) > 60) fail("limit", `summary[${i}]는 60자까지예요(지금 ${chars(f.plain)}자)`);
     for (const x of lintModelText(String(line ?? ""))) fail(x.rule, `summary[${i}]: ${x.what}`);
+    const v = voiceEnd(String(line ?? ""));
+    if (v) fail("B2-voice", `summary[${i}]: 해요체로 써요("${v}")`);
+    if (named(String(line ?? ""))) fail("B2-person", `summary[${i}]: 사람 이름은 쓰지 않아요`);
+    for (const x of doubled(String(line ?? ""))) fail("B2-word", `summary[${i}]: ${x}`);
   });
 
   const slides = spec.slides;
   const N = slides.length;
-  if (N < DECK_MIN || N > DECK_MAX) fail("B2-pages", `장 수는 ${DECK_MIN}–${DECK_MAX}장이에요(지금 ${N}장)`);
+  // team-lead 1609: which way (real-4 sent 23 twice)
+  if (N < DECK_MIN || N > DECK_MAX) fail("B2-pages", `장 수는 ${DECK_MIN}–${DECK_MAX}장이에요(지금 ${N}장). ${N < DECK_MIN ? "장을 더해요" : "장을 빼요"}`);
   let captures = 0;
 
+  // DD 1345 F1 (b, c): the first slide that draws each id, and the numbers3 figures used so far
+  const drawnAt = new Map<string, number>();
+  slides.forEach((s, i) => {
+    for (const id of DRAWN_IDS[String(s?.kind)] ?? []) if (!drawnAt.has(id)) drawnAt.set(id, i + 1);
+  });
+  const n3Used = new Map<string, number>();
   slides.forEach((s, i) => {
     const n = i + 1;
     const kind = s?.kind;
@@ -193,6 +278,10 @@ export function validateDeck(spec: DeckSpec, data: DeckData): DeckFail[] {
     // the texts: limits, references, and what the model may not write
     let long = 0;
     for (const t of modelTexts(s)) {
+      if (t.text !== undefined && t.text !== null && typeof t.text !== "string") {
+        at("schema", `${t.field}는 글로 써요`);
+        continue;
+      }
       if (typeof t.text !== "string" || !t.text.trim()) {
         at("schema", `${t.field}가 비었어요`);
         continue;
@@ -203,6 +292,11 @@ export function validateDeck(spec: DeckSpec, data: DeckData): DeckFail[] {
       if (len > t.max) at("limit", `${t.field}는 ${t.max}자까지예요(지금 ${len}자)`);
       if (len > 40 && isSentence(f.plain)) long++;
       for (const x of lintModelText(t.text)) at(x.rule, `${t.field}: ${x.what}`);
+      const voice = voiceEnd(t.text);
+      if (voice) at("B2-voice", `${t.field}: 해요체로 써요("${voice}")`);
+      if (named(t.text)) at("B2-person", `${t.field}: 사람 이름은 쓰지 않아요`);
+      for (const x of doubled(t.text)) at("B2-word", `${t.field}: ${x}`);
+      for (const id of refsOf(t.text)) if ((DRAWN_IDS[kind] ?? []).includes(id)) at("B2-said", `${t.field}: {${id}}는 그림이 이미 보여요(빼요)`);
     }
     if (long >= 3) at("FA4-1", `40자가 넘는 문장이 ${long}개예요(2개까지)`);
     for (const r of slideRefs(s)) if (!data.figures[r.id]) at("schema", `${r.field}: 없는 데이터 id {${r.id}}`);
@@ -210,11 +304,33 @@ export function validateDeck(spec: DeckSpec, data: DeckData): DeckFail[] {
     // each kind's own shape, and the data it needs
     switch (s.kind) {
       case "hero":
-        if (s.highlight && !(s.headline.includes(s.highlight) || s.lead.includes(s.highlight))) at("schema", "highlight는 헤드라인이나 리드의 일부여야 해요");
+        if (s.highlight && !(String(s.headline ?? "").includes(s.highlight) || String(s.lead ?? "").includes(s.highlight))) at("schema", "highlight는 헤드라인이나 리드의 일부여야 해요");
         if (s.mark && !s.highlight) at("schema", "mark는 highlight를 둘러요(highlight가 없어요)");
         break;
       case "numbers3":
         if (!count(s.items, 3, 3)) at("schema", "items는 꼭 3개예요");
+        // team-lead 1339 (가), DD 1309-b 3: a named figure's label is its name — empty, the server writes it; written, the
+        // name to the letter; a name over N3_NAME_MAX is no numbers3 figure. A figure without a name: a label ≤10
+        (s.items ?? []).forEach((it, k) => {
+          const f = data.figures[it?.ref];
+          const label = typeof it?.label === "string" ? it.label : "";
+          if (label.trim() && named(label)) at("B2-person", `items[${k}].label: 사람 이름은 쓰지 않아요`);
+          const by = drawnAt.get(String(it?.ref));
+          if (by) at("B2-said", `items[${k}].ref {${it.ref}}는 ${by}장 그림이 이미 보여요`);
+          const used = n3Used.get(String(it?.ref));
+          if (used) at("B2-once", `items[${k}].ref {${it.ref}}는 ${used}장 numbers3에서 이미 썼어요`);
+          else if (typeof it?.ref === "string") n3Used.set(it.ref, n);
+          if (f?.name) {
+            if (label.trim() && label !== f.name) at("B2-label", `items[${k}].label은 비우거나 메뉴 이름 그대로 써요`);
+            if (chars(f.name) > N3_NAME_MAX) at("B2-label", `items[${k}].ref {${it.ref}}는 이름이 ${N3_NAME_MAX}자를 넘어 numbers3에 못 써요(표에 써요)`);
+            return;
+          }
+          if (!label.trim()) return at("schema", `items[${k}].label가 비었어요`);
+          const t = fill(label, data.figures, words);
+          if (t.missing.length) at("schema", `items[${k}].label: 없는 데이터 id ${t.missing.map((m) => `{${m}}`).join(", ")}`);
+          if (chars(t.plain) > 10) at("limit", `items[${k}].label는 10자까지예요(지금 ${chars(t.plain)}자)`);
+          for (const x of lintModelText(label)) at(x.rule, `items[${k}].label: ${x.what}`);
+        });
         break;
       case "signal-board":
         if (!data.stages) at("schema", "단계 데이터가 없어요");
@@ -222,7 +338,14 @@ export function validateDeck(spec: DeckSpec, data: DeckData): DeckFail[] {
       case "gauges":
         if (!data.stages) at("schema", "단계 데이터가 없어요");
         if (!["escape", "severe", "recovery"].includes(s.focus)) at("schema", "focus는 escape, severe, recovery 중 하나예요");
-        else if (data.stages) for (const f of noteNames(String(s.note ?? ""), s.focus, data.stages)) at("B2-note", f);
+        else if (data.stages) {
+          for (const f of noteNames(String(s.note ?? ""), s.focus, data.stages)) at("B2-note", f);
+          // DD 1455, team-lead 1456: the rows a gauges slide names are rows it draws (real-3: 악화 신호 D1~D5 over A1–A8)
+          const rows = (data.stages.conditions[s.focus] ?? []).map((c) => c.id);
+          const span = rows.length ? `${rows[0]}–${rows.at(-1)}` : "없음";
+          for (const [field, text] of [["kicker", s.kicker], ["headline", s.headline], ["note", s.note]] as const)
+            for (const t of rowTokens(String(text ?? ""))) if (t.ids.some((id) => !rows.includes(id))) at("B2-rows", `${field}: 이 장에 없는 줄 ${t.text}(이 장은 ${span})`);
+        }
         break;
       case "issue+capture": {
         if (!count(s.captures, 1, 2)) at("schema", "captures는 1–2장이에요");
@@ -246,6 +369,7 @@ export function validateDeck(spec: DeckSpec, data: DeckData): DeckFail[] {
         (s.rows ?? []).forEach((r, k) => {
           for (const key of keys) if (!(key in (r ?? {}))) at("schema", `rows[${k}]에 ${key} 칸이 없어요`);
         });
+        for (const key of keys) if ((s.rows ?? []).some((r) => sourceNames.has(squeeze(String(r?.[key] ?? ""))))) at("B2-source", `${key} 칸: 출처는 서버가 적어요`);
         if (s.highlightRow != null && !(Number.isInteger(s.highlightRow) && s.highlightRow >= 0 && s.highlightRow < (s.rows ?? []).length)) at("schema", "highlightRow가 행 밖이에요");
         break;
       }
@@ -274,6 +398,18 @@ export function validateDeck(spec: DeckSpec, data: DeckData): DeckFail[] {
         if (!count(s.cols, 3, 3)) at("schema", "cols는 꼭 3개예요");
         (s.cols ?? []).forEach((c, k) => {
           if (!count(c.triggers, 1, 3)) at("schema", `cols[${k}].triggers는 1–3개예요`);
+          // DD 1345 F2: a scenario is a condition, not today's reading: a line only, never a reading or a stage; team-lead
+          // 1717: a line as if-then's (a threshold, or a figure with of: a 200-day line, a stop — real-6 called a stop a value)
+          (c.triggers ?? []).forEach((t, j) => {
+            for (const id of refsOf(t)) {
+              if (data.figures[id]?.role === "threshold" || data.figures[id]?.of || !(data.figures[id] || id in words)) continue;
+              const where = `cols[${k}].triggers[${j}] {${id}}`;
+              if (!data.figures[id]) { at("B2-trigger", `${where}: 기준선만 불러요`); continue; }
+              // team-lead 1609: the lines it may be held to (real-4 sent the same eight readings twice)
+              const lines = Object.entries(data.figures).filter(([, f]) => f.of === id).map(([l]) => `{${l}}`);
+              at("B2-trigger", lines.length ? `${where}는 값이라 못 불러요. 이름은 글로 쓰고, 선은 ${lines.join("·")}만 불러요` : `${where}는 값이라 못 불러요`);
+            }
+          });
         });
         break;
       case "timeline":
@@ -283,9 +419,34 @@ export function validateDeck(spec: DeckSpec, data: DeckData): DeckFail[] {
         break;
       case "risks":
         if (!count(s.items, 3, 5)) at("B2-risks", "risks는 3–5개예요(반증 조건 3개 이상)");
+        // DD 1309-b 4: a count or a reading is no line to cross; only a rule's number is (an unknown id is said above)
+        // team-lead 1443 b, 1456: always the ref's own line — a threshold or a 200-day line whose of is the ref (a KOSPI
+        // risk is not held to an S&P500 line); a figure no line is of is no risk item
+        (s.items ?? []).forEach((it, k) => {
+          const th = data.figures[it?.thresholdRef];
+          if (!th || !data.figures[it?.ref]) return;
+          if (th.role !== "threshold" && !th.of) at("B2-threshold", `items[${k}].thresholdRef {${it.thresholdRef}}는 기준선이 아니에요`);
+          else if (!Object.values(data.figures).some((f) => f.of === it.ref)) at("B2-threshold", `items[${k}].ref {${it.ref}}에는 기준선이 없어요`);
+          else if (th.of !== it.ref) at("B2-threshold", `items[${k}].thresholdRef {${it.thresholdRef}}는 {${it.ref}}의 기준이 아니에요`);
+        });
         break;
       case "if-then":
         if (!count(s.rows, 1, 6)) at("FA7", "if-then은 6행까지예요");
+        // DD 1345 F3: then is a 관찰 or a 검토 (점검 and other verbs are advice)
+        (s.rows ?? []).forEach((r, k) => {
+          const then = typeof r?.then === "string" ? r.then.trim() : "";
+          if (then && !/(관찰|검토)(해요)?\.?$/.test(then)) at("B2-then", `rows[${k}].then은 관찰이나 검토로 끝나요`);
+          // DD 1612, team-lead 1613: if holds a reading to a line — it names lines only (a threshold, or a figure with of: a
+          // 200-day line, a stop); the reading goes in basis (real-4: 4.50%가 5.0%를 넘으면)
+          for (const id of refsOf(String(r?.if ?? ""))) {
+            const f = data.figures[id];
+            if (f?.role === "threshold" || f?.of || !(f || id in words)) continue;
+            const where = `rows[${k}].if {${id}}`;
+            if (!f) { at("B2-trigger", `${where}: 선만 불러요`); continue; }
+            const lines = Object.entries(data.figures).filter(([, g]) => g.of === id).map(([l]) => `{${l}}`);
+            at("B2-trigger", lines.length ? `${where}는 값이라 못 불러요. 이름은 글로 쓰고, 선은 ${lines.join("·")}만 불러요. 값은 basis에 둬요` : `${where}는 값이라 못 불러요. 값은 basis에 둬요`);
+          }
+        });
         break;
       case "disclaimer":
         if (typeof s.playbook !== "boolean") at("schema", "playbook은 true나 false예요");
@@ -322,15 +483,26 @@ export function validateDeck(spec: DeckSpec, data: DeckData): DeckFail[] {
     if (!first3.includes("numbers3")) fail("FA4-12", "numbers3가 첫 3장 안에 있어야 해요");
     for (let i = 2; i < N; i++) {
       const k = slides[i]?.kind;
-      if (k !== "appendix" && k === slides[i - 1]?.kind && k === slides[i - 2]?.kind) fail("FA4-7", `같은 kind ${k}가 3장 연속이에요(2장까지)`, i + 1, k);
+      if (k !== "appendix" && k === slides[i - 1]?.kind && k === slides[i - 2]?.kind) fail("FA4-7", `같은 kind ${k}가 3장 연속이에요(2장까지). 가운데 장을 다른 kind로 바꾸거나 옮겨요`, i + 1, k);
     }
     const byKind = new Map<string, number>();
     for (const s of slides) if (s?.kind) byKind.set(s.kind, (byKind.get(s.kind) ?? 0) + 1);
     if (N >= DECK_MIN && byKind.size < 8) fail("FA4-7", `kind가 ${byKind.size}종류예요(8종류 이상)`);
-    for (const [k, c] of byKind) if (c / N > 0.25) fail("FA4-7", `${k}가 ${c}장으로 전체의 25%를 넘어요`);
+    // team-lead 1648, DD 1651: the cap at this count, and change the rest rather than cut them (real-5: cutting tables
+    // to 7 of 22 still failed and left too few slides)
+    for (const [k, c] of byKind) if (c / N > 0.25) fail("FA4-7", `${k} 장은 ${N}장 중 ${Math.floor(N / 4)}장까지예요(지금 ${c}장). 넘는 ${c - Math.floor(N / 4)}장은 빼지 말고 다른 kind로 바꿔요`);
     const back = (byKind.get("appendix") ?? 0) + (byKind.get("sources") ?? 0);
     if (back / N > 0.25) fail("FA4-12", `appendix와 sources가 ${back}장으로 전체의 25%를 넘어요`);
     if (!byKind.has("risks")) fail("B2-risks", "risks 장이 없어요");
+    // DD 1309-b 2 (team-lead 1309): a slide the server draws comes once; drawn twice it says the same thing twice
+    const drawn = new Map<string, number>();
+    slides.forEach((s, i) => {
+      const key = !s ? null : s.kind === "signal-board" || s.kind === "grid11" || s.kind === "sources" ? s.kind : s.kind === "gauges" ? `gauges(${String(s.focus)})` : s.kind === "level-chart" ? `level-chart(${String(s.symbol)})` : null;
+      if (!key) return;
+      const first = drawn.get(key);
+      if (first) fail("B2-repeat", `${key}는 한 장만 써요(${first}장과 같은 그림)`, i + 1, s!.kind);
+      else drawn.set(key, i + 1);
+    });
     // deck-3b (team-lead 1022 1): three captures only when the deck has a capture store to draw from; 3b has none
     if (Object.keys(data.captures ?? {}).length && captures < 3) fail("B2-captures", `실제 캡처가 ${captures}장이에요(3장 이상)`);
   }

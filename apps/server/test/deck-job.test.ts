@@ -6,11 +6,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { escapeConditions, recoverySignals, type Point } from "@pickle/quant";
+import { CORE11, escapeConditions, recoverySignals, type Point } from "@pickle/quant";
 import type { Card, InvestDeckCard, InvestOverview } from "@pickle/protocol";
-import { BROWSER_START_FAIL, CHECK_FAIL, NO_BROWSER_FAIL, type BuildOptions, type DeckBuild } from "../src/deck/build.ts";
-import { CHART_BARS_KEPT, DAILY_CHARTS_MAX, NO_DATA_DAILY, noDataSymbol, symbolPrefix, THRESHOLDS } from "../src/deck/data.ts";
-import { NO_FONT_FAIL, NO_FONT_ROW, type DeckFont } from "../src/deck/font.ts";
+import { BROWSER_START_FAIL, CHECK_FAIL, NO_BROWSER_FAIL, type DeckBuild } from "../src/deck/build.ts";
+import { CHART_BARS_KEPT, DAILY_CHARTS_MAX, FIGURE_NAMES, NO_DATA_DAILY, noDataSymbol, symbolLabel, symbolPrefix, THRESHOLDS } from "../src/deck/data.ts";
+import { figureText, lintModelText } from "../src/deck/text.ts";
+import { renderSlide } from "../src/deck/render.ts";
+import { cardOf, stopped } from "../src/deck/job.ts";
+import { CONDITION_TEXT } from "../src/invest/stages.ts";
+import { deckFixture } from "./deck-fixtures.ts";
+import { NO_FONT_FAIL, NO_FONT_ROW } from "../src/deck/font.ts";
 import {
   DECK_DAY_CAP,
   DECK_DAY_CAP_SENTENCE,
@@ -24,211 +29,18 @@ import {
   PROGRESS_EVERY_MS,
   RESTART_FAIL,
   type DeckMenu,
-  type DeckRefusal,
 } from "../src/deck/job.ts";
-import type { DeckData, DeckSpec, Slide } from "../src/deck/types.ts";
-import { validateDeck } from "../src/deck/validate.ts";
+import type { DeckData, DeckSpec } from "../src/deck/types.ts";
+import { N3_NAME_MAX, rowTokens, validateDeck, voiceEnd } from "../src/deck/validate.ts";
 import { Db } from "../src/db/index.ts";
 import { MIGRATIONS } from "../src/db/schema.ts";
 import * as idb from "../src/invest/db.ts";
 import { settleInvestCards } from "../src/invest/proposals.ts";
-import { judgeDay } from "../src/invest/stages.ts";
 import { chartLevels } from "../src/invest/symbol.ts";
-import { makeInvestUpstream, syntheticBars } from "./fake-toss.ts";
-import { makeHarness, type Harness } from "./helpers.ts";
 
-const LAST = "2026-11-30";
-const KST = (y: number, mo: number, d: number, hh = 9, mi = 0) => Date.UTC(y, mo - 1, d, hh - 9, mi);
-const EIGHT = KST(2026, 12, 1, 8, 0);
-const FONT_PATH = "/fonts/never-shown/NotoSansKR-VF.ttf";
-const FONT: DeckFont = { ok: true, path: FONT_PATH, family: "Noto Sans KR", wght: [100, 900], bytes: 1 };
-/** a picture's bytes (only its first eight are a PNG's: the fake draws nothing) */
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
-const PDF = new TextEncoder().encode("%PDF-1.4 synthetic deck");
+import { closeWorlds, cardsOf, dailySpec, deckRow, drawn, EIGHT, FONT, FONT_PATH, isRefusal, judge, KST, PDF, PNG, tbl, turnRow, weekdays, World, world } from "./deck-world.ts";
 
-const harnesses: Harness[] = [];
-afterEach(async () => {
-  while (harnesses.length) {
-    const h = harnesses.pop()!;
-    await h.app.core.invest.decks.idle();
-    await h.close();
-  }
-});
-
-function weekdays(from: string, to = LAST): string[] {
-  const out: string[] = [];
-  for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${to}T00:00:00Z`); t += 86_400_000) {
-    const d = new Date(t);
-    if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) out.push(d.toISOString().slice(0, 10));
-  }
-  return out;
-}
-function months(from: string): string[] {
-  const out: string[] = [];
-  let [y, m] = from.split("-").map(Number) as [number, number];
-  while (`${y}-${String(m).padStart(2, "0")}` <= LAST.slice(0, 7)) {
-    out.push(`${y}-${String(m).padStart(2, "0")}-01`);
-    m++;
-    if (m > 12) {
-      m = 1;
-      y++;
-    }
-  }
-  return out;
-}
-const csv = (id: string, rows: [string, number | null][]) => `observation_date,${id}\n${rows.map(([t, v]) => `${t},${v ?? ""}`).join("\n")}\n`;
-
-/** the report test's calm market: HY 3.0 → 3.6 on the last day (A1), core CPI +0.3% a month (A4) */
-function calm(): Map<string, string> {
-  const days = weekdays("2025-10-01");
-  const flat = (v: number) => days.map((t): [string, number] => [t, v]);
-  const fred = new Map<string, string>();
-  fred.set("DGS10", csv("DGS10", flat(4.5)));
-  fred.set("DGS2", csv("DGS2", days.map((t, i): [string, number] => [t, i === days.length - 1 ? 3.96 : 4])));
-  fred.set("DFEDTARU", csv("DFEDTARU", flat(4.25)));
-  fred.set("BAMLH0A0HYM2", csv("BAMLH0A0HYM2", days.map((t, i): [string, number] => [t, i === days.length - 1 ? 3.6 : 3])));
-  fred.set("DEXJPUS", csv("DEXJPUS", flat(150)));
-  fred.set("UNRATE", csv("UNRATE", months("2024-01").map((t): [string, number] => [t, 4.1])));
-  fred.set("CPILFESL", csv("CPILFESL", months("2024-01").map((t, i): [string, number] => [t, Number((300 * 1.003 ** i).toFixed(3))])));
-  fred.set("VIXCLS", csv("VIXCLS", flat(20)));
-  fred.set("SP500", csv("SP500", days.map((t, i): [string, number] => [t, 5000 + i * 3])));
-  fred.set("NASDAQ100", csv("NASDAQ100", flat(20_000)));
-  fred.set("SAHMREALTIME", csv("SAHMREALTIME", months("2024-01").map((t): [string, number] => [t, 0.1])));
-  fred.set("IC4WSA", csv("IC4WSA", days.filter((_, i) => i % 5 === 4).map((t): [string, number] => [t, 220_000])));
-  fred.set("DEXKOUS", csv("DEXKOUS", flat(1350)));
-  fred.set("NFCI", csv("NFCI", days.filter((_, i) => i % 5 === 4).map((t): [string, number] => [t, -0.5])));
-  return fred;
-}
-
-type Build = (spec: DeckSpec, data: DeckData, o: BuildOptions) => Promise<DeckBuild>;
-
-/** a build that draws nothing: each slide's progress, then the PDF and slide 1's picture */
-const drawn =
-  (o: { step?: () => void } = {}): Build =>
-  async (spec, _data, b) => {
-    const n = spec.slides.length;
-    for (let i = 1; i <= n; i++) {
-      o.step?.();
-      b.onProgress?.(i, n);
-    }
-    return { ok: true, pdf: PDF, html: "<!doctype html>", pngs: [PNG, PNG], check: { accepted: true } as never };
-  };
-
-interface World {
-  h: Harness;
-  up: ReturnType<typeof makeInvestUpstream>;
-  decks: DeckJobs;
-  /** the build the next job uses */
-  build: { next: Build; calls: BuildOptions[] };
-  logs: { level: string; event: string; fields?: unknown }[];
-  events: Map<string, { type: string; message?: { id: string; cards: Card[] } }[]>;
-  person(handle: string): Promise<{ id: string; token: string; threadId: string }>;
-}
-
-async function world(o: { sources?: boolean; font?: DeckFont; chrome?: string; judge?: boolean } = {}): Promise<World> {
-  const up = makeInvestUpstream();
-  for (const [k, v] of calm()) up.state.fred.set(k, v);
-  up.state.yahooDaily.set("^KS11", syntheticBars("2026-12-01", 260, 2500, 30));
-  up.state.yahooDaily.set("^SOX", syntheticBars("2026-12-01", 260, 5000, 50));
-  up.state.yahooDaily.set("SOXL", syntheticBars("2026-12-01", 300, 30, 1));
-  up.state.yahooDaily.set("TQQQ", syntheticBars("2026-12-01", 260, 80, 2));
-  up.state.yahooDaily.set("SHRT", syntheticBars("2026-12-01", 20, 10, 1));
-  up.state.yahooDaily.set("QQQ", syntheticBars("2026-12-01", 260, 500, 5));
-  up.state.yahooDaily.set("SPY", syntheticBars("2026-12-01", 260, 600, 5));
-  const build: World["build"] = { next: drawn(), calls: [] };
-  const chrome = o.chrome ?? process.execPath; // a file that is there: "Chrome is installed"
-  const h = await makeHarness({
-    now: EIGHT,
-    config: { invest: { sources: o.sources ?? true, tossBase: null, outboundIp: null }, deck: { font: o.font ?? FONT, chrome } },
-    deps: () => ({
-      investFetch: up.fetch,
-      deckBuild: async (spec, data, b) => {
-        build.calls.push(b);
-        // a real build starts Chrome first: the turn's row is written before the job draws anything
-        await new Promise((r) => setTimeout(r, 0));
-        return build.next(spec, data, b);
-      },
-    }),
-  });
-  harnesses.push(h);
-  const logs: World["logs"] = [];
-  const log = h.app.core.log;
-  log.warn = (event, fields) => void logs.push({ level: "warn", event, fields });
-  log.error = (event, fields) => void logs.push({ level: "error", event, fields });
-  log.info = (event, fields) => void logs.push({ level: "info", event, fields });
-  const events: World["events"] = new Map();
-  const pub = h.app.core.events.publish.bind(h.app.core.events);
-  h.app.core.events.publish = (u, e) => {
-    events.set(u, [...(events.get(u) ?? []), e as never]);
-    pub(u, e);
-  };
-  const person = async (handle: string) => {
-    const me = await h.signup(handle);
-    idb.ensureSettings(h.db, me.session.user.id, h.clock.t);
-    return { id: me.session.user.id, token: me.token, threadId: me.session.mainThreadId };
-  };
-  const w: World = { h, up, decks: h.app.core.invest.decks, build, logs, events, person };
-  return w;
-}
-
-/** the 08:00 reading for every invest user (the server's own judgment over the synthetic series) */
-async function judge(w: World) {
-  expect(await judgeDay(w.h.app.core, EIGHT)).toBeGreaterThan(0);
-}
-
-/** the turn's assistant row holding the card (s2's tool puts it there; here it is written as turns.ts would: settled) */
-function turnRow(w: World, p: { id: string; threadId: string }, card: InvestDeckCard, id = `m_turn_${card.deckId}`): string {
-  w.h.db.insertMessage({ id, threadId: p.threadId, role: "assistant", text: "", cards: settleInvestCards(w.h.app.core, p.id, [card as Card]), createdAt: w.h.clock.t });
-  return id;
-}
-const cardsOf = (w: World, messageId: string) => JSON.parse((w.h.db.sql.query("SELECT cards_json FROM messages WHERE id = $id").get({ id: messageId }) as { cards_json: string }).cards_json) as (InvestDeckCard & { disclaimer?: true })[];
-const deckRow = (w: World, id: string) => w.h.db.sql.query("SELECT * FROM invest_decks WHERE id = $id").get({ id }) as Record<string, unknown>;
-
-const s = (o: Partial<Slide> & Pick<Slide, "kind">, section?: string): Slide => ({ kicker: "오늘의 시장", headline: "신용 쪽을 먼저 봐요", ...(section ? { section } : {}), ...o }) as Slide;
-const tbl = (kind: "table" | "appendix", section: string, rows: [string, string, string][]): Slide =>
-  s({ kind, kicker: kind === "table" ? "지표 표" : "부록 표", headline: "지금 값과 기준선이에요", columns: [{ key: "name", label: "지표" }, { key: "now", label: "지금" }, { key: "line", label: "기준선" }], rows: rows.map(([name, now, line]) => ({ name, now, line })) } as never, section);
-
-/**
- * A deck the model could write from the daily menu: 24 slides of the kinds 3b offers (agent-runtime 1022's example),
- * every number a figure id of the server's.
- */
-function dailySpec(): DeckSpec {
-  const sections = ["결론", "단계", "지표", "금리", "위험", "대응", "부록"];
-  const rows: [string, string, string][] = [
-    ["VIX", "{vix}", "{vix_th}"],
-    ["하이일드", "{hy}", "{hy_th}"],
-    ["미 10년물", "{ust10y}", "{ust10y_th}"],
-  ];
-  const slides: Slide[] = [
-    s({ kind: "hero", kicker: "일일 심층판", headline: "신용 경계가 이어지는 아침이에요", lead: "하이일드 스프레드가 {hy}로 넓어져 {escape_label} 판정이 나왔어요." } as never),
-    s({ kind: "numbers3", kicker: "오늘의 결론", headline: "세 숫자가 판정을 정해요", items: [{ ref: "hy", label: "하이일드", note: "기준선 위에 있어요" }, { ref: "vix", label: "VIX", note: "기준선 아래에 있어요" }, { ref: "ust10y", label: "미 10년물", note: "기준선까지 여유가 있어요" }] } as never, "결론"),
-    s({ kind: "signal-board", kicker: "단계 판정", headline: "탈출과 회복을 함께 봐요", note: "단계는 매일 아침 다시 판정해요." } as never, "단계"),
-    tbl("table", "지표", rows),
-    s({ kind: "grid11", kicker: "핵심 지표", headline: "열한 지표의 신호예요" } as never, "지표"),
-    s({ kind: "gauges", kicker: "악화 신호", headline: "악화 신호를 하나씩 봐요", focus: "escape", note: "다음 단계까지 남은 조건이에요." } as never, "단계"),
-    tbl("table", "지표", [["물가", "{core_cpi_mom}", "{core_cpi_th}"], ["삼의 법칙", "{sahm}", "{sahm_th}"]]),
-    s({ kind: "numbers3", kicker: "금리", headline: "금리 세 가지를 봐요", items: [{ ref: "ust10y", label: "미 10년물", note: "기준선 아래예요" }, { ref: "ust2y", label: "미 2년물", note: "상단과 함께 봐요" }, { ref: "fed_upper", label: "기준금리 상단", note: "연준의 상단이에요" }] } as never, "금리"),
-    s({ kind: "risks", kicker: "틀릴 수 있는 곳", headline: "이 판정이 틀릴 세 가지", items: [{ text: "VIX가 기준선을 넘으면 경계가 커져요", ref: "vix", thresholdRef: "vix_th" }, { text: "스프레드가 더 넓어지면 단계가 올라요", ref: "hy", thresholdRef: "hy_severe_th" }, { text: "금리가 기준선을 넘으면 부담이 커져요", ref: "ust10y", thresholdRef: "ust10y_th" }] } as never, "위험"),
-    tbl("table", "금리", [["미 2년물", "{ust2y}", "{fed_upper}"], ["미 10년물", "{ust10y}", "{ust10y_th}"]]),
-    s({ kind: "gauges", kicker: "회복 신호", headline: "회복 신호를 하나씩 봐요", focus: "recovery", note: "회복은 아직 이른 쪽이에요." } as never, "단계"),
-    s({ kind: "if-then", kicker: "대응 표", headline: "이렇게 되면 이렇게 봐요", rows: [{ if: "하이일드가 더 넓어지면", then: "현금 비중을 검토해요", basis: "탈출 단계 조건" }, { if: "VIX가 기준선을 넘으면", then: "새 진입을 미뤄요", basis: "악화 신호" }] } as never, "대응"),
-    tbl("table", "위험", [["금융 여건", "{nfci}", "{nfci_th}"], ["VIX", "{vix}", "{vix_severe_th}"]]),
-    s({ kind: "numbers3", kicker: "신호 수", headline: "신호를 세어 봐요", items: [{ ref: "core_risk", label: "위험 지표", note: "열한 지표 가운데예요" }, { ref: "worse_met", label: "악화 신호", note: "켜진 악화 신호예요" }, { ref: "recover_met", label: "회복 신호", note: "켜진 회복 신호예요" }] } as never, "금리"),
-    s({ kind: "scenarios", kicker: "앞으로", headline: "세 갈래로 나눠 봐요", cols: [{ name: "신용 경계", triggers: ["스프레드가 더 넓어져요"] }, { name: "금리 부담", triggers: ["금리가 기준선에 다가가요"] }, { name: "완만한 회복", triggers: ["스프레드가 다시 좁아져요"] }] } as never, "대응"),
-    s({ kind: "if-then", kicker: "관찰 표", headline: "지켜볼 것을 정리해요", rows: [{ if: "금리가 오르면", then: "성장주 비중을 검토해요", basis: "금리 기준선" }] } as never, "대응"),
-    s({ kind: "risks", kicker: "반대 근거", headline: "판정을 약하게 하는 것", items: [{ text: "물가가 기준선 아래로 내려오면 달라져요", ref: "core_cpi_mom", thresholdRef: "core_cpi_th" }, { text: "삼의 법칙이 기준선을 넘으면 달라져요", ref: "sahm", thresholdRef: "sahm_th" }, { text: "금융 여건이 기준선을 넘으면 달라져요", ref: "nfci", thresholdRef: "nfci_th" }] } as never, "위험"),
-    tbl("table", "지표", rows),
-    s({ kind: "if-then", kicker: "다음 아침", headline: "내일 아침 다시 볼 것", rows: [{ if: "단계가 바뀌면", then: "규칙을 다시 검토해요", basis: "아침 판정" }] } as never, "대응"),
-    tbl("appendix", "부록", rows),
-    tbl("appendix", "부록", [["물가", "{core_cpi_mom}", "{core_cpi_th}"]]),
-    tbl("appendix", "부록", [["금융 여건", "{nfci}", "{nfci_th}"]]),
-    s({ kind: "sources", kicker: "출처", headline: "이 판의 출처예요" } as never, "부록"),
-    s({ kind: "disclaimer", kicker: "알려 드려요", headline: "투자 판단은 본인이 해요", playbook: false } as never),
-  ];
-  return { sections, summary: ["{escape_label} 판정이 나왔어요.", "하이일드 스프레드는 {hy}이고 VIX는 {vix}예요.", "미 10년물 금리는 {ust10y}예요."], slides };
-}
-
-const isRefusal = (x: unknown): x is DeckRefusal => !!x && (x as { ok?: boolean }).ok === false;
+afterEach(closeWorlds);
 
 describe("v18 (live DB migration): invest_decks on a schema-17 database", () => {
   test("a schema-17 database gains the table and its two indexes; what was there stays", async () => {
@@ -256,7 +68,7 @@ describe("the sentences, word for word (DD 0153 E, 1020, 1026)", () => {
     expect(DECK_DAY_CAP).toBe(3);
     expect(DECK_DAY_CAP_SENTENCE).toContain(`${["", "한", "두", "세", "네", "다섯"][DECK_DAY_CAP]} 번`);
     expect(DECK_STARTED).toBe("심층판을 만들기 시작했어요. 다 되면 여기서 바로 열 수 있어요.");
-    expect(DECK_INVALID).toBe("심층판 초안이 검사를 통과하지 못해서 만들지 못했어요.");
+    expect(DECK_INVALID).toBe("심층판 초안이 검사를 통과하지 못해서 이번에는 만들지 못했어요. 다시 말해 주면 새로 만들어요.");
     expect(RESTART_FAIL).toBe("서버가 다시 시작되어서 심층판을 만들지 못했어요.");
     expect(JOB_FAIL).toBe("문제가 생겨서 심층판을 만들지 못했어요.");
     expect(PDF_DELETED_META).toBe("보관함에서 지웠어요");
@@ -277,9 +89,9 @@ describe("deckData: what the model may name, or why there is no deck", () => {
     // no capture store, no valuation, no D8 inputs (1022, 1027); no stop to chart; no events
     expect(m.kinds).toEqual(["hero", "numbers3", "signal-board", "table", "grid11", "gauges", "scenarios", "risks", "if-then", "appendix", "sources", "disclaimer"]);
     const fig = (id: string) => m.figures.find((f) => f.id === id);
-    expect(fig("hy")).toEqual({ id: "hy", text: "3.60%p", asOf: "2026-11-30", source: "fred" });
-    expect(fig("vix")).toEqual({ id: "vix", text: "20.00", asOf: "2026-11-30", source: "fred" });
-    expect(fig("vix_th")).toMatchObject({ text: "25", source: "rule" });
+    expect(fig("hy")).toEqual({ id: "hy", name: "하이일드 스프레드", text: "3.60%p", asOf: "2026-11-30", source: "fred" });
+    expect(fig("vix")).toEqual({ id: "vix", name: "VIX", text: "20.00", asOf: "2026-11-30", source: "fred" });
+    expect(fig("vix_th")).toEqual({ id: "vix_th", name: "VIX 악화 신호 기준", role: "threshold", of: "vix", text: "25", asOf: "2026-12-01", source: "rule" });
     expect(fig("core_risk")!.text).toMatch(/^\d+개$/);
     expect(m.words.escape_label).toMatch(/^탈출/);
     expect(m.sources).toContainEqual({ key: "fred", name: "FRED", grade: "A" });
@@ -827,9 +639,13 @@ describe("a symbol deck: the symbol screen's chart, nothing added or left out (D
     expect(m).toMatchObject({ kind: "symbol", symbol: "SOXL", name: "11월 30일 SOXL 심층판", charts: ["SOXL"] });
     expect(m.kinds).toContain("level-chart");
     const p = symbolPrefix("SOXL");
-    expect(m.figures.find((f) => f.id === `${p}_close`)).toEqual({ id: "soxl_close", text: "$30.00", asOf: "2026-11-30", source: "yahoo" });
-    expect(m.figures.find((f) => f.id === `${p}_stop`)).toMatchObject({ text: "$27.00", source: "mine" });
-    expect(m.figures.find((f) => f.id === `${p}_stop_gap`)).toMatchObject({ text: "−10.0%" });
+    expect(m.figures.find((f) => f.id === `${p}_close`)).toEqual({ id: "soxl_close", name: "SOXL 종가", text: "$30.00", asOf: "2026-11-30", source: "yahoo" });
+    expect(m.figures.find((f) => f.id === `${p}_stop`)).toMatchObject({ name: "SOXL 손절", text: "$27.00", source: "mine" });
+    expect(m.figures.find((f) => f.id === `${p}_target1`)).toMatchObject({ name: "SOXL 1차 익절", text: "$33.00", source: "mine" });
+    // team-lead 1309: the side in a word, never a minus sign
+    expect(m.figures.find((f) => f.id === `${p}_stop_gap`)).toMatchObject({ name: "SOXL 손절까지", text: "10.0% 아래" });
+    expect(m.figures.filter((f) => !f.name).map((f) => f.id)).toEqual([]);
+    expect(m.figures.filter((f) => f.role).map((f) => f.id).sort()).toEqual(Object.keys(THRESHOLDS).sort());
     const spec = dailySpec();
     spec.slides[9] = { kind: "level-chart", section: "금리", kicker: "레벨 차트", headline: "손절선과 익절선이에요", symbol: "SOXL", note: "손절선까지 거리를 봐요." } as never;
     const got = await w.decks.startDeck({ userId: a.id, threadId: a.threadId, kind: "symbol", symbol: "SOXL", spec });
@@ -893,5 +709,481 @@ describe("the thresholds are quant's own (risks' thresholdRef)", () => {
     expect([st("D4", { sahm: pts([v("sahm_severe_th")]) }), st("D4", { sahm: pts([v("sahm_severe_th") - 0.01]) })]).toEqual(["met", "unmet"]);
     expect([st("D5", { nfci: pts([v("nfci_th")]) }), st("D5", { nfci: pts([v("nfci_th") - 0.01]) })]).toEqual(["met", "unmet"]);
     expect([st("R4", { breadth200: pts([v("breadth_th")]) }), st("R4", { breadth200: pts([v("breadth_th") - 0.01]) })]).toEqual(["met", "unmet"]);
+  });
+});
+
+describe("names, thresholds and repeats (DD 1309-b 2–4, team-lead 1309)", () => {
+  test("every figure of a daily menu has the app's name, each one the model can copy as it is; one name per figure; the role threshold on the rules' numbers alone", async () => {
+    const w = await world();
+    const a = await w.person("alice");
+    await judge(w);
+    const m = (await w.decks.deckData(a.id, "daily")) as DeckMenu;
+    expect(m.figures.length).toBeGreaterThan(40);
+    expect(m.figures.filter((f) => !f.name).map((f) => f.id)).toEqual([]);
+    for (const f of m.figures) expect([f.id, lintModelText(f.name!)]).toEqual([f.id, []]);
+    expect(new Set(m.figures.map((f) => f.name)).size).toBe(m.figures.length);
+    expect(m.figures.filter((f) => f.role).map((f) => f.id).sort()).toEqual(Object.keys(THRESHOLDS).sort());
+    expect(new Set(m.figures.map((f) => f.role))).toEqual(new Set([undefined, "threshold"]));
+    expect(m.figures.find((f) => f.id === "core_unknown")!.name).toBe("11지표 중 확인 불가");
+    expect(m.figures.find((f) => f.id === "sahm")!.name).toBe("삼의 법칙");
+  });
+
+  test("the names are the app's words: the 11 indicators' cells and the 투자 screen's condition lines", () => {
+    const cell = (no: number) => CORE11.find((r) => r.no === no)!.name;
+    expect([FIGURE_NAMES.ust10y, FIGURE_NAMES.hy, FIGURE_NAMES.yen_1m, FIGURE_NAMES.unrate, FIGURE_NAMES.breadth]).toEqual([cell(1), cell(3), cell(4), cell(5), cell(7)]);
+    const lines = Object.values(CONDITION_TEXT).join(" / ");
+    for (const id of ["vix", "hy", "spx", "sahm", "claims4w", "kospi", "nfci", "ust2y", "fed_upper"]) expect([id, lines.includes(FIGURE_NAMES[id]!)]).toEqual([id, true]);
+    for (const [id, t] of Object.entries(THRESHOLDS)) expect([id, t.role, lintModelText(t.name!)]).toEqual([id, "threshold", []]);
+    // every name, the figures this world has no data for too (capex, foreign flows)
+    for (const [id, name] of Object.entries(FIGURE_NAMES)) expect([id, lintModelText(name)]).toEqual([id, []]);
+    const names = [...Object.values(FIGURE_NAMES), ...Object.values(THRESHOLDS).map((t) => t.name)];
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  test("a symbol goes by its ticker in the US and by its name in Korea (a code reads as a number)", () => {
+    expect(symbolLabel({ symbol: "SOXL", market: "US", name: "Direxion Daily Semiconductor Bull 3X" })).toBe("SOXL");
+    expect(symbolLabel({ symbol: "005930", market: "KR", name: "삼성전자" })).toBe("삼성전자");
+    expect(symbolLabel({ symbol: "005930", market: "KR", name: "" })).toBe("005930");
+  });
+
+  test("stop_gap's words: 25.0% 아래 under the close, 3.0% 위 over it, no sign; a gap that rounds to nothing has no side", () => {
+    const gap = (value: number) => figureText({ value, format: "gap", digits: 1, asOf: "2026-11-30", source: "mine" });
+    expect([gap(-25), gap(3), gap(-0.04), gap(0.04), gap(0), gap(-1234.56)]).toEqual(["25.0% 아래", "3.0% 위", "0.0%", "0.0%", "0.0%", "1,234.6% 아래"]);
+  });
+
+  test("B2-threshold: a risk's thresholdRef is a rule's number; a count or a reading is not, the same risk on a threshold passes", async () => {
+    const w = await world();
+    const a = await w.person("alice");
+    await judge(w);
+    const spec = dailySpec();
+    const n = spec.slides.findIndex((x) => x.kind === "risks");
+    const risks = spec.slides[n] as Extract<DeckSpec["slides"][number], { kind: "risks" }>;
+    const bad = { ...spec, slides: spec.slides.map((x, i) => (i === n ? { ...risks, items: risks.items.map((it, k) => (k === 0 ? { ...it, thresholdRef: "core_risk" } : k === 1 ? { ...it, thresholdRef: "hy" } : it)) } : x)) };
+    const got = await w.decks.startDeck({ userId: a.id, threadId: a.threadId, kind: "daily", spec: bad });
+    expect(got).toMatchObject({ ok: false, code: "deck_invalid" });
+    expect(isRefusal(got) ? got.fails : []).toEqual([
+      { slide: n + 1, rule: "B2-threshold", what: "items[0].thresholdRef {core_risk}는 기준선이 아니에요" },
+      { slide: n + 1, rule: "B2-threshold", what: "items[1].thresholdRef {hy}는 기준선이 아니에요" },
+    ]);
+    expect(w.build.calls).toEqual([]);
+    const fine = await w.decks.startDeck({ userId: a.id, threadId: a.threadId, kind: "daily", spec: dailySpec() });
+    expect(isRefusal(fine)).toBe(false);
+    await w.decks.idle();
+  });
+
+  test("B2-repeat: signal-board, grid11 and sources once each, gauges once per focus; each repeat names the slide it repeats, and nothing is made", async () => {
+    const w = await world();
+    const a = await w.person("alice");
+    await judge(w);
+    const spec = dailySpec();
+    const at = (k: string, focus?: string) => spec.slides.findIndex((x) => x.kind === k && (!focus || (x as { focus?: string }).focus === focus));
+    const tables = spec.slides.map((x, i) => (x.kind === "table" ? i : -1)).filter((i) => i >= 0);
+    expect(tables.length).toBeGreaterThanOrEqual(4);
+    const copy = (i: number) => ({ ...spec.slides[i]!, headline: "같은 그림을 다시 봐요" });
+    const slides = [...spec.slides];
+    slides[tables[0]!] = copy(at("signal-board"));
+    slides[tables[1]!] = copy(at("grid11"));
+    slides[tables[2]!] = copy(at("gauges", "escape"));
+    slides[tables[3]!] = { ...copy(at("gauges", "escape")), focus: "severe", note: "" } as never;
+    const got = await w.decks.startDeck({ userId: a.id, threadId: a.threadId, kind: "daily", spec: { ...spec, slides } });
+    const repeats = (isRefusal(got) ? got.fails ?? [] : []).filter((f) => f.rule === "B2-repeat");
+    expect(repeats).toEqual(
+      [
+        { slide: tables[0]! + 1, rule: "B2-repeat", what: `signal-board는 한 장만 써요(${at("signal-board") + 1}장과 같은 그림)` },
+        { slide: tables[1]! + 1, rule: "B2-repeat", what: `grid11는 한 장만 써요(${at("grid11") + 1}장과 같은 그림)` },
+        { slide: tables[2]! + 1, rule: "B2-repeat", what: `gauges(escape)는 한 장만 써요(${at("gauges", "escape") + 1}장과 같은 그림)` },
+      ].sort((x, y) => x.slide - y.slide),
+    );
+    expect(w.build.calls).toEqual([]);
+    // the sources at the end, again before the disclaimer
+    const tail = [...spec.slides];
+    tail[tables[0]!] = copy(at("sources"));
+    const got2 = await w.decks.startDeck({ userId: a.id, threadId: a.threadId, kind: "daily", spec: { ...spec, slides: tail } });
+    expect((isRefusal(got2) ? got2.fails ?? [] : []).filter((f) => f.rule === "B2-repeat")).toEqual([
+      { slide: Math.max(tables[0]!, at("sources")) + 1, rule: "B2-repeat", what: `sources는 한 장만 써요(${Math.min(tables[0]!, at("sources")) + 1}장과 같은 그림)` },
+    ]);
+  });
+
+  test("B2-repeat on a level chart: once per symbol (validateDeck over the fixture's two charts)", () => {
+    const { spec, data } = deckFixture("a");
+    expect(validateDeck(spec, data).filter((f) => f.rule === "B2-repeat")).toEqual([]);
+    const soxl = spec.slides.findIndex((x) => x.kind === "level-chart" && (x as { symbol: string }).symbol === "SOXL");
+    const koru = spec.slides.findIndex((x) => x.kind === "level-chart" && (x as { symbol: string }).symbol === "KORU");
+    expect([soxl >= 0, koru >= 0]).toEqual([true, true]);
+    const slides = [...spec.slides];
+    slides[koru] = { ...spec.slides[soxl]!, headline: "SOXL을 한 번 더 봐요" };
+    expect(validateDeck({ ...spec, slides }, data).filter((f) => f.rule === "B2-repeat")).toEqual([{ n: koru + 1, kind: "level-chart", rule: "B2-repeat", what: `level-chart(SOXL)는 한 장만 써요(${soxl + 1}장과 같은 그림)` }]);
+  });
+});
+
+describe("real-2's fixes: the person's name, a stage said twice, the numbers3 label, what a picture already draws (team-lead 1339 A–E; DD 1345 F, team-lead 1345; DD 1352)", () => {
+  type Fail = { slide?: number; rule: string; what: string };
+  /** a fresh world, a person by the given display name, the day judged; the edited daily deck through startDeck */
+  const run = async (edit: (spec: DeckSpec) => void, displayName?: string) => {
+    const w = await world();
+    const me = await w.h.signup("carol", displayName ? { displayName } : {});
+    idb.ensureSettings(w.h.db, me.session.user.id, w.h.clock.t);
+    await judge(w);
+    const spec = dailySpec();
+    edit(spec);
+    const got = await w.decks.startDeck({ userId: me.session.user.id, threadId: me.session.mainThreadId, kind: "daily", spec });
+    return { w, uid: me.session.user.id, got, fails: (isRefusal(got) ? (got.fails ?? []) : []) as Fail[] };
+  };
+  const rule = (fails: Fail[], r: string) => fails.filter((f) => f.rule === r).map((f) => `${f.slide ?? 0} ${f.what}`);
+  const at = (spec: DeckSpec, i: number) => spec.slides[i] as never as Record<string, any>;
+
+  test("B2-person: the person's display name in what the model wrote — as it is, with 님, spaced as 하늘 님, padded, split — is refused; no fail says the name", async () => {
+    const { w, fails } = await run((spec) => {
+      spec.summary[1] = "하늘님께 드리는 아침 판이에요.";
+      at(spec, 0).lead = "오늘 아침 하늘 님께 드리는 판이에요.";
+      at(spec, 3).rows[0].name = " 하늘 ";
+      at(spec, 11).rows[0].basis = "하 늘의 규칙";
+      at(spec, 23).headline = "판단은 하늘의 몫이에요";
+    });
+    expect(rule(fails, "B2-person")).toEqual(["0 summary[1]: 사람 이름은 쓰지 않아요", "1 lead: 사람 이름은 쓰지 않아요", "4 rows[0].name: 사람 이름은 쓰지 않아요", "12 rows[0].basis: 사람 이름은 쓰지 않아요", "24 headline: 사람 이름은 쓰지 않아요"]);
+    expect(fails.filter((f) => f.rule !== "B2-person")).toEqual([]);
+    expect(JSON.stringify(fails)).not.toMatch(/하\s*늘/);
+    expect(w.build.calls).toEqual([]);
+    // the same deck without the name is made
+    const fine = await run(() => {});
+    expect(isRefusal(fine.got)).toBe(false);
+    await fine.w.decks.idle();
+  });
+
+  test("B2-person in sections and numbers3 labels; a padded display name, any letter case; a one-letter name is not looked for, nor a place where the name lies inside the menu's own word (team-lead 1418)", () => {
+    const { spec, data } = deckFixture("a");
+    const persons = (names: string[], sp = spec) => validateDeck(sp, data, { personNames: names }).filter((f) => f.rule === "B2-person").map((f) => `${f.n ?? 0} ${f.what}`);
+    expect(validateDeck(spec, data, { personNames: ["하늘"] })).toEqual([]);
+    const named = structuredClone(spec);
+    const old = named.sections[1]!;
+    named.sections[1] = "하늘 이슈";
+    for (const x of named.slides) if (x.section === old) x.section = "하늘 이슈";
+    const n3 = named.slides.findIndex((x, i) => x.kind === "numbers3" && i > 2);
+    (named.slides[n3] as never as Record<string, any>).items[1].label = "하늘";
+    (named.slides[2] as never as Record<string, any>).kicker = "SKY의 판정";
+    expect(persons([" 하늘 "], named)).toEqual(["0 sections[1]: 사람 이름은 쓰지 않아요", `${n3 + 1} items[1].label: 사람 이름은 쓰지 않아요`]);
+    expect(persons(["Sky"], named)).toEqual(["3 kicker: 사람 이름은 쓰지 않아요"]);
+    expect(persons(["솔"], { ...named, slides: named.slides.map((x, i) => (i === 2 ? { ...x, kicker: "솔의 판정" } : x)) })).toEqual([]);
+    // the menu's own words: with a figure named 코스피, each 코스피 in the deck is that word, not the person; without one
+    // the same deck names them. A name inside a menu word is passed there and found everywhere else (스피 in 코스피)
+    expect(spec.slides.some((x) => JSON.stringify(x).includes("코스피에서"))).toBe(true);
+    const menuData = { ...data, figures: { ...data.figures, kospi: { ...data.figures.kospi!, name: "코스피" } } };
+    const persons2 = (names: string[], sp: DeckSpec) => validateDeck(sp, menuData, { personNames: names }).filter((f) => f.rule === "B2-person").map((f) => `${f.n ?? 0} ${f.what}`);
+    expect(persons2(["코스피"], spec)).toEqual([]);
+    expect(persons(["코스피"]).length).toBeGreaterThan(0);
+    const spi = { ...spec, slides: spec.slides.map((x, i) => (i === 2 ? { ...x, kicker: "스피님의 판정" } : x)) } as DeckSpec;
+    expect(persons2(["스피"], spi)).toEqual(["3 kicker: 사람 이름은 쓰지 않아요"]);
+    // the same text with the menu word and the name in another place: that place is found
+    const both = { ...spec, slides: spec.slides.map((x, i) => (i === 2 ? { ...x, kicker: "코스피와 스피님" } : x)) } as DeckSpec;
+    expect(persons2(["스피"], both)).toEqual(["3 kicker: 사람 이름은 쓰지 않아요"]);
+  });
+
+  test("B2-word: a stage word right after its own head (탈출 {escape_label}, 회복은 {recovery_label}) says it twice; the same word after other words passes", async () => {
+    const { fails } = await run((spec) => {
+      spec.summary[0] = "탈출 {escape_label} 판정이에요.";
+      at(spec, 0).lead = "회복은 {recovery_label}에 머물러요.";
+      at(spec, 15).rows[0].basis = "이탈 {escape_label}";
+    });
+    expect(rule(fails, "B2-word")).toEqual(['0 summary[0]: {escape_label} 앞의 "탈출": 같은 낱말이 두 번이에요(빼요)', '1 lead: {recovery_label} 앞의 "회복": 같은 낱말이 두 번이에요(빼요)']);
+    expect(fails.filter((f) => f.rule !== "B2-word")).toEqual([]);
+  });
+
+  test("C: the capex names say 내년, as the 투자 screen's A6 line does", () => {
+    expect(FIGURE_NAMES.capex_below20).toBe("내년 설비투자 증가율 기준 미만 빅테크");
+    expect((THRESHOLDS as Record<string, { name?: string }>).capex_th!.name).toBe("내년 설비투자 증가율 기준");
+    expect(CONDITION_TEXT.A6).toContain("내년 설비투자 증가율");
+  });
+
+  test("B2-label: a named figure's label is empty or its name to the letter; a name over 15 characters is no numbers3 figure", async () => {
+    expect(N3_NAME_MAX).toBe(15);
+    const { fails } = await run((spec) => {
+      at(spec, 1).items[0].label = "하이일드";
+      at(spec, 13).items[0].ref = "hy_from_low";
+    });
+    expect(rule(fails, "B2-label")).toEqual(["2 items[0].label은 비우거나 메뉴 이름 그대로 써요", "14 items[0].ref {hy_from_low}는 이름이 15자를 넘어 numbers3에 못 써요(표에 써요)"]);
+    expect(fails.filter((f) => f.rule !== "B2-label")).toEqual([]);
+    // the world's deck has all three forms (empty, left out, the name itself) and is made
+    const spec = dailySpec();
+    const labels = spec.slides.flatMap((x) => (x.kind === "numbers3" ? x.items.map((it) => it.label) : []));
+    expect(labels).toContain("");
+    expect(labels).toContain(undefined);
+    expect(labels).toContain("기준금리 상단");
+  });
+
+  test("B2-label for a figure without a name (the fixtures'): a label of its own, ≤10; the page draws a name where the label is empty, the label where one is written", () => {
+    const { spec, data } = deckFixture("a");
+    const n3 = spec.slides.findIndex((x) => x.kind === "numbers3");
+    const items = (spec.slides[n3] as Extract<DeckSpec["slides"][number], { kind: "numbers3" }>).items;
+    expect(items.map((it) => [it.ref, it.label, data.figures[it.ref]!.name])).toEqual([["hy", "", "하이일드 스프레드"], ["vix", "VIX", undefined], ["ust10y", "미 10년물", undefined]]);
+    const withLabel = (label: string | undefined) => ({ ...spec, slides: spec.slides.map((x, i) => (i === n3 ? { ...x, items: items.map((it, k) => (k === 1 ? { ...it, label } : it)) } : x)) }) as DeckSpec;
+    expect(validateDeck(withLabel(""), data).map((f) => `${f.rule} ${f.what}`)).toEqual(["schema items[1].label가 비었어요"]);
+    expect(validateDeck(withLabel("열한 글자가 넘는 이름표"), data).map((f) => `${f.rule} ${f.what}`)).toEqual(["limit items[1].label는 10자까지예요(지금 13자)"]);
+    const html = renderSlide(spec, data, spec.slides[n3]!, n3 + 1, spec.slides.length);
+    expect(html.match(/<div class="label t-body">[^<]*<\/div>/g)).toEqual(['<div class="label t-body">하이일드 스프레드</div>', '<div class="label t-body">VIX</div>', '<div class="label t-body">미 10년물</div>']);
+    // the 15-character name (nearly all Hangul, the widest kind) on the second numbers3: the sample's page check holds it
+    const second = spec.slides.findIndex((x, i) => x.kind === "numbers3" && i > n3);
+    expect(data.figures.foreign_kospi!.name!.length).toBe(N3_NAME_MAX);
+    expect(renderSlide(spec, data, spec.slides[second]!, second + 1, spec.slides.length)).toContain(`<div class="label t-body">${data.figures.foreign_kospi!.name}</div>`);
+  });
+
+  test("B2-said and B2-once: a picture's own slide never names what it draws; a numbers3 takes no figure a picture of the deck draws, and a figure once", async () => {
+    const { fails } = await run((spec) => {
+      at(spec, 2).headline = "{escape_label} 판정이에요";
+      at(spec, 4).kicker = "위험 {core_risk}";
+      at(spec, 5).note = "{worse_met} 켜졌어요";
+      at(spec, 13).items[0].ref = "core_risk";
+      at(spec, 13).items[1].ref = "worse_met";
+      at(spec, 7).items[0].ref = "hy";
+    });
+    expect(rule(fails, "B2-said")).toEqual(["3 headline: {escape_label}는 그림이 이미 보여요(빼요)", "5 kicker: {core_risk}는 그림이 이미 보여요(빼요)", "6 note: {worse_met}는 그림이 이미 보여요(빼요)", "14 items[0].ref {core_risk}는 5장 그림이 이미 보여요", "14 items[1].ref {worse_met}는 3장 그림이 이미 보여요"]);
+    expect(rule(fails, "B2-once")).toEqual(["8 items[0].ref {hy}는 2장 numbers3에서 이미 썼어요"]);
+    expect(fails.filter((f) => f.rule !== "B2-said" && f.rule !== "B2-once")).toEqual([]);
+    // no grid11 in the deck: its counts may be a numbers3's (the deck has no picture of them)
+    const { fails: none } = await run((spec) => {
+      spec.slides[4] = tbl("table", "지표", [["물가", "{core_cpi_mom}", "{core_cpi_th}"]]);
+      at(spec, 13).items[0].ref = "core_risk";
+    });
+    expect(none).toEqual([]);
+  });
+
+  test("B2-trigger: a scenario's trigger names a line only (a threshold, a 200-day line, a stop), never a reading or a stage word", async () => {
+    const { fails } = await run((spec) => {
+      at(spec, 14).cols[1].triggers = ["스프레드가 {hy}예요", "금리가 {ust10y_th}에 다가가요"];
+      at(spec, 14).cols[2].triggers = ["{escape_label}가 풀려요", "{kospi}가 {kospi_ma200} 위"];
+    });
+    // team-lead 1609: a reading's what names the lines it may be held to; 1717: a line is if-then's — kospi_ma200 (of kospi)
+    // passes and is kospi's line; a stage word, as before
+    expect(rule(fails, "B2-trigger")).toEqual([
+      "15 cols[1].triggers[0] {hy}는 값이라 못 불러요. 이름은 글로 쓰고, 선은 {hy_th}·{hy_severe_th}만 불러요",
+      "15 cols[2].triggers[0] {escape_label}: 기준선만 불러요",
+      "15 cols[2].triggers[1] {kospi}는 값이라 못 불러요. 이름은 글로 쓰고, 선은 {kospi_ma200}만 불러요",
+    ]);
+    // a reading with no line at all says the first sentence alone; a threshold with no of (its figure is not in the
+    // world: breadth) is still a line
+    const { fails: bare, w, uid } = await run((spec) => {
+      at(spec, 14).cols[1].triggers = ["{unrate}가 오르면", "시장 폭이 {breadth_th} 아래"];
+    });
+    const m = (await w.decks.deckData(uid, "daily")) as DeckMenu;
+    const breadth = m.figures.find((f) => f.id === "breadth_th");
+    expect([breadth?.role, breadth?.of, m.figures.some((f) => f.id === "breadth")]).toEqual(["threshold", undefined, false]);
+    expect(rule(bare, "B2-trigger")).toEqual(["15 cols[1].triggers[0] {unrate}는 값이라 못 불러요"]);
+    expect(fails.filter((f) => f.rule !== "B2-trigger")).toEqual([]);
+  });
+
+  test("B2-then: then ends in 관찰 or 검토 (해요 and a period may follow); 점검 and other verbs are refused", async () => {
+    const { fails } = await run((spec) => {
+      at(spec, 11).rows[1].then = "레버리지 노출 점검";
+      at(spec, 15).rows = [{ if: "금리가 오르면", then: "성장주 비중을 관찰", basis: "금리 기준선" }, { if: "금리가 내리면", then: "성장주 비중을 검토해요.", basis: "금리 기준선" }, { if: "금리가 그대로면", then: "비중을 그대로 둬요", basis: "금리 기준선" }];
+    });
+    expect(rule(fails, "B2-then")).toEqual(["12 rows[1].then은 관찰이나 검토로 끝나요", "16 rows[2].then은 관찰이나 검토로 끝나요"]);
+    expect(fails.filter((f) => f.rule !== "B2-then")).toEqual([]);
+  });
+
+  test("B2-source: a table or appendix column whose cell only names a source (its name, the name without its brackets, its key, any case) is refused once", async () => {
+    const { fails } = await run((spec) => {
+      const col = (i: number, cell: string) => {
+        at(spec, i).columns.push({ key: "src", label: "소스" });
+        at(spec, i).rows.forEach((r: Record<string, string>) => (r.src = cell));
+      };
+      col(3, "Yahoo"); // Yahoo(지연 시세) without its brackets
+      col(6, "판정 규칙"); // a name
+      col(12, "rule"); // a key alone
+      col(19, "FRED"); // FRED, and fred's key in another case
+      col(20, "FRED 시계열"); // more than a source's name: passes
+    });
+    expect(rule(fails, "B2-source")).toEqual(["4 src 칸: 출처는 서버가 적어요", "7 src 칸: 출처는 서버가 적어요", "13 src 칸: 출처는 서버가 적어요", "20 src 칸: 출처는 서버가 적어요"]);
+    // a ledger source keyed ledger1: only its name without the brackets says 합성 원장
+    const { spec, data } = deckFixture("a");
+    const withLedger = { ...data, sources: { ...data.sources, ledger1: { ...data.sources.calc!, name: "합성 원장(추정)" } } };
+    const t = spec.slides.findIndex((x) => x.kind === "table");
+    const table = spec.slides[t] as never as { columns: { key: string; label: string }[]; rows: Record<string, string>[] };
+    const cells = (cell: string) => ({ ...spec, slides: spec.slides.map((x, i) => (i === t ? { ...table, columns: [...table.columns, { key: "src", label: "소스" }], rows: table.rows.map((r) => ({ ...r, src: cell })) } : x)) }) as DeckSpec;
+    expect(validateDeck(cells("합성 원장"), withLedger).map((f) => `${f.n} ${f.rule} ${f.what}`)).toEqual([`${t + 1} B2-source src 칸: 출처는 서버가 적어요`]);
+    expect(validateDeck(cells("합성 원장 값"), withLedger)).toEqual([]);
+    expect(fails.filter((f) => f.rule !== "B2-source")).toEqual([]);
+  });
+
+  test("DD 1612, team-lead 1613: if-then's if names lines only (a threshold, a 200-day line, a stop); the deck speaks 해요체", async () => {
+    const { fails } = await run((spec) => {
+      const i = spec.slides.findIndex((x) => x.kind === "if-then");
+      at(spec, i).rows = [
+        { if: "{ust10y}가 {ust10y_th}를 넘으면", then: "금리 부담을 관찰", basis: "미국 10년물 기준" },
+        { if: "코스피가 {kospi_ma200} 위로 오르면", then: "추세 회복을 검토", basis: "{kospi}" },
+        { if: "{kospi}가 오르면", then: "추세를 관찰", basis: "코스피" },
+        { if: "{escape_label}가 바뀌면", then: "규칙을 검토", basis: "아침 판정" },
+        { if: "{core_unknown}가 줄면", then: "판정을 관찰", basis: "확인 불가" },
+      ];
+      at(spec, 0).headline = "아직 회복은 이르다";
+      spec.summary[1] = "신용이 방향을 가른다";
+    });
+    const r = dailySpec().slides.findIndex((x) => x.kind === "if-then") + 1;
+    expect(rule(fails, "B2-trigger")).toEqual([
+      `${r} rows[0].if {ust10y}는 값이라 못 불러요. 이름은 글로 쓰고, 선은 {ust10y_th}만 불러요. 값은 basis에 둬요`,
+      `${r} rows[2].if {kospi}는 값이라 못 불러요. 이름은 글로 쓰고, 선은 {kospi_ma200}만 불러요. 값은 basis에 둬요`,
+      `${r} rows[3].if {escape_label}: 선만 불러요`,
+      `${r} rows[4].if {core_unknown}는 값이라 못 불러요. 값은 basis에 둬요`,
+    ]);
+    expect(rule(fails, "B2-voice")).toEqual(['0 summary[1]: 해요체로 써요("가른다")', '1 headline: 해요체로 써요("이르다")']);
+    expect(fails.filter((f) => !["B2-trigger", "B2-voice"].includes(f.rule))).toEqual([]);
+    // a noun or a particle ending in 다 is no sentence end; a stop is its symbol's line
+    expect([voiceEnd("변동성 과다"), voiceEnd("예상보다"), voiceEnd("매일마다"), voiceEnd("바다"), voiceEnd("낮아요. 높다"), voiceEnd("높다. 낮아요"), voiceEnd("합니다")]).toEqual([null, null, null, null, "높다", "높다", "합니다"]);
+    // DD 1810 V12/V14: a closing quote or bracket after the word is no shield, an ellipsis ends a sentence; a quoted word
+    // inside a polite sentence is no end
+    expect([voiceEnd("아직 이르다”"), voiceEnd("방향을 가른다)"), voiceEnd("높다… 낮아요"), voiceEnd("“이르다”라고 봐요")]).toEqual(["이르다", "가른다", "높다", null]);
+    const w = await world();
+    const a = await w.person("alice");
+    await judge(w);
+    idb.addWatch(w.h.db, { user_id: a.id, symbol: "SOXL", market: "US", name: "SOXL", added_at: EIGHT });
+    idb.insertRule(w.h.db, { id: "r_SOXL", user_id: a.id, symbol: "SOXL", kind: "stop", direction: "below", level: null, price: 5, lo: null, hi: null, action: "notify", once: 0, buffer_pct: null, conditions_json: null, until_day: null, state: "armed", hit_at: null, hit_seq: 0, cleared_at: null, paused_at: null, seen_slot: null, real_confirmed_at: null, rev: 1, created_by: "person", created_at: EIGHT, updated_at: EIGHT } as never);
+    const m = (await w.decks.deckData(a.id, "daily")) as DeckMenu;
+    const stops = m.figures.filter((f) => f.id.endsWith("_stop")).map((f) => [f.id, f.of]);
+    expect(stops).toEqual([["soxl_stop", "soxl_close"]]);
+  });
+
+  test("DD 1810, team-lead 1811: a stop is a line in a scenario's trigger and in if-then's if; its close is a reading whose line is the stop", async () => {
+    const w = await world();
+    const a = await w.person("alice");
+    await judge(w);
+    idb.addWatch(w.h.db, { user_id: a.id, symbol: "SOXL", market: "US", name: "SOXL", added_at: EIGHT });
+    idb.insertRule(w.h.db, { id: "r_SOXL", user_id: a.id, symbol: "SOXL", kind: "stop", direction: "below", level: null, price: 5, lo: null, hi: null, action: "notify", once: 0, buffer_pct: null, conditions_json: null, until_day: null, state: "armed", hit_at: null, hit_seq: 0, cleared_at: null, paused_at: null, seen_slot: null, real_confirmed_at: null, rev: 1, created_by: "person", created_at: EIGHT, updated_at: EIGHT } as never);
+    const start = async (trigger: string, cond: string) => {
+      const spec = dailySpec();
+      const sc = spec.slides.findIndex((x) => x.kind === "scenarios");
+      const it = spec.slides.findIndex((x) => x.kind === "if-then");
+      at(spec, sc).cols[0].triggers = [trigger];
+      at(spec, it).rows[0] = { if: cond, then: "손절 규칙을 검토", basis: "{soxl_close}" };
+      const got = await w.decks.startDeck({ userId: a.id, threadId: a.threadId, kind: "daily", spec });
+      return { got, sc: sc + 1, it: it + 1, fails: (isRefusal(got) ? (got.fails ?? []) : []) as Fail[] };
+    };
+    // real-6 called a stop a value: the stop passes in both and the deck starts
+    const ok = await start("SOXL이 {soxl_stop} 아래로 가면", "SOXL이 {soxl_stop} 아래로 가면");
+    expect([ok.fails, ok.got.ok]).toEqual([[], true]);
+    await w.decks.idle();
+    // the close is the reading: its what names the stop as its line
+    const bad = await start("SOXL이 {soxl_close}에 머물면", "SOXL이 {soxl_close}에서 밀리면");
+    expect(bad.it < bad.sc).toBe(true); // the fails come in slide order
+    expect(rule(bad.fails, "B2-trigger")).toEqual([
+      `${bad.it} rows[0].if {soxl_close}는 값이라 못 불러요. 이름은 글로 쓰고, 선은 {soxl_stop}만 불러요. 값은 basis에 둬요`,
+      `${bad.sc} cols[0].triggers[0] {soxl_close}는 값이라 못 불러요. 이름은 글로 쓰고, 선은 {soxl_stop}만 불러요`,
+    ]);
+    expect(bad.fails.filter((f) => f.rule !== "B2-trigger")).toEqual([]);
+  });
+
+  test("team-lead 1609: the menu's condition ids are named for what they are — not met yet, what the next stage counts", async () => {
+    const w = await world();
+    const a = await w.person("alice");
+    await judge(w);
+    const m = (await w.decks.deckData(a.id, "daily")) as DeckMenu & Record<string, unknown>;
+    expect("conditions" in m).toBe(false);
+    expect(Object.keys(m.notMetForNextStage)).toEqual(["escape", "recovery"]);
+    expect([m.notMetForNextStage.escape.every((id) => /^A\d$/.test(id)), m.notMetForNextStage.recovery.every((id) => /^R\d$/.test(id))]).toEqual([true, true]);
+    expect(m.notMetForNextStage.escape.length + m.notMetForNextStage.recovery.length).toBeGreaterThan(0);
+  });
+
+  test("team-lead 1443 (b), 1456: each line names the figure it measures (the menu gives it when that figure is there); a risk is held to its own figure's line or refused", async () => {
+    expect(Object.fromEntries(Object.entries(THRESHOLDS).map(([id, t]) => [id, t.of]))).toEqual({
+      vix_th: "vix", vix_severe_th: "vix", hy_th: "hy", hy_severe_th: "hy", hy_widen_th: "hy_from_low", ust10y_th: "ust10y",
+      core_cpi_th: "core_cpi_mom", sahm_th: "sahm", sahm_severe_th: "sahm", claims_th: "claims4w", nfci_th: "nfci",
+      breadth_th: "breadth", spx_dev_th: "spx_dev200", usdkrw_th: "usdkrw_1m", capex_th: "capex_below20",
+    });
+    for (const [id, t] of Object.entries(THRESHOLDS)) expect([id, t.of! in FIGURE_NAMES]).toEqual([id, true]);
+    const { w, uid, got } = await run((spec) => {
+      const r = spec.slides.findIndex((x) => x.kind === "risks");
+      const items = at(spec, r).items as { text: string; ref: string; thresholdRef: string }[];
+      // real-3's two: a KOSPI risk on the S&P500 line, a count with no line at all
+      items[0] = { ...items[0]!, ref: "kospi", thresholdRef: "spx_dev_th" };
+      items[1] = { ...items[1]!, ref: "core_unknown", thresholdRef: "spx_dev_th" };
+      items[2] = { ...items[2]!, ref: "hy", thresholdRef: "hy_widen_th" };
+    });
+    const fails = (isRefusal(got) ? (got.fails ?? []) : []) as Fail[];
+    const r = dailySpec().slides.findIndex((x) => x.kind === "risks") + 1;
+    expect(rule(fails, "B2-threshold")).toEqual([`${r} items[0].thresholdRef {spx_dev_th}는 {kospi}의 기준이 아니에요`, `${r} items[1].ref {core_unknown}에는 기준선이 없어요`, `${r} items[2].thresholdRef {hy_widen_th}는 {hy}의 기준이 아니에요`]);
+    expect(fails.filter((f) => f.rule !== "B2-threshold")).toEqual([]);
+    // each on its own line is made: KOSPI on its 200-day line, the widening on its threshold
+    const ok = await run((spec) => {
+      const i = spec.slides.findIndex((x) => x.kind === "risks");
+      const items = at(spec, i).items as { text: string; ref: string; thresholdRef: string }[];
+      items[0] = { ...items[0]!, ref: "kospi", thresholdRef: "kospi_ma200" };
+      items[1] = { ...items[1]!, ref: "spx", thresholdRef: "spx_ma200" };
+      items[2] = { ...items[2]!, ref: "hy_from_low", thresholdRef: "hy_widen_th" };
+    });
+    expect(ok.fails).toEqual([]);
+    // a ref the menu does not have is the missing-ref fail alone
+    const lost = await run((spec) => {
+      const i = spec.slides.findIndex((x) => x.kind === "risks");
+      const items = at(spec, i).items as { text: string; ref: string; thresholdRef: string }[];
+      items[0] = { ...items[0]!, ref: "nope", thresholdRef: "vix_th" };
+    });
+    expect((lost.fails as Fail[]).filter((f) => f.rule === "B2-threshold")).toEqual([]);
+    expect((lost.fails as Fail[]).length).toBeGreaterThan(0);
+    // the menu says which figure each line is of, when that figure is in it
+    const m = (await w.decks.deckData(uid, "daily")) as DeckMenu;
+    const has = new Set(m.figures.map((f) => f.id));
+    const ths = m.figures.filter((f) => f.role === "threshold");
+    expect(ths.length).toBe(Object.keys(THRESHOLDS).length);
+    for (const f of ths) expect([f.id, f.of]).toEqual([f.id, has.has(THRESHOLDS[f.id]!.of!) ? THRESHOLDS[f.id]!.of : undefined]);
+    // this world has no breadth and no capex count: those two lines pair with nothing
+    expect([has.has("breadth"), has.has("capex_below20")]).toEqual([false, false]);
+    expect(ths.filter((f) => !f.of).map((f) => f.id)).toEqual(["breadth_th", "capex_th"]);
+    expect(m.figures.filter((f) => f.of && f.role !== "threshold").map((f) => [f.id, f.of])).toEqual([["spx_ma200", "spx"], ["kospi_ma200", "kospi"]]);
+  });
+
+  test("DD 1455, team-lead 1456: a gauges slide names only rows it draws (a range spread out); B2-word catches 탈출 단계는 {escape_label}", async () => {
+    expect(rowTokens("악화 신호 D1~D5와 A2, R1–R3, MA20, D-1, A17")).toEqual([
+      { text: "D1~D5", ids: ["D1", "D2", "D3", "D4", "D5"] },
+      { text: "A2", ids: ["A2"] },
+      { text: "R1–R3", ids: ["R1", "R2", "R3"] },
+      { text: "A17", ids: ["A17"] },
+    ]);
+    const { fails } = await run((spec) => {
+      const e = spec.slides.findIndex((x) => x.kind === "gauges" && (x as { focus?: string }).focus === "escape");
+      const r = spec.slides.findIndex((x) => x.kind === "gauges" && (x as { focus?: string }).focus === "recovery");
+      at(spec, e).kicker = "A1–A8";
+      at(spec, e).headline = "악화 신호 D1~D5";
+      at(spec, e).note = "R2와 A9를 봐요";
+      at(spec, r).headline = "회복 신호 R1~R6";
+      at(spec, r).kicker = "회복 조건과 D3";
+      at(spec, 0).lead = "탈출 단계는 {escape_label}이에요.";
+    });
+    const e = dailySpec().slides.findIndex((x) => x.kind === "gauges" && (x as { focus?: string }).focus === "escape") + 1;
+    const rv = dailySpec().slides.findIndex((x) => x.kind === "gauges" && (x as { focus?: string }).focus === "recovery") + 1;
+    expect(rule(fails, "B2-rows")).toEqual([`${e} headline: 이 장에 없는 줄 D1~D5(이 장은 A1–A8)`, `${e} note: 이 장에 없는 줄 R2(이 장은 A1–A8)`, `${e} note: 이 장에 없는 줄 A9(이 장은 A1–A8)`, `${rv} kicker: 이 장에 없는 줄 D3(이 장은 R1–R6)`]);
+    expect(rule(fails, "B2-word")).toEqual(['1 lead: {escape_label} 앞의 "탈출": 같은 낱말이 두 번이에요(빼요)']);
+    expect(fails.filter((f) => !["B2-rows", "B2-word", "B2-note"].includes(f.rule))).toEqual([]);
+  });
+
+  test("team-lead 1443 (a): a particle after a filled {ref} agrees with the word; the card summary gets it, the stored spec keeps the model's", async () => {
+    const line = "판정은 {escape_label}과 {recovery_label}이에요";
+    const { w, uid, got } = await run((spec) => {
+      spec.summary[0] = line;
+    });
+    if (isRefusal(got)) throw new Error(JSON.stringify(got.fails));
+    await w.decks.idle();
+    const row = deckRow(w, got.deckId)!;
+    const words = (JSON.parse(row.data_json as string) as DeckData).words!;
+    const fin = (s: string) => (s.at(-1)!.charCodeAt(0) - 0xac00) % 28 !== 0;
+    const want = `판정은 ${words.escape_label}${fin(words.escape_label!) ? "과" : "와"} ${words.recovery_label}${fin(words.recovery_label!) ? "이에요" : "예요"}`;
+    // this world's words end without a final consonant: both particles change
+    expect(want).not.toContain("과 ");
+    expect(want.endsWith("예요")).toBe(true);
+    expect(JSON.parse(row.summary_json as string)[0]).toBe(want);
+    expect((w.decks.deckCard(uid, got.deckId)! as InvestDeckCard & { summary: string[] }).summary[0]).toBe(`${want}.`);
+    expect((JSON.parse(row.spec_json as string) as DeckSpec).summary[0]).toBe(line);
+  });
+
+  test("DD 1352: a card's summary line ends as a sentence; the server adds the period a line left out, and only that", async () => {
+    expect(["예요", "예요.", "일까요?", "좋아요!", "예요  ", "", "  "].map(stopped)).toEqual(["예요.", "예요.", "일까요?", "좋아요!", "예요.", "", "  "]);
+    const { w, uid, got } = await run((spec) => {
+      spec.summary = ["판정은 {escape_label}이에요", "하이일드 스프레드는 {hy}일까요?", "미국 10년물 금리는 {ust10y}예요."];
+    });
+    if (isRefusal(got)) throw new Error(JSON.stringify(got.fails));
+    await w.decks.idle();
+    const card = w.decks.deckCard(uid, got.deckId)! as InvestDeckCard & { summary: string[] };
+    expect(card.state).toBe("ready");
+    expect(card.summary.map((l) => l.slice(-2))).toEqual(["요.", "요?", "요."]);
+    expect(card.summary.every((l) => !l.endsWith(".."))).toBe(true);
+    // a stored line is kept as the model wrote it; the card adds the period
+    expect(JSON.parse(deckRow(w, got.deckId)!.summary_json as string)[0]).not.toMatch(/\.$/);
+    expect(cardOf({ ...deckRow(w, got.deckId)!, summary_json: JSON.stringify(["끝"]) } as never).summary).toEqual(["끝."]);
   });
 });

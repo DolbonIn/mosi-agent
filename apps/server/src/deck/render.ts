@@ -144,6 +144,24 @@ export function nextLineHtml(line: string): string {
 
 export const VAL_MIN = 176;
 export const VAL_MAX = 300;
+/**
+ * DD 1606: a number (its unit with it) and the 이상|이하|미만|초과 right after it read as one — 3.5%p 이상, 25만 건 이상,
+ * 2곳 이상 — so the spaces between them do not break (a no-break space); 상단 이하 has no number and keeps its space
+ */
+export const tieBounds = (line: string): string =>
+  line.replace(/(\d[\d.,]*(?:%p|%|만|곳)?)( 건)? (이상|이하|미만|초과)(?![가-힣])/g, (_m, n: string, unit: string | undefined, b: string) => `${n}${unit ? "\u00a0건" : ""}\u00a0${b}`);
+
+/**
+ * DD 1419, 1455: a row of two conditions joined by ", 또는 " breaks only before 또는 — each half its own inline box (style.ts
+ * .half): one line when the whole fits, else 또는 starts a line; a half wider than the column folds inside its box, and
+ * the column's pretty keeps a last line from being one word
+ */
+export function ruleHtml(raw: string): string {
+  const line = tieBounds(raw);
+  const at = line.indexOf(", 또는 ");
+  if (at < 0) return esc(line);
+  return `<span class="half">${esc(line.slice(0, at + 1))}</span> <span class="half">${esc(line.slice(at + 2))}</span>`;
+}
 
 /** a value's pieces, each kept whole: "3.92%p ·" and "6개월 최저보다 +0.77%p" (the dot stays with the piece before it) */
 export function valuePieces(v: string): string[] {
@@ -246,7 +264,7 @@ function body(c: Ctx, s: Slide, n: number): string {
           const main = f ? figureParts(f).main : "";
           const sub = textW(main, 66) > span(4) ? " sub" : "";
           const conf = f ? c.conflict(f) : "";
-          return `<div class="n3c" data-ref="${esc(it.ref)}"><div class="num${sub}">${bigFigure(f)}</div><div class="label t-body">${c.t(it.label)}</div><div class="note t-body">${c.t(it.note)}</div><div class="src t-foot">${esc(f ? c.figureBasis(f) : "")}${conf ? ` · ${esc(conf)}` : ""}</div></div>`;
+          return `<div class="n3c" data-ref="${esc(it.ref)}"><div class="num${sub}">${bigFigure(f)}</div><div class="label t-body">${c.t(it.label?.trim() ? it.label : (f?.name ?? ""))}</div><div class="note t-body">${c.t(it.note)}</div><div class="src t-foot">${esc(f ? c.figureBasis(f) : "")}${conf ? ` · ${esc(conf)}` : ""}</div></div>`;
         })
         .join("")}</div>`;
     case "signal-board": {
@@ -263,7 +281,7 @@ function body(c: Ctx, s: Slide, n: number): string {
       // DD 1704 4: a value breaks only after its " · ", never inside a piece; the column is as wide as its widest piece
       const valW = Math.min(VAL_MAX, Math.max(VAL_MIN, Math.ceil(Math.max(0, ...list.flatMap((k) => valuePieces(k.value).map((p) => textW(p, 15)))) + 6)));
       const rows = list
-        .map((k) => `<div class="cond" data-cond="${esc(k.id)}">${triChip(k.status, tone)}<span class="rule t-table">${esc(k.id)} ${esc(k.rule)}</span><span class="val t-table">${valuePieces(k.value).map((p) => `<span class="pc">${esc(p)}</span>`).join(" ")}</span></div>`)
+        .map((k) => `<div class="cond" data-cond="${esc(k.id)}">${triChip(k.status, tone)}<span class="rule t-table">${ruleHtml(`${k.id} ${k.rule}`)}</span><span class="val t-table">${valuePieces(k.value).map((p) => `<span class="pc">${esc(p)}</span>`).join(" ")}</span></div>`)
         .join("");
       const next = s.focus === "recovery" ? st.next.recovery : st.next.escape;
       // DD 1704 2: the card's title is 다음 단계 (the line itself says 까지), and a null line is left out

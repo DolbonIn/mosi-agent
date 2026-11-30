@@ -241,7 +241,7 @@ export function classifyError(err: unknown, timedOut: boolean): { error: string;
 export type MemoryTools = "off" | "empty" | "on";
 
 /** Tool list for a thread: system + skills + messengers + server tools, de-duplicated by name. */
-export function buildTools(core: Core, kind: ThreadKind, enabledSkills: string[] | undefined, memory: MemoryTools = "on", userId?: string, others = kind === "friend"): ToolDef[] {
+export function buildTools(core: Core, kind: ThreadKind, enabledSkills: string[] | undefined, memory: MemoryTools = "on", userId?: string, others = kind === "friend", person = false): ToolDef[] {
   const out: ToolDef[] = [];
   const seen = new Set<string>();
   // shared threads never recall the owner's memories (the friend reads the answer)
@@ -270,7 +270,8 @@ export function buildTools(core: Core, kind: ThreadKind, enabledSkills: string[]
     add("messengers", () => core.deps.hub.tools());
     add("server", () => [...phoneTools(core), ...meetTools(core, userId)]);
     // the owner's watch, rules and ledger: never read out where someone else is in the thread
-    if (!others) add("invest", () => investTools(core, userId));
+    // invest_report only in the person's own turns (a line they sent; deck-3b s2): never a schedule's or a briefing's
+    if (!others) add("invest", () => investTools(core, userId, { person }));
   }
   return out;
 }
@@ -685,7 +686,8 @@ export async function executeTurn(core: Core, o: ExecuteTurnOptions): Promise<Tu
         memory = "on";
       }
     }
-    const toolDefs = buildTools(core, thread.kind, enabled, memory, o.userId, othersPresent).map((d) => pagesFrom(heardFrom(d, toolHeard), pagesRead));
+    const person = o.initiatedBy === "user" || !!o.forSteered?.length;
+    const toolDefs = buildTools(core, thread.kind, enabled, memory, o.userId, othersPresent, person).map((d) => pagesFrom(heardFrom(d, toolHeard), pagesRead));
     mark("tools");
     const input: TurnInput = {
       ctx,

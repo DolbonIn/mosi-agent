@@ -114,6 +114,38 @@ export function compactHtmlCalls(msgs: LlmMessage[]): LlmMessage[] {
   });
 }
 
+/** what an older invest_report menu says instead of the menu (up to 12 KB; the model asks again when it makes a deck) */
+export const DECK_MENU_REPLAY = JSON.stringify({ ok: true, summary: "심층판 자료를 받았어요", data: { menu: "(omitted here: call invest_report without spec again when making a deck)" } });
+
+/**
+ * deck-3b s2 (agent-runtime 0150): an invest_report call's deck (24–30 slides, thousands of tokens) and its menu (up to
+ * 12 KB) would ride along with every later turn of the thread. From the next turn on (the replay is only earlier turns:
+ * the new line comes as userText, a resumed turn's own messages as priorMessages) the call keeps its kind and symbol
+ * with the slide count in place of sections, summary and slides; its result keeps the deckId. A menu's result says it
+ * was given: a deck needs a menu from its own turn (the tool's menu_first), so an old one is never written from.
+ */
+export function compactDeckCalls(msgs: LlmMessage[]): LlmMessage[] {
+  const menuCalls = new Set<string>();
+  const out = msgs.map((m) => {
+    if (m.role !== "assistant" || !m.tool_calls?.length) return m;
+    let changed = false;
+    const calls = m.tool_calls.map((c) => {
+      if (c.function?.name !== "invest_report") return c;
+      const a = safeJson<Record<string, unknown> | null>(c.function.arguments, null);
+      if (!a) return c;
+      if (a.slides === undefined && a.sections === undefined && a.summary === undefined) {
+        menuCalls.add(c.id);
+        return c;
+      }
+      changed = true;
+      const note = `(심층판 ${Array.isArray(a.slides) ? a.slides.length : 0}장 — 여기선 생략)`;
+      return { ...c, function: { ...c.function, arguments: JSON.stringify({ kind: a.kind, ...(a.symbol !== undefined ? { symbol: a.symbol } : {}), slides: note }) } };
+    });
+    return changed ? { ...m, tool_calls: calls } : m;
+  });
+  return out.map((m) => (m.role === "tool" && menuCalls.has(m.tool_call_id) && safeJson<{ ok?: unknown } | null>(m.content, null)?.ok === true ? { ...m, content: DECK_MENU_REPLAY } : m));
+}
+
 /**
  * Last `n` messages and at most `maxBytes`, cut on a safe boundary: never inside an
  * assistant→tool block, preferably at a user message. The last user message is always kept
@@ -352,7 +384,7 @@ export function historyFromRows(rows: MessageRow[], opts: { excludeTrailingUserT
     else if (row.role === "assistant" && row.text.trim()) out.push({ role: "assistant", content: row.text });
     // event rows without llm_json are UI-only (e.g. "친구가 되었어요")
   }
-  return trimHistory(compactHtmlCalls(sanitizeHistory(out)));
+  return trimHistory(compactDeckCalls(compactHtmlCalls(sanitizeHistory(out))));
 }
 
 /**

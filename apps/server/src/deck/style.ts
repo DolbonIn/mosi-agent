@@ -113,6 +113,8 @@ mark.hl{background:${c.marker};color:inherit;padding:0 .08em;-webkit-box-decorat
 .gg-list .cond .val{text-align:right}
 .gg-list .cond .val .pc{white-space:nowrap}
 .cond .rule{font-size:15px;font-weight:600;color:${c.ink};line-height:1.32;letter-spacing:-.2px}
+.gg-list .cond .rule{text-wrap:pretty}
+.cond .rule .half{display:inline-block}
 .cond .val{font-size:15px;color:${c.ink3};line-height:1.32;letter-spacing:-.2px}
 .gg-side{position:absolute;left:784px;top:0;width:368px}
 .gg-side .gauge{margin-bottom:18px}

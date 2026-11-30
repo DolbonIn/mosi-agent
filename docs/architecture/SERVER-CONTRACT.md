@@ -1360,10 +1360,19 @@ imports; `validate.ts`; `render.ts`; `build.ts`; `chrome.ts`; the job `job.ts`),
   in `dayWords` (another KST year is named). No deck from the 08:00 report and none on a schedule in 3b; the report's
   `deck` stays `{state: "none"}`.
 - **The seam** (the tool hands over, the deck folder does the rest; agent-runtime 0150): `deckData(userId, kind, symbol?)`
-  → what the model may name: figure ids with their text (`{id, text, asOf, source}`), the server's words (`{escape_label}`
-  …), the condition ids, the source keys with their grades, and the schema's limits (24–30 slides, 4–8 sections, 3–5
-  summary lines of at most 60 characters, the kinds below); at most 12 KB of JSON (a fixed set per kind; the fixtures'
-  is 6.9 KB: 56 figures, 19 conditions, 9 sources). It refuses first what would refuse the deck before a job, so the
+  → what the model may name: figure ids with their names and text (`{id, name, role?, text, asOf, source}`), the server's
+  words (`{escape_label}` …), the condition ids, the source keys with their grades, and the schema's limits (24–30
+  slides, 4–8 sections, 3–5 summary lines of at most 60 characters, the kinds below); at most 12 KB of JSON (a fixed set
+  per kind; the test world's daily menu with 3 charts is 6.3 KB: 53 figures). Every figure has the app's `name` for it
+  (DD 1309-b 3, team-lead 1309): the 11 indicators' cells, the 투자 screen's condition lines and its words (`악화 신호`,
+  `충족`, `확인 불가`); a watched symbol's are its ticker (US) or its name (KR, never the code) with the chart's and the
+  symbol screen's words (`SOXL 종가`, `SOXL 손절`); the capex ones say `내년`, as A6 does (DD 1335). No name holds a rule's
+  number, so each passes the digit check as it is (a test holds both). A numbers3 label is that name: left empty, the
+  server writes it; written, it is the name to the letter; a figure whose name is over 15 characters is no numbers3 figure
+  (team-lead 1339 E, `B2-label`). A gauges row reads as the 투자 screen's line (`CONDITION_TEXT`, one table for both) after
+  its id (team-lead 1345). `role: "threshold"` marks a stage rule's number (`*_th`), the only figures a risk's
+  `thresholdRef` takes (DD 1309-b 4). A symbol's `stop_gap` is written with its side, `25.0% 아래` / `3.0% 위`, never a
+  minus sign (team-lead 1309; only the deck uses it). It refuses first what would refuse the deck before a job, so the
   model writes no slides in vain: `{ok: false, code, sentence}` for `not_watched`, `deck_no_data`, `deck_making`,
   `deck_day_cap`, `deck_font_off`, `deck_no_browser`. `deck_no_data` (no stage reading for `daily`; a watched symbol
   without bars for `symbol`; after `not_watched`, before the guards; no job, not counted) with `시장 단계 판정이 없어서
@@ -1374,6 +1383,23 @@ imports; `validate.ts`; `render.ts`; `build.ts`; `chrome.ts`; the job `job.ts`),
   changes in that turn's row, and it counts toward the day's 3 as any other (team-lead 0150). `deckCard(userId, deckId)`
   (synchronous, the database alone) gives the card as the job stands. No file path and no font path, ever. The tool
   passes `sentence` (or `fails`) on to the model as it comes.
+- **The tool** (`invest_report`, deck-3b s2; agent-runtime 0150, team-lead 1019): args `kind` (`daily` | `symbol`),
+  `symbol`, and for the deck `sections`, `summary`, `slides` (the slide fields as `types.ts`; the schema's checks are
+  `validateDeck`'s). Two calls in one turn: kind (and symbol) alone → `deckData`, and the menu comes back with `slide`
+  (every slide's fields) and `shapes` (each listed kind's fields and limits, structure only, no sample words: the limits
+  are `validate.ts`'s, a test holds them together), chip `<name> 자료를 받았어요`; then the deck → `startDeck`, the making
+  card in the turn's message and the start sentence (a deck that fails its checks may be sent again, below). A deck call
+  without a menu for the same kind and symbol in this
+  turn → `menu_first` (no job; the tools are made per turn). The result is at most 16 KB (the largest menu, a daily one
+  with 3 charts, fits whole). Offered only in the person's own turns: a line they sent, or a follow-up answering their
+  lines (`forSteered`); never in a schedule's, a briefing's or another system turn, and not in friend threads. In a call
+  (`mode: "voice"`) it refuses before reading anything: `voice`, chip `통화 중에는 심층판을 만들 수 없어요`, and the model
+  offers to make it in chat. A fixable `deck_invalid` shows the chip `심층판 초안을 고치고 있어요`, and so does a deck call
+  whose arguments are no JSON (the tool's `badArgsSummary`, team-lead 1339 D: the loop answers it without running the
+  tool, so it is not one of the three; every other tool's broken call keeps `도구 호출 오류`). Replayed history
+  (later turns of the thread): the deck call keeps its kind and symbol with `(심층판 N장 — 여기선 생략)` in place of the
+  slides, its result keeps the deckId, and a menu's result becomes a note that it was given (`DECK_MENU_REPLAY`), so a
+  deck and its menu are sent to the model once, in their own turn.
 - **Slide kinds for the model**: hero, numbers3, signal-board, table, grid11, gauges, roe-pbr, flows, level-chart,
   scenarios, timeline, risks, if-then, appendix, sources, disclaimer. `issue+capture` is left out until there is a
   capture store: no web tool returns a picture and 3b adds no fetcher (team-lead 0052b b). `deckData`'s `kinds` are the
@@ -1385,14 +1411,57 @@ imports; `validate.ts`; `render.ts`; `build.ts`; `chrome.ts`; the job `job.ts`),
   only with a stage reading. A daily deck charts at most 3 watched symbols with a stop (the 12 KB menu).
 - **The checks before a job** (`validateDeck`, DD 1935 §5-2): a number written by the model (FA4-9: numbers are data ids),
   an emoji, an exclamation mark, a listed adverb, hype or advice word, a text over its limit, an unknown id, a gauges note
-  naming a condition that cannot move the next stage, the disclaimer slide not last. The three-capture rule
+  naming a condition that cannot move the next stage, the disclaimer slide not last. A slide the server draws comes once
+  (`B2-repeat`, DD 1309-b 2: `signal-board`, `grid11` and `sources` once in the deck, `gauges` once per focus,
+  `level-chart` once per symbol; `<kind>는 한 장만 써요(<n>장과 같은 그림)` on each repeat), and a risk's `thresholdRef` names
+  a figure whose role is `threshold` (`B2-threshold`). After real-2 (team-lead 1339, DD/team-lead 1345), each with its
+  slide and a short what: the person's display name (two letters or more, spaces and case left out, so `하늘님` and
+  `하늘 님` too) in no text the model wrote, the fail never naming it; a place where the name lies inside one of the menu's
+  own words in that text (a figure's name, a stage word) is passed, every other place is looked at (team-lead 1418)
+  (`B2-person`);
+- real-4 (team-lead 1609): the menu's note ids are `notMetForNextStage` (not met yet; the slide draws which rows are);
+  a fix answer says the tries left (send the fixed deck now, before any reply) and carries `ifNotMade` (the third
+  fail's sentence: said as given if the turn ends with no deck, with no promise); `B2-trigger` names the thresholds a
+  reading may be held to; `B2-pages` says 장을 더해요 or 장을 빼요;
+- DD 1612 (team-lead 1613): the third fail's sentence and `ifNotMade` are one text, `심층판 초안이 검사를 통과하지 못해서
+  이번에는 만들지 못했어요. 다시 말해 주면 새로 만들어요.`; if-then's `if` names lines only (a threshold, a figure with
+  `of`: a 200-day line, a stop, whose `of` is its close; `B2-trigger`); a model sentence that ends in 다 is `B2-voice`
+  (해요체로 써요); no text says a condition's state; team-lead 1648: the menu note tells FA4-7's three rules (a kind ≤ a
+  quarter, no three in a row but appendix, 8 kinds), the share fail names the cap (`table는 22장 중 5장까지예요(지금 7장)`),
+  and numbers3's shape says its note is never empty; team-lead 1650: every rule `validateDeck` can send is told in the
+  menu note, the slide base, the shapes or the limits before the first draft (a test pairs each rule id with its
+  sentences; `B2-captures`, `B2-conflict` and `FA4-11` cannot happen in 3b); FA4-7's whats say what to do (DD 1651);
+  team-lead 1717: a scenario's trigger names a line as if-then's `if` does (a threshold, a 200-day line, a stop);
+- a gauges row keeps a number (its unit with it) and the `이상|이하|미만|초과` after it on one line (no-break spaces,
+  DD 1606);
+- R2's figure line says `20거래일 최고와 같음` when the narrowing rounds to 0.00 (no direction word on a zero; the 투자
+  screen and the deck's gauges row, DD 1455);
+- a gauges slide's kicker, headline and note name only the rows it draws (A/D/R and a number, a range spread out;
+  `B2-rows`), and `B2-word` also catches `탈출 단계는 {escape_label}` (DD 1455, team-lead 1456);
+- each line (a threshold, a rule's 200-day line) names the figure it measures (`of`, in the menu too, when that figure is
+  in the menu); a risk's thresholdRef is always a line of its own ref, and a figure no line is of is no risk item
+  (`B2-threshold`, team-lead 1443 b, 1456);
+- the particle right after a filled `{ref}` is set to the filled text's last syllable when that is Hangul, the longest
+  form first (이에요/예요, 이라/라, 이고/고, 이나/나, 이며/며, 이면/면, 이었/였, 으로/로 with ㄹ taking 로, 과/와, 은/는,
+  을/를, 이/가; the one-letter ones only standing alone, DD 1455); a digit, % or Latin end keeps the model's. The slides and the card
+  summary get it; the stored spec keeps the model's text (team-lead 1443 a);
+- every text field the model must write is checked when it is missing (`<field>가 비었어요`) and a table cell that is not
+  text is a fail (`<field>는 글로 써요`): whatever the check passes renders (real-3: a signal-board without its note
+  passed, then the build threw); a words reference right after its own head word (`탈출 {escape_label}`, `B2-word`); a server-drawn
+  slide's texts never name what it draws (signal-board and gauges the stage words and met counts, grid11 the core
+  counts), and a numbers3 takes none of those when the deck has that slide (`B2-said`); a figure is a numbers3 number
+  once in the deck (`B2-once`); a scenario trigger names threshold figures only, never a reading or a word
+  (`B2-trigger`); an if-then `then` ends in `관찰` or `검토` (`B2-then`); a table or appendix cell that only names a source
+  (its name, the name without its brackets, its key) is refused, once per column (`B2-source`). The three-capture rule
   (`B2-captures`) applies only when the data has a capture store (`captures` not empty; 3b's never has one); in 3b a
   level chart needs a stop alone (`B2-levels`, `LEVELS_NEEDED_3B`; the five-level `LEVELS_NEEDED` stays for later).
   The signal board's `scenario` is optional: with none, the `시나리오` label and its value are both left out (3b sets
   none; 원문 A4 판정을 코드로 is a later board, with A4's names and `혼합형/보류`: team-lead 1028, DD 1028, 1030).
   `deck_invalid` always comes with
   `fails [{slide, rule, what}]` (the words the model can fix by) and the sentence; the tool passes the fails on the turn's
-  first and the sentence alone on its second (it counts them: the tools are made per turn). Neither starts a job or counts.
+  first and second, and the sentence alone on its third (it counts them: the tools are made per turn; team-lead 1309 after
+  real-1, whose one fix brought new fails, makes DD 1935 §5-2's one rewrite two). None starts a job or counts. Menu, three
+  drafts and the reply are five steps, inside a turn's eight.
 - **Guards** (the user's 11-26 decision: no token quota for invest, the guards stay): one job in flight per person (a
   second request while one is `making` → `deck_making`, no second job) and at most 3 jobs per person and KST day,
   failed ones and retries included, but not a job a restart failed (the server's fault; its retry counts) (`deck_day_cap`;
@@ -1434,7 +1503,7 @@ imports; `validate.ts`; `render.ts`; `build.ts`; `chrome.ts`; the job `job.ts`),
     printed and checked); no foot. A progress rewrite at most every 2 s; the move to ready or failed is written at
     once.
   - `ready`: `thumbUrl`, `name`, `meta` `28장 · PDF`, `summary` (the spec's 3–5 lines with their ids in the server's
-    text: no raw id and no number of the model's), `attachmentId` (the PDF), `foot` `기준 11월 27일 08:00 · FRED · Yahoo(지연
+    text: no raw id and no number of the model's; a line that ends without `.` `?` `!` gets a period, DD 1352), `attachmentId` (the PDF), `foot` `기준 11월 27일 08:00 · FRED · Yahoo(지연
     시세)` (the report's foot).
   - `failed`: `name` (the card's title; no second "couldn't make" line), `failReason`, `summary` (the text first when the
     render fails), `retry: true` as above, `foot`.
@@ -1454,7 +1523,8 @@ imports; `validate.ts`; `render.ts`; `build.ts`; `chrome.ts`; the job `job.ts`),
 - **Sentences** (the server's, DD 0153 E; each new one asserted word for word, and `세 번` against the cap's constant):
   `deck_making` `지금 만들고 있는 심층판이 있어요. 다 되면 하나 더 만들 수 있어요.` (also the retry's 409) · `deck_day_cap`
   `심층판은 하루에 세 번까지 만들어요. 내일 다시 만들 수 있어요.` · the tool's start `심층판을 만들기 시작했어요. 다 되면 여기서 바로
-  열 수 있어요.` · a second `deck_invalid` `심층판 초안이 검사를 통과하지 못해서 만들지 못했어요.` · the restart `서버가 다시 시작되어서
+  열 수 있어요.` · a turn's third `deck_invalid` (and the tool's `ifNotMade`) `심층판 초안이 검사를 통과하지 못해서 이번에는 만들지
+  못했어요. 다시 말해 주면 새로 만들어요.` (DD 1612) · the restart `서버가 다시 시작되어서
   심층판을 만들지 못했어요.` · anything else thrown `문제가 생겨서 심층판을 만들지 못했어요.` · the retry's 404 `심층판을 찾을 수
   없어요` · `deck_no_data` `시장 단계 판정이 없어서 심층판을 만들 수 없어요.` / `<symbol> 일봉이 없어서 심층판을 만들 수
   없어요.` · the deleted PDF's meta `보관함에서 지웠어요` · and the deck folder's `NO_FONT_ROW`,
