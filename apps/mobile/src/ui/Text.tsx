@@ -91,10 +91,11 @@ import "./Text.css";
 /** a text's sentences: split after ". ", "! " and "? " */
 export const sentencesOf = (text: string): string[] => text.trim().split(/(?<=[.!?])\s+/).filter(Boolean);
 
-// a word ending in a number ("3", "3.3만", "1,200"), and a unit or counter word after it
-const NUM_END = /\d(?:[.,]\d+)*[만천억조]?$/;
+// a word ending in a number ("3", "3.3만", "1,200", "3천만"), and a unit or counter word after it ("원이에요", "건이었어요":
+// a past copula after it too; DD 0023, DD 0131)
+const NUM_END = /\d(?:[.,]\d+)*(?:[십백천]?[만억조]|천)?$/;
 const UNIT =
-  /^(?:원|달러|엔|위안|유로|개월|개|명|곳|건|번|회|차|분|초|시간|일|주|년|살|세|층|호|장|권|잔|병|대|마리|점|평|배|인분|인|박|가지|단계|줄|쪽|km|cm|mm|m|kg|g|L|ml|KB|MB|GB|TB|%|℃|도)(?=$|[^\p{L}]|(?:은|는|이|가|을|를|에서|에게|에는|에도|에|의|도|와|과|로|으로|만|까지|부터|씩|쯤|짜리|째|예요|이에요|입니다|이고|이나|이면|이라|당|간|가량|여|정도|마다|보다|처럼|밖에|뿐)(?:$|[^\p{L}]))/u;
+  /^(?:원|달러|엔|위안|유로|개월|개|명|곳|건|번|회|차|분|초|시간|일|주|년|살|세|층|호|장|권|잔|병|대|마리|점|평|배|인분|인|박|가지|단계|줄|쪽|km|cm|mm|m|kg|g|L|ml|KB|MB|GB|TB|%|℃|도)(?=$|[^\p{L}]|(?:은|는|이|가|을|를|에서|에게|에는|에도|에|의|도|와|과|로|으로|만|까지|부터|씩|쯤|짜리|째|예요|이에요|입니다|이고|이나|이면|이라|이었\p{L}*|였\p{L}*|당|간|가량|여|정도|마다|보다|처럼|밖에|뿐)(?:$|[^\p{L}]))/u;
 // after each "·"; before "(" unless a Latin letter or digit holds it ("presentSheet()", "f(x)": no break there to keep)
 // or a number's unit right after its digits does ("버퍼 7%(직접 정함)", "12일(목)", "1,200원(할인가)"; DD 1723 1: Chrome
 // broke "7% / (직접 정함)"), its unit one of `UNIT`'s; after a space the unit is a word of its own, cut there as before
@@ -104,16 +105,19 @@ const PIECE = new RegExp(`(?<=·)(?=.)|(?<![A-Za-z0-9]|\\d[만천억조]?(?:${UN
 // the cut a number's unit holds back, made after all where the piece is wider than the slot's narrowest line: a box
 // that does not fit stays plain text, and WebKit ends lines on "(" ("8,000엔( / 내원)")
 const PIECE_UNIT = /(?<![A-Za-z0-9])(?=\()/u;
-// a number ending its word on 만 / 억 / 조, and the rest of the same number after the space: one to three digits or one
-// and a comma group (under 1만), then no digit, separator, or word of a date, a time, a period or a ratio ("22만 4,750건",
-// "3만 5천", "1억 2,000만"; "22만 2026년", "3만 9시", "3만 12월에", "100만 3일", "5만 2분기", "100만 2주", "100만 3개월",
-// "100만 2달", "100만 5시간", "100만 3%", "3만 2배" are two things; DD 2226, DD 0023 2, DD 0101 1). "달러" is money, and 주
-// after three digits or a comma group counts shares (weeks come in one or two: "52주"), so "3만 5,000달러", "1만 500주"
-// and "1만 2,000주" ride. A rest
-// whose own 만 / 억 / 조 (after 천, too) is as big as the head's, or bigger, is a number of its own ("10만 20만", "1억 2억",
-// "1만 3천만"; `BIG_SIDE` on the head's and what follows the rest's digits; "1조 2억", "1억 3천만" ride; DD 0023 1)
-const BIG_END = /\d[만억조]$/;
-const BIG_NEXT = /^(?:\d{1,3}|\d,\d{3})(?![\d.,:]|시|개월|달(?!러)|[월일분초년%배]|(?<!\d{3})주)/u;
+// the place a number's digits end on, as `NUM_END` reads it: 만 / 억 / 조 (천, 백 or 십 before it: "3천만"), or 천
+const PLACE = /^(?:[십백천]?[만억조]|천)/;
+// a number ending its word on 만 / 억 / 조 (after 천, 백 or 십 too: "3천만 5천 원"; DD 0131), and the rest of the same
+// number after the space: one to three digits or one and a comma group (under 1만), then no digit, separator, or word of
+// a date, a time, a period or a ratio ("22만 4,750건", "3만 5천", "1억 2,000만"; "22만 2026년", "3만 9시", "3만 12월에",
+// "100만 3일", "5만 2분기", "100만 2주", "100만 3개월", "100만 2달", "100만 5시간", "100만 3%", "100만 3퍼센트", "100만
+// 3프로", "3만 2배" are two things; DD 2226, DD 0023 2, DD 0101 1, DD 0131). "달러" is money, and 주 after three digits
+// or a comma group counts shares (weeks come in one or two: "52주"), so "3만 5,000달러", "1만 500주" and "1만 2,000주"
+// ride. A rest whose own 만 / 억 / 조 (after 천, too) is as big as the head's, or bigger, is a number of its own ("10만
+// 20만", "1억 2억", "1만 3천만"; `BIG_SIDE` on the head's and what follows the rest's digits; "1조 2억", "1억 3천만"
+// ride; DD 0023 1)
+const BIG_END = /\d[십백천]?[만억조]$/;
+const BIG_NEXT = /^(?:\d{1,3}|\d,\d{3})(?![\d.,:]|시|개월|달(?!러)|퍼센트|프로|[월일분초년%배]|(?<!\d{3})주)/u;
 const BIG_SIDE = /^(?:만[십백천]?[만억조]|억[십백천]?[억조]|조[십백천]?조)/u;
 /** is `w` the rest of the number word `head` ends (`BIG_END`, `BIG_NEXT`, `BIG_SIDE`) */
 const big = (head: string, w: string): boolean => {
@@ -759,7 +763,7 @@ export function glued(text: string, before = ""): ReactNode {
   // has no digits before its unit, which hold a "(" in `PIECE` only inside one word: "7%(직접"). A word is
   // read only by the number right before it (and again when an opener's run over that number is not made)
   const unitEnd = (start: number, i: number, run: number): number => {
-    const we = run + (/[만천억조]/.test(text[run] ?? "") ? 1 : 0);
+    const we = run + placeAt(run);
     if (!/[ \u00a0]/.test(text[we] ?? "") || !NUM_END.test(text.slice(i, we))) return -1;
     if (big(text.slice(i, we), text.slice(we + 1, we + 9))) return restEnd(start, we + 1);
     const ne = unitWord(we);
@@ -767,6 +771,8 @@ export function glued(text: string, before = ""): ReactNode {
     for (const e of [ne, bare(ne)]) if (fits(start, e)) return e;
     return -1;
   };
+  // the length of the place at `i` (`PLACE`: "만", "천", "천만"); 0: none
+  const placeAt = (i: number): number => PLACE.exec(text.slice(i, i + 2))?.[0].length ?? 0;
   // the end of the unit or counter word after the space at `we` (`UNIT`, its word cut as above); -1: none
   const unitWord = (we: number): number => {
     let ne = we + 1;
@@ -785,7 +791,7 @@ export function glued(text: string, before = ""): ReactNode {
     if (unit > 0) return unit;
     // its own unit word after it and no run from `start` over the three: the rest not glued on, as before ("1,234만 [5천
     // 원이에요)를]", never "[1,234만 5천] 원이에요)를")
-    const own = run + (/[만천억조]/.test(text[run] ?? "") ? 1 : 0);
+    const own = run + placeAt(run);
     if (/[ \u00a0]/.test(text[own] ?? "") && unitWord(own) > 0) return -1;
     let ne = j;
     while (ne < text.length && !/\s/.test(text[ne]) && !(text[ne] === "(" && !/[A-Za-z0-9]/.test(text[ne - 1])))

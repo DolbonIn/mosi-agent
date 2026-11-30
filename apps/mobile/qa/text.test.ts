@@ -144,6 +144,12 @@ describe("Sentences", () => {
     expect(html("22만 4,750건·25만 건")).toBe(`${t("22만\u00a04,750건·")}<wbr/>${t("25만\u00a0건")}`);
     // 22만 건: the unit rides on the number as before
     expect(html("평균 22만 건이에요")).toBe(`평균 ${t("22만\u00a0건이에요")}`);
+    // a past copula after the unit is still its word (DD 0023, DD 0131: "25만 / 건이었어요" was cut)
+    expect(html("실업수당은 25만 건이었어요")).toBe(`실업수당은 ${t("25만\u00a0건이었어요")}`);
+    expect(html("회원은 3만 명이었어요")).toBe(`회원은 ${t("3만\u00a0명이었어요")}`);
+    expect(html("사과는 3 개였어요")).toBe(`사과는 ${t("3\u00a0개였어요")}`);
+    expect(html("가격은 3천 원이었다고요")).toBe(`가격은 ${t("3천\u00a0원이었다고요")}`);
+    expect(html("가격은 3 원짜리였어요")).toBe("가격은 3 원짜리였어요");
     // not the rest of the number: four digits with no comma (a year), an hour, a decimal, five digits
     expect(html("누적 100만 2026년에 넘었어요")).toBe("누적 100만 2026년에 넘었어요");
     expect(html("누적 100만 2300명이에요")).toBe("누적 100만 2300명이에요");
@@ -165,6 +171,9 @@ describe("Sentences", () => {
     expect(html("누적 100만 5시간 만에 넘었어요")).toBe("누적 100만 5시간 만에 넘었어요");
     expect(html("가입자는 100만 3% 늘었어요")).toBe("가입자는 100만 3% 늘었어요");
     expect(html("매출은 3만 2배예요")).toBe("매출은 3만 2배예요");
+    // % written out (DD 0131)
+    expect(html("가입자는 100만 3퍼센트 늘었어요")).toBe("가입자는 100만 3퍼센트 늘었어요");
+    expect(html("가입자는 100만 3프로 늘었어요")).toBe("가입자는 100만 3프로 늘었어요");
     // money in 달러, and shares: 주 after three digits or a comma group
     expect(html("모두 3만 5,000달러예요")).toBe(`모두 ${t("3만\u00a05,000달러예요")}`);
     expect(html("모두 1만 500주예요")).toBe(`모두 ${t("1만\u00a0500주예요")}`);
@@ -176,10 +185,17 @@ describe("Sentences", () => {
     expect(html("1억 3조 사이예요")).toBe("1억 3조 사이예요");
     expect(html("1조 2조 차이예요")).toBe("1조 2조 차이예요");
     // the rest's own 만 / 억 / 조 after 천: "3천만" is a 만 number
-    expect(html("1만 3천만 원 차이예요")).toBe("1만 3천만 원 차이예요");
-    expect(html("1억 3천만 원이에요")).toBe(`${t("1억\u00a03천만")} 원이에요`);
+    expect(html("1만 3천만 원 차이예요")).toBe(`1만 ${t("3천만\u00a0원")} 차이예요`);
+    // NUM_END reads 천만 / 백만 too (DD 0131): the number and its unit, and a 천만 head and its rest
+    expect(html("1억 3천만 원이에요")).toBe(t("1억\u00a03천만\u00a0원이에요"));
+    expect(html("예산은 3천만 원이에요")).toBe(`예산은 ${t("3천만\u00a0원이에요")}`);
+    expect(html("예산은 3백만 원이에요")).toBe(`예산은 ${t("3백만\u00a0원이에요")}`);
+    expect(html("모두 3천만 5천 원이에요")).toBe(`모두 ${t("3천만\u00a05천\u00a0원이에요")}`);
+    // a 백 or 십 before 만 reads as the same head (DD 0328 D1)
+    expect(html("모두 3백만 5천 원이에요")).toBe(`모두 ${t("3백만\u00a05천\u00a0원이에요")}`);
+    expect(html("5천만 3억 차이예요")).toBe("5천만 3억 차이예요");
     // and after 백 or 십 (DD 0101 2)
-    expect(html("1만 3백만 원 차이예요")).toBe("1만 3백만 원 차이예요");
+    expect(html("1만 3백만 원 차이예요")).toBe(`1만 ${t("3백만\u00a0원")} 차이예요`);
     expect(html("총 1조 2억 원")).toBe(t("총\u00a01조\u00a02억\u00a0원"));
     expect(html("총 1조 3,000만 원")).toBe(t("총\u00a01조\u00a03,000만\u00a0원"));
     // past 16 characters together, or wider than a clamp's line: apart at the space, as before
@@ -875,9 +891,10 @@ describe("glued", () => {
     expect(g("3%만 원")).toBe("[3%만] 원"); // no number at its word's end (NUM_END), as in tied()
     // too long with its unit word: without the closers and marks it ends on (a closer joins it again when it fits: 9.02
     // em with ")." and 8.72 with ")"), else the number's own run, the unit apart; a word going on past its particle is no
-    // unit's ("원이었어요", as in tied())
+    // unit's ("원짜리였어요", as in tied())
     expect(g("123,456 원이에요).")).toBe("[123,456 원이에요)].");
-    expect(g("123,456 원이었어요")).toBe("[123,456] 원이었어요");
+    expect(g("123,456 원짜리였어요")).toBe("[123,456] 원짜리였어요");
+    expect(g("실업수당은 25만 건이었어요")).toBe("실업수당은 [25만 건이었어요]");
     expect(g("1,234,567,890 달러예요")).toBe("[1,234,567,890] 달러예요");
     expect(g("12,345,678,901,234 원")).toBe("12,345,678,901,234 원");
   });
@@ -910,16 +927,23 @@ describe("glued", () => {
     expect(g("누적 100만 2300명이에요")).toBe("누적 100만 2300명이에요");
     // a rest's rest, its 만 / 억 / 조 smaller again: one run while it fits
     expect(g("총 1조 2억 3만 원")).toBe("총 [1조 2억 3만 원]");
-    expect(g("1만 3천만 원 차이예요")).toBe("1만 3천만 원 차이예요");
+    expect(g("1만 3천만 원 차이예요")).toBe("1만 [3천만 원] 차이예요");
+    expect(g("1억 3천만 원이에요")).toBe("[1억 3천만 원이에요]");
+    // a 천만 rest with its own unit word and no run over the three: the rest not glued on, as "1,234만 [5천 원이에요)를]"
+    expect(g("모두 1억 3천만 원이에요)를")).toBe("모두 1억 [3천만 원이에요)를]");
+    expect(g("모두 1억 3천만 원이에요,그런데요")).toBe("모두 1억 3천만 원이에요,그런데요");
+    expect(g("모두 3천만 5천 원이에요")).toBe("모두 [3천만 5천 원이에요]");
+    expect(g("모두 3백만 5천 원이에요")).toBe("모두 [3백만 5천 원이에요]");
     // only the place right after the rest's digits: a later "만만" in the run's window is no place of the rest's
     expect(g("케이크는 3만 5천 원 만만치 않아요")).toBe("케이크는 [3만 5천 원] 만만치 않아요");
     // a period or a ratio after it: apart; money in 달러 and shares ride (DD 0101)
     expect(g("누적 100만 2주 만에 넘었어요")).toBe("누적 100만 2주 만에 넘었어요");
     expect(g("누적 100만 5시간 만에 넘었어요")).toBe("누적 100만 5시간 만에 넘었어요");
     expect(g("가입자는 100만 3% 늘었어요")).toBe("가입자는 100만 3% 늘었어요");
-    expect(g("1만 3백만 원 차이예요")).toBe("1만 3백만 원 차이예요");
+    expect(g("1만 3백만 원 차이예요")).toBe("1만 [3백만 원] 차이예요");
     expect(g("모두 3만 5,000달러예요")).toBe("모두 [3만 5,000달러예요]");
     expect(g("모두 1만 500주예요")).toBe("모두 [1만 500주예요]");
+    expect(g("가입자는 100만 3퍼센트 늘었어요")).toBe("가입자는 100만 3퍼센트 늘었어요");
     // not the rest of the number: a year, an hour, a decimal, five digits (their own runs as before)
     expect(g("누적 100만 2026년에")).toBe("누적 100만 2026년에");
     expect(g("3만 9시에 와요")).toBe("3만 9시에 와요");

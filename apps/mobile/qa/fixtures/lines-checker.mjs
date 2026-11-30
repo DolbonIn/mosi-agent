@@ -122,6 +122,9 @@ export const CHECKER_CASES = [
   ["big-percent", "가입자는 100만 <br>3% 늘었어요.", []],
   ["big-dollar", "모두 3만 <br>5,000달러예요.", ["number"]],
   ["big-shares", "모두 1만 <br>500주예요.", ["number"]],
+  // % written out is a ratio too; a 천만 head has its rest (DD 0131)
+  ["big-percent-word", "가입자는 100만 <br>3퍼센트 늘었어요.", []],
+  ["big-cheonman", "모두 3천만 <br>5천 원이에요.", ["number"]],
   // a wide word after the rest that is no unit word, or after a rest that ends on no number: the two alone count
   ["big-next-wide", "케이크는 3만 <br>5천 와,그런데정말그랬는지아무도몰랐대요그렇대요정말로요.", ["number"]],
   ["big-word-then-unit", "케이크는 3만 <br>5천건 원,그런데정말그랬는지아무도몰랐대요그렇대요정말로.", ["number"]],
