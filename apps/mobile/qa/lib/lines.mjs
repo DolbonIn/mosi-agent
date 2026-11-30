@@ -15,7 +15,9 @@
 //                   time of day its second half is (RANGE_NEXT), or after its first time before a bare time ("낮 12:30~ /
 //                   1:30이에요", "9시~ / 10시까지": RANGE_FIRST, DD 1603 C1; "10~ / 20만" stays a cut), and the cut
 //                   ui/Text.tsx makes after a word's "~" where the word is wider than the slot's line ("[2번~] /
-//                   3번이면": the "~" ends a tie; DD 1954 3)
+//                   3번이면": the "~" ends a tie; DD 1954 3). Also a number cut at its space after 만 / 억 / 조 from
+//                   the rest of it ("22만 / 4,750건", "3만 / 5천 원"; BIG_END, BIG_NEXT, BIG_SIDE, DD 2226, DD 0023),
+//                   while the two words fit the block
 //   url             a word holding a domain ("microsoft.com/devicelogin에", "user@example.com") cut inside, while the
 //                   word fits the block: WebKit breaks after "." and "/" ("microsoft. / com"); ui/Text.tsx ties the word
 //   det             a one-syllable determiner standing alone at a line's end, its word opening the next: "한 / 번",
@@ -83,6 +85,15 @@ export function linesInPage(opts = {}) {
   const NUM_END = /\d(?:[.,]\d+)*[만천억조]?$/;
   const UNIT =
     /^(?:원|달러|엔|위안|유로|개월|개|명|곳|건|번|회|차|분|초|시간|일|주|년|살|세|층|호|장|권|잔|병|대|마리|점|평|배|인분|인|박|가지|단계|줄|쪽|km|cm|mm|m|kg|g|L|ml|KB|MB|GB|TB|%|℃|도)(?=$|[^\p{L}]|(?:은|는|이|가|을|를|에서|에게|에는|에도|에|의|도|와|과|로|으로|만|까지|부터|씩|쯤|짜리|째|예요|이에요|입니다|이고|이나|이면|이라|당|간|가량|여|정도|마다|보다|처럼|밖에|뿐)(?:$|[^\p{L}]))/u;
+  // as ui/Text.tsx (keep the two in step): a number ending its word on 만 / 억 / 조, and the rest of the same number (no
+  // date or time word after it, its own 만 / 억 / 조 smaller than the head's: BIG_SIDE)
+  const BIG_END = /\d[만억조]$/;
+  const BIG_NEXT = /^(?:\d{1,3}|\d,\d{3})(?![\d.,:]|시(?!간)|[월일분초년])/u;
+  const BIG_SIDE = /^(?:만[십백천]?[만억조]|억[십백천]?[억조]|조[십백천]?조)/u;
+  const big = (head, w) => {
+    const m = BIG_END.test(head) && BIG_NEXT.exec(w);
+    return !!m && !BIG_SIDE.test(head.slice(-1) + w.slice(m[0].length));
+  };
   // as ui/Text.tsx (keep the two in step): one-syllable words and the word they lean on. Forward: a determiner standing
   // alone, a period noun before an amount, an area noun before "단위". Back: an auxiliary verb after a -아/-어 form (its
   // last syllable read decomposed, NFD)
@@ -300,6 +311,7 @@ export function linesInPage(opts = {}) {
     // "월 / 최대", "구 / 단위") and back ("예약해 / 둔"); and a time of day ("오전 / 8시에")
     {
       const flat = chars.map((c) => c.ch).join("").replace(/\s+/g, " ");
+      const el0 = chars.find((c) => c.el)?.el;
       shown.forEach((l, k) => {
         if (k === shown.length - 1) return;
         const a = l.split(" ").pop();
@@ -308,6 +320,12 @@ export function linesInPage(opts = {}) {
         // C2): the dash opens no line, the head is one piece
         if (a && /^[–~-]/.test(b ?? "") && HOUR_LINE_END.test(l)) findings.push({ rule: "time", line: `${a} / ${b}` });
         if (!a || !b || !flat.includes(`${a} ${b}`)) return;
+        // a number cut at its space after 만 / 억 / 조 from the rest of it ("22만 / 4,750건"; DD 2226), the two words
+        // narrower than the block, as the number rule has it, with the rest's own unit word after it when it has one
+        // (ui/Text.tsx keeps that with the rest: "3만 / 5천 원이고," where the three are wider than the line)
+        const c = shown[k + 1].split(" ")[1];
+        const pair = NUM_END.test(b) && c !== undefined && UNIT.test(c) ? `${a} ${b} ${c}` : `${a} ${b}`;
+        if (big(a, b) && el0 && widthOf(pair, el0) * sx <= contentWidth - 1) findings.push({ rule: "number", line: `${a} / ${b}` });
         if (DET.test(a) && DET_NEXT.test(b)) findings.push({ rule: "det", line: `${a} / ${b}` });
         if ((PER.test(a) && PER_NEXT.test(b)) || (AREA.test(a) && AREA_NEXT.test(b))) findings.push({ rule: "per", line: `${a} / ${b}` });
         if (AUX_PREV.test(a.normalize("NFD")) && AUX.test(b)) findings.push({ rule: "aux", line: `${a} / ${b}` });

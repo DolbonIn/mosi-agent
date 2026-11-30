@@ -32,6 +32,13 @@ import "./Text.css";
  *     (the space keep-all breaks at: "3만 / 원은", the room card at W430). The unit's word may only go on with a particle
  *     or punctuation ("원이에요", "곳을", "km,"), so "1 일정" or "3 대학로" stay apart; a run longer than 16 characters
  *     is left alone.
+ *   - a number's 만 / 억 / 조 and the rest of the same number after the space ride together over a nbsp, tied, the rest's
+ *     unit word too: "22만 4,750건이에요.", "3만 5천 원", "1억 2,000만 원" (DD 2226 on MF 2213: "22만 / 4,750건" reads
+ *     as two numbers). The rest is one to three digits or one and a comma group, with no date or time word after it
+ *     and no 만 / 억 / 조 of its own as big as the head's, so "22만 2026년", "3만 9시", "3만 12월에", "10만 20만", "1만
+ *     3천만" and "1억 2억" stay apart ("1조 2억 원" rides; DD 0023); past 16 characters or the slot's line the two break
+ *     at the space as before. A rest with its own unit word riding on it goes with the 만 only with that word too, else
+ *     as before: "3만 / 5천 원이고," in a narrow slot, never "3만 5천 / 원이고,".
  *   - a piece holding a number with a separator inside, or a number with % ° ℃ and letters after it, is tied (16
  *     characters at most): "3.3만", "1,200,000원이고", "12:30에", "11:39–11:51", "3~5일", "1/2이고", "2026-11-17이고",
  *     "3%이고" ("~" between digits as "–", DD 1603 R3).
@@ -97,6 +104,19 @@ const PIECE = new RegExp(`(?<=·)(?=.)|(?<![A-Za-z0-9]|\\d[만천억조]?(?:${UN
 // the cut a number's unit holds back, made after all where the piece is wider than the slot's narrowest line: a box
 // that does not fit stays plain text, and WebKit ends lines on "(" ("8,000엔( / 내원)")
 const PIECE_UNIT = /(?<![A-Za-z0-9])(?=\()/u;
+// a number ending its word on 만 / 억 / 조, and the rest of the same number after the space: one to three digits or one
+// and a comma group (under 1만), then no digit, separator, or word of a date or time ("22만 4,750건", "3만 5천", "1억
+// 2,000만"; "22만 2026년", "3만 9시", "3만 12월에", "100만 3일", "5만 2분기" are two things; DD 2226, DD 0023 2). A rest
+// whose own 만 / 억 / 조 (after 천, too) is as big as the head's, or bigger, is a number of its own ("10만 20만", "1억 2억",
+// "1만 3천만"; `BIG_SIDE` on the head's and what follows the rest's digits; "1조 2억", "1억 3천만" ride; DD 0023 1)
+const BIG_END = /\d[만억조]$/;
+const BIG_NEXT = /^(?:\d{1,3}|\d,\d{3})(?![\d.,:]|시(?!간)|[월일분초년])/u;
+const BIG_SIDE = /^(?:만[십백천]?[만억조]|억[십백천]?[억조]|조[십백천]?조)/u;
+/** is `w` the rest of the number word `head` ends (`BIG_END`, `BIG_NEXT`, `BIG_SIDE`) */
+const big = (head: string, w: string): boolean => {
+  const m = BIG_END.test(head) && BIG_NEXT.exec(w);
+  return !!m && !BIG_SIDE.test(head.slice(-1) + w.slice(m[0].length));
+};
 // a one-syllable determiner standing alone ("한 번", "새 메시지", "총 23곳"; "네," with its comma is an answer, not one),
 // and the word after it
 const DET = /^(?:이|그|저|새|헌|각|몇|온|총|약|한|두|세|네|첫)$/;
@@ -337,6 +357,7 @@ function rides(prev: string, w: string): boolean {
   const end = prev.split("\u00a0").pop() ?? prev;
   return (
     (NUM_END.test(prev) && UNIT.test(w)) ||
+    big(end, w) ||
     (DET.test(end) && DET_NEXT.test(w)) ||
     (PER.test(end) && PER_NEXT.test(w)) ||
     (AREA.test(end) && AREA_NEXT.test(w)) ||
@@ -344,6 +365,18 @@ function rides(prev: string, w: string): boolean {
     (HOUR_END.test(prev) && MINUTE.test(w)) ||
     (AUX_PREV.test(prev.normalize("NFD")) && AUX.test(w))
   );
+}
+
+/**
+ * would the rest of a number (`w`) riding on its 만 / 억 / 조 (`prev`) leave its own unit word (`next`, after `space`)
+ * behind: the unit rides on the rest, and the three are past 16 characters or `clamp`. The rest then stays as before,
+ * its unit on it where that fits: "3만 5천 원이고," in a narrow slot is "3만 / 5천 원이고,", never "3만 5천 / 원이고,"
+ * (DD 2226: a number's unit stays with it; a tie there would force the break the plain text may not make)
+ */
+function strands(prev: string, w: string, space: string | undefined, next: string | undefined, clamp: number): boolean {
+  if (next === undefined || !/^[ \u00a0]+$/.test(space ?? "") || !BIG_END.test(prev.split("\u00a0").pop() ?? prev)) return false;
+  const all = `${prev}\u00a0${w} ${next}`;
+  return rides(w, next) && (all.length > 16 || (clamp !== Infinity && emWidth(all) > clamp));
 }
 
 /**
@@ -355,7 +388,9 @@ export function tied(text: string, { clamp = Infinity }: { clamp?: number } = {}
   const words: string[] = [];
   let cut: RegExpExecArray | null = null;
   let head: RegExpExecArray | null = null;
-  for (const w of text.split(/(\s+)/).filter(Boolean)) {
+  const parts = text.split(/(\s+)/).filter(Boolean);
+  for (let k = 0; k < parts.length; k++) {
+    const w = parts[k];
     const last = words.length - 1;
     // over spaces and nbsp only: a "·" opening a line of its own ("준비물\n· 물") stays there; in a clamp only while
     // the word and its dot fit, so the dot never unties the word ("132,400원" 4.85 em, "132,400원 ·" 5.45 em)
@@ -373,7 +408,8 @@ export function tied(text: string, { clamp = Infinity }: { clamp?: number } = {}
       /^[ \u00a0]+$/.test(words[last]) &&
       words[last - 1].length + 1 + w.length <= 16 &&
       (clamp === Infinity || emWidth(`${words[last - 1]} ${w}`) <= clamp) &&
-      rides(words[last - 1], w)
+      rides(words[last - 1], w) &&
+      !strands(words[last - 1], w, parts[k + 1], parts[k + 2], clamp)
     ) {
       words.pop();
       words[last - 1] = `${words[last - 1]}\u00a0${w}`;
@@ -719,14 +755,39 @@ export function glued(text: string, before = ""): ReactNode {
   // anything but a Latin letter or digit ("3만 원" | "(부가세", which gets its own box; "62 GB(엔진" whole; a unit word
   // has no digits before its unit, which hold a "(" in `PIECE` only inside one word: "7%(직접"). A word is
   // read only by the number right before it (and again when an opener's run over that number is not made)
-  const unitEnd = (start: number, i: number, run: number) => {
+  const unitEnd = (start: number, i: number, run: number): number => {
     const we = run + (/[만천억조]/.test(text[run] ?? "") ? 1 : 0);
     if (!/[ \u00a0]/.test(text[we] ?? "") || !NUM_END.test(text.slice(i, we))) return -1;
+    if (big(text.slice(i, we), text.slice(we + 1, we + 9))) return restEnd(start, we + 1);
+    const ne = unitWord(we);
+    if (ne < 0) return -1;
+    for (const e of [ne, bare(ne)]) if (fits(start, e)) return e;
+    return -1;
+  };
+  // the end of the unit or counter word after the space at `we` (`UNIT`, its word cut as above); -1: none
+  const unitWord = (we: number): number => {
     let ne = we + 1;
     while (ne < text.length && !/\s/.test(text[ne]) && !(text[ne] === "(" && !/[A-Za-z0-9]/.test(text[ne - 1])))
       if (text[ne++] === "·") break;
-    if (!UNIT.test(text.slice(we + 1, ne))) return -1;
-    for (const e of [ne, bare(ne)]) if (fits(start, e)) return e;
+    return UNIT.test(text.slice(we + 1, ne)) ? ne : -1;
+  };
+  // the rest of a number after its 만 / 억 / 조 and the space, at `j` (`big`), as `tied()` ties it ("22만
+  // 4,750건이에요.", "3만 5천 원"; DD 2226): where a glued run over it from `start` ends: its own unit word's end ("3만 5천
+  // 원이에요"; -1 when the rest has one and the run does not fit), else its word's, else without the closers and marks it
+  // ends on, else its number's (만 / 천 / 억 / 조 on); -1: none. A rest's own rest has a smaller 만 / 억 / 조 again
+  // (`BIG_SIDE`), so this reads three deep at most ("1조 2억 3만 4천 원")
+  const restEnd = (start: number, j: number): number => {
+    const [run] = number(j);
+    const unit = unitEnd(start, j, run);
+    if (unit > 0) return unit;
+    // its own unit word after it and no run from `start` over the three: the rest not glued on, as before ("1,234만 [5천
+    // 원이에요)를]", never "[1,234만 5천] 원이에요)를")
+    const own = run + (/[만천억조]/.test(text[run] ?? "") ? 1 : 0);
+    if (/[ \u00a0]/.test(text[own] ?? "") && unitWord(own) > 0) return -1;
+    let ne = j;
+    while (ne < text.length && !/\s/.test(text[ne]) && !(text[ne] === "(" && !/[A-Za-z0-9]/.test(text[ne - 1])))
+      if (text[ne++] === "·") break;
+    for (const e of [ne, bare(ne), own]) if (fits(start, e)) return e;
     return -1;
   };
   // a range's head with no part of the day before it at `i` (`HEAD`; the number there ends at `run`, and a dash inside

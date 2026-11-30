@@ -134,6 +134,59 @@ describe("Sentences", () => {
     expect(html("12,345,678,901 원짜리")).toBe(`${t("12,345,678,901")} 원짜리`);
     expect(html("3만원은 붙어 있어요.")).toBe("3만원은 붙어 있어요.");
   });
+  test("a number's 만 / 억 / 조 and the rest of the same number after the space ride together, its unit word too (DD 2226 on MF 2213: \"22만 / 4,750건\" reads as two numbers)", () => {
+    const t = (x: string) => `<span class="t-tie">${x}</span>`;
+    expect(html("실업수당 4주 평균 22만 4,750건이에요")).toBe(`실업수당 4주 평균 ${t("22만\u00a04,750건이에요")}`);
+    expect(html("3만 5천 원이에요")).toBe(t("3만\u00a05천\u00a0원이에요"));
+    expect(html("총 1억 2,000만 원")).toBe(t("총\u00a01억\u00a02,000만\u00a0원"));
+    expect(html("약 22만 100명이 봤어요")).toBe(`${t("약\u00a022만\u00a0100명이")} 봤어요`);
+    expect(html("22만 4,750건, 25만 건")).toBe(`${t("22만\u00a04,750건,")} ${t("25만\u00a0건")}`);
+    expect(html("22만 4,750건·25만 건")).toBe(`${t("22만\u00a04,750건·")}<wbr/>${t("25만\u00a0건")}`);
+    // 22만 건: the unit rides on the number as before
+    expect(html("평균 22만 건이에요")).toBe(`평균 ${t("22만\u00a0건이에요")}`);
+    // not the rest of the number: four digits with no comma (a year), an hour, a decimal, five digits
+    expect(html("누적 100만 2026년에 넘었어요")).toBe("누적 100만 2026년에 넘었어요");
+    expect(html("누적 100만 2300명이에요")).toBe("누적 100만 2300명이에요");
+    expect(html("3만 9시에 와요")).toBe("3만 9시에 와요");
+    expect(html("3만 1.5배예요")).toBe(`3만 ${t("1.5배예요")}`);
+    expect(html("3억 12,345원")).toBe(`3억 ${t("12,345원")}`);
+    expect(html("점수는 20 30이었어요")).toBe("점수는 20 30이었어요");
+    // a word of a date or time after it (DD 0023 2): 월, 일, 분 (분기), 초, 년, as 시
+    expect(html("가입자는 3만 12월에 넘었어요")).toBe("가입자는 3만 12월에 넘었어요");
+    expect(html("누적 100만 3일 만에 넘었어요")).toBe("누적 100만 3일 만에 넘었어요");
+    expect(html("매출은 5만 2분기에 늘었어요")).toBe("매출은 5만 2분기에 늘었어요");
+    expect(html("조회 10만 5초 만에 넘었어요")).toBe("조회 10만 5초 만에 넘었어요");
+    expect(html("누적 100만 3년 만이에요")).toBe("누적 100만 3년 만이에요");
+    // its own 만 / 억 / 조 as big as the head's or bigger: numbers side by side (DD 0023 1); a smaller one rides
+    expect(html("점수는 10만 20만 30만 순이에요")).toBe("점수는 10만 20만 30만 순이에요");
+    expect(html("1억 2억 3억 중에 골라요")).toBe("1억 2억 3억 중에 골라요");
+    expect(html("후보는 10만 20억 중이에요")).toBe("후보는 10만 20억 중이에요");
+    expect(html("1억 3조 사이예요")).toBe("1억 3조 사이예요");
+    expect(html("1조 2조 차이예요")).toBe("1조 2조 차이예요");
+    // the rest's own 만 / 억 / 조 after 천: "3천만" is a 만 number
+    expect(html("1만 3천만 원 차이예요")).toBe("1만 3천만 원 차이예요");
+    expect(html("1억 3천만 원이에요")).toBe(`${t("1억\u00a03천만")} 원이에요`);
+    expect(html("총 1조 2억 원")).toBe(t("총\u00a01조\u00a02억\u00a0원"));
+    expect(html("총 1조 3,000만 원")).toBe(t("총\u00a01조\u00a03,000만\u00a0원"));
+    // past 16 characters together, or wider than a clamp's line: apart at the space, as before
+    expect(html("1,234만 5,678건이었다고요")).toBe(`${t("1,234만")} ${t("5,678건이었다고요")}`);
+    const clamped = (text: string, clamp: number) => renderToStaticMarkup(createElement("p", null, copy(text, { clamp })));
+    expect(clamped("평균 22만 4,750건이에요", 5)).toBe("<p>평균 22만 4,750건이에요</p>");
+    expect(clamped("평균 22만 4,750건이에요", 10)).toBe(`<p>평균 ${t("22만\u00a04,750건이에요")}</p>`);
+    // the rest's own unit word stays with it: the three wider than the line, the 만 stays apart as before, the unit on
+    // the rest where that fits ("3만 / 5천 원이고,", never "3만 5천 / 원이고,"); past a line break the two ride
+    const lined = (text: string, line: number) => renderToStaticMarkup(createElement("p", null, copy(text, { line })));
+    expect(lined("케이크는 3만 5천 원이고, 합계예요", 7)).toBe(`<p>케이크는 3만 ${t("5천\u00a0원이고,")} 합계예요</p>`);
+    expect(lined("케이크는 3만 5천 원이고, 합계예요", 9)).toBe(`<p>케이크는 ${t("3만\u00a05천\u00a0원이고,")} 합계예요</p>`);
+    expect(clamped("케이크는 3만 5천 원이고, 합계예요", 5)).toBe("<p>케이크는 3만 5천 원이고, 합계예요</p>");
+    expect(lined("케이크는 3만 5천\n원이고, 합계예요", 7)).toBe(`<p>케이크는 ${t("3만\u00a05천")}\n원이고, 합계예요</p>`);
+    // past 16 characters, the three: the rest keeps its unit word, as before
+    expect(html("모두 1,234만 5,678 원이에요,그런데요")).toBe(`모두 ${t("1,234만")} ${t("5,678\u00a0원이에요,그런데요")}`);
+    // a word after the rest that is no unit of it is no reason: the two ride
+    expect(lined("회비는 3만 5천 정도예요", 6.5)).toBe(`<p>회비는 ${t("3만\u00a05천")} 정도예요</p>`);
+    // a number riding on anything but its 만 / 억 / 조 (약, 월, …) is not this rule's: as before (DD 1603 3 is its own)
+    expect(lined("약 5천 원이에요", 6.5)).toBe(`<p>${t("약\u00a05천")} 원이에요</p>`);
+  });
   test("a number with a separator inside is tied, whole piece, 16 characters at most", () => {
     const t = (x: string) => `<span class="t-tie">${x}</span>`;
     expect(html("수수료는 3.3%이고 할인은 12.5%예요")).toBe(`수수료는 ${t("3.3%이고")} 할인은 ${t("12.5%예요")}`);
@@ -377,6 +430,8 @@ describe("Sentences", () => {
     expect(clamped("합계 1,234,567,890원 · 결제")).toBe(`<p>합계 1,234,567,890원 ${t("·")} 결제</p>`);
     // sentences={false} alone keeps every tie
     expect(html("microsoft.com/devicelogin에 입력해요. 끝.", false)).toBe(`${t("microsoft.com/devicelogin에")} 입력해요. 끝.`);
+    // a piece cut before a unit's "(" that then fits keeps its "~" whole (DD 2226 R6: "[24일~]|28일|…" cut it again)
+    expect(clamped("축제는 24일~28일(목)에 열려요", 6)).toBe(`<p>축제는 ${t("24일~28일")}<wbr/>${t("(목)에")} 열려요</p>`);
   });
   test("emWidth: never under the font's measured width (fixtures/em-widths.mjs), ASCII and Latin-1 each at its own", () => {
     const all = Object.entries(EM_WIDTHS);
@@ -479,7 +534,7 @@ describe("Sentences", () => {
 describe("the line checker", () => {
   test("qa/lib/lines.mjs holds the same number, unit, one-syllable, time-of-day and domain patterns as ui/Text.tsx", () => {
     const pattern = (file: string, name: string) => readFileSync(new URL(file, import.meta.url), "utf8").match(new RegExp(`const ${name} =\\s*(/.+/u?);`))?.[1];
-    for (const name of ["NUM_END", "UNIT", "DET", "DET_NEXT", "PER", "PER_NEXT", "AREA", "AREA_NEXT", "AUX_PREV", "AUX", "HALF_DAY", "HOUR", "MINUTE", "URL_IN"]) {
+    for (const name of ["NUM_END", "UNIT", "BIG_END", "BIG_NEXT", "BIG_SIDE", "DET", "DET_NEXT", "PER", "PER_NEXT", "AREA", "AREA_NEXT", "AUX_PREV", "AUX", "HALF_DAY", "HOUR", "MINUTE", "URL_IN"]) {
       const a = pattern("../src/ui/Text.tsx", name);
       expect(a).toBeTruthy();
       expect(pattern("./lib/lines.mjs", name)).toBe(a);
@@ -780,7 +835,7 @@ describe("glued", () => {
 
   test("a number ending its word and the unit or counter word after the space go in one run, as copy() ties them (DD 1305)", () => {
     // DD 1305: "3만 5천 원)를" broke as "5천 / 원)를" under pretty in a call script (220–256 px × 130 %)
-    expect(g("케이크(2호, 3만 5천 원)를 토요일에")).toBe("케이크|[(2]호, 3만 [5천 원)를] 토요일에");
+    expect(g("케이크(2호, 3만 5천 원)를 토요일에")).toBe("케이크|[(2]호, [3만 5천 원)를] 토요일에");
     expect(g("회비 3만 원은 오늘까지")).toBe("회비 [3만 원은] 오늘까지");
     expect(g("10 km를 걸었어요")).toBe("[10 km를] 걸었어요");
     expect(g("1,200 명이 봤어요")).toBe("[1,200 명이] 봤어요");
@@ -795,9 +850,8 @@ describe("glued", () => {
     expect(g("1만 원·2만 원")).toBe("[1만 원·]|[2만 원]");
     expect(g("3만 원(부가세 포함)이에요")).toBe("[3만 원]|[(부]가세 포[함)이]에요");
     expect(g("VRAM 62 GB(엔진 0.58)")).toBe("VRAM [62 GB(엔진] [0.58)]");
-    // apart as in tied(): no unit after the number ("3만 5천", "20명" after a time), a word going on past a particle, a
-    // Latin word, a line break, two spaces, no space
-    expect(g("3만 5천")).toBe("3만 5천");
+    // apart as in tied(): no unit after the number ("20명" after a time), a word going on past a particle, a Latin word,
+    // a line break, two spaces, no space
     expect(g("오후 3시 20 명")).toBe("[오후 3시] [20 명]");
     expect(g("버전 3 일정을 봐요")).toBe("버전 3 일정을 봐요");
     expect(g("3 일요일, 3 시간표")).toBe("3 일요일, 3 시간표");
@@ -812,6 +866,48 @@ describe("glued", () => {
     expect(g("123,456 원이었어요")).toBe("[123,456] 원이었어요");
     expect(g("1,234,567,890 달러예요")).toBe("[1,234,567,890] 달러예요");
     expect(g("12,345,678,901,234 원")).toBe("12,345,678,901,234 원");
+  });
+
+  test("a number's 만 / 억 / 조 and the rest of the same number after the space go in one run, as copy() ties them (DD 2226)", () => {
+    expect(g("3만 5천")).toBe("[3만 5천]");
+    expect(g("3만 5천 원이에요")).toBe("[3만 5천 원이에요]");
+    expect(g("총 1억 2,000만 원")).toBe("총 [1억 2,000만 원]");
+    expect(g("약 22만 100명이 봤어요")).toBe("약 [22만 100명이] 봤어요");
+    expect(g("(22만 4,750건)")).toBe("[(22만 4,750건)]");
+    expect(g("22만 4,750건, 25만 건")).toBe("[22만 4,750건,] [25만 건]");
+    // the rest's word ends after a "·" (a box after it), as a unit word does
+    expect(g("22만 4,750건·25만 건")).toBe("[22만 4,750건·]|[25만 건]");
+    // too long with its word (9 em and more): without the closers and marks it ends on, else the number whole, its 만 /
+    // 천 / 억 / 조 too, the word's rest plain after it
+    expect(g("22만 4,750건이야).")).toBe("[22만 4,750건이야)].");
+    expect(g("평균 22만 4,750건이에요")).toBe("평균 [22만 4,750]건이에요");
+    expect(g("1억 2,000만원이었다고요")).toBe("[1억 2,000만]원이었다고요");
+    // the rest's own unit word after it and the three past a run: the rest as before, its unit on it where that fits
+    expect(g("케이크는 1,234만 5천 원이에요)를")).toBe("케이크는 [1,234]만 [5천 원이에요)를]");
+    expect(g("모두 1,234만 5,678 원이에요,그런데요")).toBe("모두 [1,234]만 [5,678] 원이에요,그런데요");
+    // a unit word only after a space, as unitEnd reads one: "(원)" is no unit word of the rest's
+    expect(g("예산은 1억 2,000만(원) 정도예요")).toBe("예산은 [1억 2,000만]|[(원)] 정도예요");
+    // a date or time word after it, or a 만 / 억 / 조 of its own as big as the head's: apart, as before (DD 0023)
+    expect(g("가입자는 3만 12월에 넘었어요")).toBe("가입자는 3만 12월에 넘었어요");
+    expect(g("누적 100만 3일 만에 넘었어요")).toBe("누적 100만 3일 만에 넘었어요");
+    expect(g("점수는 10만 20만 30만 순이에요")).toBe("점수는 10만 20만 30만 순이에요");
+    expect(g("1억 2억 3억 중에 골라요")).toBe("1억 2억 3억 중에 골라요");
+    expect(g("총 1조 2억 원")).toBe("총 [1조 2억 원]");
+    expect(g("누적 100만 2300명이에요")).toBe("누적 100만 2300명이에요");
+    // a rest's rest, its 만 / 억 / 조 smaller again: one run while it fits
+    expect(g("총 1조 2억 3만 원")).toBe("총 [1조 2억 3만 원]");
+    expect(g("1만 3천만 원 차이예요")).toBe("1만 3천만 원 차이예요");
+    // only the place right after the rest's digits: a later "만만" in the run's window is no place of the rest's
+    expect(g("케이크는 3만 5천 원 만만치 않아요")).toBe("케이크는 [3만 5천 원] 만만치 않아요");
+    // not the rest of the number: a year, an hour, a decimal, five digits (their own runs as before)
+    expect(g("누적 100만 2026년에")).toBe("누적 100만 2026년에");
+    expect(g("3만 9시에 와요")).toBe("3만 9시에 와요");
+    expect(g("3만 1.5배예요")).toBe("3만 [1.5]배예요");
+    expect(g("3억 12,345원")).toBe("3억 [12,345]원");
+    expect(g("점수는 20 30이었어요")).toBe("점수는 20 30이었어요");
+    // read no deeper than a glued run: a megabyte of "1만 " costs no more than any long text, character for character
+    const long = "1만 ".repeat(50000);
+    expect(textOf(glued(long))).toBe(long);
   });
 
   test("adds no character: the nodes' text is the input, character for character", () => {

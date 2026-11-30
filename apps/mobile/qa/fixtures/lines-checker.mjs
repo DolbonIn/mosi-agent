@@ -7,6 +7,9 @@
 // before a bare time is no number cut (C1, RANGE_FIRST), and its first time left at a line's end before its dash is a cut
 // time (C2, HOUR_LINE_END). A "~" opening a line right after a letter is "tilde-start" (DD 1818: "24일 / ~28일에"; not
 // after a space, DD 1954 2), never on top of the number or time finding a digit or a range's first time before it makes.
+// A number cut at its space after 만 / 억 / 조 from the rest of it is a number cut (DD 2226: "22만 / 4,750건"), while
+// the two words fit the block, with the rest's own unit word when it has one; a unit word, a year, an hour or a month
+// after it, or a number with a 만 / 억 / 조 of its own as big as the head's, is not the rest of the number (DD 0023).
 
 /** the rules this check watches; a case's `want` is the set of them it must find */
 export const CHECKER_RULES = ["time", "number", "tilde-start"];
@@ -93,4 +96,27 @@ export const CHECKER_CASES = [
   ["tilde-cut-in-tie", '축제는 <span class="t-tie">24일~<br>28일에</span> 열려요.', ["number"]],
   ["tilde-cut-digit", '기간은 <span class="t-tie">3~</span><br>5일이에요.', ["number"]],
   ["tilde-cut-letter", '하루 <span class="t-tie">최대</span><br>3번이에요.', ["number"]],
+  // a number's 만 / 억 / 조 and the rest of it on two lines (DD 2226); its unit, a year, an hour, or the two wider than
+  // the block (a 25-syllable rest at 420 px), or a number with no 만 / 억 / 조 before the space, are not
+  ["big-rest", "실업수당 4주 평균 22만 <br>4,750건이에요.", ["number"]],
+  ["big-rest-cheon", "케이크는 3만 <br>5천 원이에요.", ["number"]],
+  ["big-rest-eok", "모두 1억 <br>2,000만 원이에요.", ["number"]],
+  ["big-unit", "평균 22만 <br>건이에요.", []],
+  ["big-year", "누적 100만 <br>2026년에 넘었어요.", []],
+  ["big-hour", "회비는 3만 <br>9시에 내요.", []],
+  ["big-not-big", "점수는 20 <br>30이었어요.", []],
+  ["big-wide", "모두 22만 <br>4,750건이라고들었는데정말그랬는지아무도몰랐대요그렇대요.", []],
+  // the rest's unit word kept with it, the three wider than the block (a word UNIT reads as one: "원," and anything)
+  ["big-unit-wide", "케이크는 3만 <br>5천 원,그런데정말그랬는지아무도몰랐대요그렇대요정말로요.", []],
+  // a rest with a 만 / 억 / 조 of its own as big as the head's, or a date word after it, is not one (DD 0023); a smaller
+  // one is
+  ["big-same-place", "점수는 10만 <br>20만이에요.", []],
+  ["big-bigger-place", "후보는 1억 <br>3조예요.", []],
+  ["big-date", "가입자는 3만 <br>12월에 넘었어요.", []],
+  ["big-four-digits", "누적 100만 <br>2300명이에요.", []],
+  ["big-cheon-place", "차이는 1만 <br>3천만 원이에요.", []],
+  ["big-rest-jo", "모두 1조 <br>2억 원이에요.", ["number"]],
+  // a wide word after the rest that is no unit word, or after a rest that ends on no number: the two alone count
+  ["big-next-wide", "케이크는 3만 <br>5천 와,그런데정말그랬는지아무도몰랐대요그렇대요정말로요.", ["number"]],
+  ["big-word-then-unit", "케이크는 3만 <br>5천건 원,그런데정말그랬는지아무도몰랐대요그렇대요정말로.", ["number"]],
 ];
