@@ -10,9 +10,10 @@
 // A number cut at its space after 만 / 억 / 조 from the rest of it is a number cut (DD 2226: "22만 / 4,750건"), while
 // the two words fit the block, with the rest's own unit word when it has one; a unit word, a year, an hour, a month, a
 // period or a ratio after it, or a number with a 만 / 억 / 조 of its own as big as the head's, is not the rest of the
-// number (DD 0023, DD 0101). A short group opened on a word cut inside or before its "(" is "paren" (DD 0319 1: "Yahoo(지연
-// / 시세)", "절상률 / (엔캐리)"), 12 characters at most from the word's start or its last "·" to a "·" after the ")"
-// (taken); a group after a space, a longer one, a break after its "·" or one with no ")" is not.
+// number (DD 0023, DD 0101). A short group cut inside or before its "(" is "paren" (DD 0319 1: "Yahoo(지연 / 시세)",
+// "절상률 / (엔캐리)"; DD 0612 1–2), 12 characters at most from the word's start (back over a nbsp) or its last "·", or
+// its "(" after a space, to the ")", and its tail to a "·" (taken), 16 in all; a break at the space before it, a longer
+// one, a break after its "·" or one with no ")" is not.
 
 /** the rules this check watches; a case's `want` is the set of them it must find */
 export const CHECKER_RULES = ["time", "number", "tilde-start", "paren"];
@@ -137,8 +138,8 @@ export const CHECKER_CASES = [
   ["big-bp", "금리는 1만 <br>25bp 올랐어요.", []],
   ["big-baek-unit-wide", "케이크는 3만 <br>5백 원,그런데정말그랬는지아무도몰랐대요그렇대요정말로요.", []],
   ["big-copula-unit-wide", "케이크는 3만 <br>5천 원인데요정말그랬는지아무도몰랐대요그렇대요정말로요.", []],
-  // a short group opened on a word (DD 0319 1): cut inside or before its "(" (the piece fits the block), a number cut
-  // inside it is both; whole on the next line, after its "·", after a space, past 12 characters or with no ")" it is not
+  // a short group (DD 0319 1): cut inside or before its "(" (the piece fits the block), a number cut inside it is both;
+  // whole on the next line, after its "·", past 12 characters or with no ")" it is not
   ["paren-inside", "기준 11월 26일 · Yahoo(지연 <br>시세) · B+", ["paren"]],
   ["paren-before-open", "오늘은 엔화 절상률<br>(엔캐리)가 올랐어요.", ["paren"]],
   ["paren-number", "변동 폭(0.3~<br>0.5%p) 안이에요.", ["number", "paren"]],
@@ -150,13 +151,24 @@ export const CHECKER_CASES = [
   ["paren-thirteen", "가나다(라마 바사<br>아자차)", []],
   ["paren-long-name", "하이엔소아청소년과의원<br>(달빛어린이병원)에 가요.", []],
   ["paren-open-only", "기준은 Yahoo(지연 <br>시세 그대로예요.", []],
-  // the piece's tail after the ")": to a space, a "(" or a "·" (taken), within the 12 ("절상률(엔캐리) / 가" is cut;
-  // "KRX(지연)· / B+" not), and its start after the last "·" ("FRED· / KRX(지연)" is no cut)
+  // the piece's tail after the ")": to a space, a "(" or a "·" (taken), 16 in all (DD 0612 1: "절상률(엔캐리) / 가" and
+  // "Yahoo(지연 시세) / 에서" are cut; "KRX(지연)· / B+" not), and its start after the last "·" ("FRED· / KRX(지연)" is no
+  // cut)
   ["paren-tail-break", "오늘은 엔화 절상률(엔캐리)<br>가 올랐어요.", ["paren"]],
   ["paren-tail-after-dot", "기준 11월 26일 · KRX(지연)·<br>B+", []],
   ["paren-start-after-dot", "기준 11월 26일 · FRED·<br>KRX(지연) · B+", []],
-  ["paren-tail-long", "가나다(라마)바사아자차<br>카타파하 끝", []],
-  // a group after a space is a word of its own; one wider than the block may break anywhere
-  ["paren-space-before", "기준은 (지연 <br>시세)예요.", []],
+  ["paren-tail-long", "가나다(라마)바사아자차<br>카타파하거 끝", []],
+  ["paren-tail-sixteen", "기준은 Yahoo(지연 시세)<br>에서 받아요.", ["paren"]],
+  ["paren-tail-seventeen", "가나다(라마 바사아자)<br>이었습니다", []],
+  // a group after a space from its "(" (DD 0612 2), the break at that space kept, and at the block's start; "((" from
+  // the first (the inner "(" starts none); its start back over a nbsp (a rider's: "3만&nbsp;원(약 22달러)" is 12 to its
+  // ")", "35만&nbsp;원(약 22달러)" 13); one wider than the block may break anywhere
+  ["paren-space-before", "기준은 (지연 <br>시세)예요.", ["paren"]],
+  ["paren-space-break-before", "기준은 <br>(지연 시세)예요.", []],
+  ["paren-double-open", "기준 ((지연 <br>시세)) 끝", ["paren"]],
+  ["paren-inner-open", "기준 (<br>(가)나다라마바사아자차카) 끝", []],
+  ["paren-block-start", "(지연 <br>시세)예요.", ["paren"]],
+  ["paren-rider-short", "모두 3만&nbsp;원<br>(약 22달러)이에요.", ["paren"]],
+  ["paren-rider-long", "모두 35만&nbsp;원<br>(약 22달러)이에요.", []],
   ["paren-wide", "<span style=\"font-size:64px\">가나다(라마 <br>바사)</span>", []],
 ];

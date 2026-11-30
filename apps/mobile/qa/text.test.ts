@@ -61,26 +61,44 @@ describe("Sentences", () => {
     expect(clamped("presentSheet()로 열어요", 5)).toBe("presentSheet()로 열어요");
     expect(renderToStaticMarkup(createElement(Sentences, { text: "주가는 $25.80(+2.1%)이에요", line: 6 }))).toBe("주가는 $25.80(+2.1%)이에요");
   });
-  test("a short group opened on a word is one piece, the spaces in it nbsp (DD 0319 1: 투자's condition row broke \"Yahoo(지연 / 시세)\")", () => {
+  test("a short group is one piece, the spaces in it nbsp (DD 0319 1: 투자's condition row broke \"Yahoo(지연 / 시세)\"; DD 0612 1–2)", () => {
     const t = (x: string) => `<span class="t-tie">${x}</span>`;
-    // DD's three: no break inside the group nor before its "("; after a space a group is a word of its own (as before)
+    // DD's three: no break inside the group nor before its "("; after a space a group starts at its "(", its spaces
+    // nbsp too (DD 0612 2: the break before the "(" stays)
     expect(html("11월 26일 · Yahoo(지연 시세) · B+")).toBe(`11월 ${t("26일\u00a0·")} ${t("Yahoo(지연\u00a0시세)\u00a0·")} B+`);
     expect(html("엔화 절상률(엔캐리)")).toBe(`엔화 ${t("절상률(엔캐리)")}`);
     expect(html("+0.40%p (+0.3~0.5%p)")).toBe(`${t("+0.40%p")} ${t("(+0.3~0.5%p)")}`);
-    expect(html("3만 원 (부가세 포함)")).toBe(`${t("3만\u00a0원")} ${t("(부가세")} 포함)`);
+    expect(html("3만 원 (부가세 포함)")).toBe(`${t("3만\u00a0원")} ${t("(부가세\u00a0포함)")}`);
+    expect(html("기준은 Yahoo (지연 시세)예요.")).toBe(`기준은 Yahoo ${t("(지연\u00a0시세)예요.")}`);
+    expect(html("기준 (연극·뮤지컬) 중")).toBe(`기준 ${t("(연극·뮤지컬)")} 중`);
+    // 12 characters to the ")", then its tail, 16 in all (DD 0612 1: "Yahoo(지연 시세)" is 12)
+    expect(html("기준은 Yahoo(지연 시세)에서 받아요")).toBe(`기준은 ${t("Yahoo(지연\u00a0시세)에서")} 받아요`);
+    expect(html("TQQQ(나스닥 3배)를 봐요")).toBe(`${t("TQQQ(나스닥\u00a03배)를")} 봐요`);
+    expect(html("삼성전자(005930)는 올라요")).toBe(`${t("삼성전자(005930)는")} 올라요`);
+    expect(html("가나다(라마 바사아자)이에요.")).toBe(t("가나다(라마\u00a0바사아자)이에요."));
+    expect(html("가나다(라마 바사아자)이었습니다")).toBe(`가나다<wbr/>${t("(라마")} ${t("바사아자)이었습니다")}`);
+    expect(html("값(속도)이었습니다만요 끝")).toBe(`${t("값(속도)이었습니다만요")} 끝`);
+    // a rider before it: the group holds it when the two fit, else the two come apart at the "(" as after a space; the
+    // rider counts its word to that "(" ("원")
+    expect(html("모두 3만 원(약 22달러)이에요.")).toBe(`모두 ${t("3만\u00a0원(약\u00a022달러)이에요.")}`);
+    expect(html("모두 35만 원(약 22달러)이에요.")).toBe(`모두 ${t("35만\u00a0원")}<wbr/>${t("(약\u00a022달러)이에요.")}`);
+    expect(html("1,250만 원(부가세 포함)이에요.")).toBe(`${t("1,250만\u00a0원")}<wbr/>${t("(부가세\u00a0포함)이에요.")}`);
     // a "·" inside it is no cut; the piece runs from the word's start or its last "·" to a "·" after the ")" (taken)
     expect(html("공연(연극·뮤지컬)을 찾아요.")).toBe(`${t("공연(연극·뮤지컬)을")} 찾아요.`);
     expect(html("FRED·KRX(지연 시세)·B+")).toBe(`${t("FRED·")}<wbr/>${t("KRX(지연\u00a0시세)·")}<wbr/>B+`);
-    expect(html("FRED·Yahoo(지연 시세)·B+")).toBe(`${t("FRED·")}<wbr/>${t("Yahoo(지연")} ${t("시세)·")}<wbr/>B+`); // 13
+    expect(html("FRED·Yahoo(지연 시세)·B+")).toBe(`${t("FRED·")}<wbr/>${t("Yahoo(지연\u00a0시세)·")}<wbr/>B+`); // 12, "·"
     expect(html("값(토큰 속도)만 봐요")).toBe(`${t("값(토큰\u00a0속도)만")} 봐요`);
     // three words inside 12 characters are one piece too (DD 0612 D2: the join goes on past a word with no ")")
     expect(html("환율(원 대 달러)이 올라요")).toBe(`${t("환율(원\u00a0대\u00a0달러)이")} 올라요`);
     // a "·" before the piece is cut after as before, and a "(" after its ")" ends it ("(KRX)" a piece of its own)
     expect(html("금리·절상률(엔캐리)")).toBe(`${t("금리·")}<wbr/>${t("절상률(엔캐리)")}`);
     expect(html("삼성전자(005930)(KRX)")).toBe(`${t("삼성전자(005930)")}<wbr/>${t("(KRX)")}`);
-    // a nbsp is a space: the group after it is a word of its own, and so is one opening on "(("
-    expect(html("기준\u00a0(지연 시세) 끝")).toBe(`기준\u00a0${t("(지연")} 시세) 끝`);
-    expect(html("기준 ((지연 시세)) 끝")).toBe(`기준 ${t("(")}<wbr/>${t("(지연")} ${t("시세))")} 끝`);
+    // a nbsp in the text is a space: the group after it starts at its "("; one opening on "((" from the first
+    expect(html("기준\u00a0(지연 시세) 끝")).toBe(`기준\u00a0${t("(지연\u00a0시세)")} 끝`);
+    expect(html("기준 ((지연 시세)) 끝")).toBe(`기준 ${t("((지연\u00a0시세))")} 끝`);
+    expect(html("((가 나) 다) 끝")).toBe(`${t("((가\u00a0나)\u00a0다)")} 끝`);
+    // an inner "(" starts none: past 12 the outer one is cut as before, before the inner "(" too
+    expect(html("((가)나다라마바사아자차카)")).toBe(`${t("(")}<wbr/>${t("(가)나다라마바사아자차카)")}`);
     // a group closed in its word takes no word after it, though that one holds a ")"
     expect(html("시세(지연) 기준(종가)")).toBe(`${t("시세(지연)")} ${t("기준(종가)")}`);
     // 12 characters at most, over spaces or in one word; past that cut as before
@@ -105,6 +123,10 @@ describe("Sentences", () => {
     expect(emWidth("Yahoo(지연 시세)")).toBeLessThan(8.5);
     expect(clamped("Yahoo(지연 시세) · B+", 9)).toBe(`${t("Yahoo(지연\u00a0시세)\u00a0·")} B+`);
     expect(clamped("Yahoo(지연 시세) · B+", 8)).toBe(`${t("Yahoo(지연")} ${t("시세)\u00a0·")} B+`);
+    // a rider counts its word to the "(" in the clamp too ("35만 원" 3.53 em; with its group 12.10)
+    expect(emWidth("35만 원(약 22달러)이에요.")).toBeGreaterThan(12);
+    expect(emWidth("원(약 22달러)이에요.")).toBeLessThan(10);
+    expect(clamped("35만 원(약 22달러)이에요.", 10)).toBe(`${t("35만\u00a0원")}<wbr/>${t("(약\u00a022달러)이에요.")}`);
   });
   test("a \"~\" inside a word after a letter: the word is one tie (DD 1818: Chrome broke \"24일 / ~28일에\", WebKit \"24일~ / 28일\")", () => {
     const t = (x: string) => `<span class="t-tie">${x}</span>`;
@@ -372,6 +394,18 @@ describe("Sentences", () => {
     expect(html("할 줄 알아요")).toBe("할 줄 알아요");
     expect(html("적어 줄게요")).toBe("적어 줄게요");
     expect(html("가방 둔 곳")).toBe("가방 둔 곳");
+  });
+  test("a comparison or equals sign standing alone rides forward on the number after it (DD 0612 4: \"≤ / 0\" in the indicator gallery)", () => {
+    const t = (x: string) => `<span class="t-tie">${x}</span>`;
+    expect(html("3.82% − 4.00% = −0.18%p ≤ 0")).toBe(`${t("3.82%")} − ${t("4.00%")} ${t("=\u00a0−0.18%p")} ${t("≤\u00a00")}`);
+    expect(html("PER ≤ 15배면 사요")).toBe(`PER ${t("≤\u00a015배면")} 사요`);
+    expect(html("2 > 1, 1 < 2, 3 ≠ +4")).toBe(`2 ${t("&gt;\u00a01,")} 1 ${t("&lt;\u00a02,")} 3 ${t("≠\u00a0+4")}`);
+    // the number's riders after it too, unless that leaves its unit behind (as a 만's rest does: DD 2226)
+    expect(html("이익 ≥ 3만 원이면")).toBe(`이익 ${t("≥\u00a03만\u00a0원이면")}`);
+    expect(html("x ≥ 3만 5천 원")).toBe(`x ${t("≥\u00a03만\u00a05천\u00a0원")}`);
+    expect(html("≥ 123,456,789 원이에요")).toBe(`≥ ${t("123,456,789\u00a0원이에요")}`);
+    // no number after it, a sign on a word, or "→": apart (DD's invest-8 verdict: a line may break after "→")
+    expect(html("a ≤ b, x≤ 3, 3 → 5배")).toBe("a ≤ b, x≤ 3, 3 → 5배");
   });
   test("a time of day rides together: 오전 / 오후 and the hour's word, particle and all, then the minutes after a bare hour (DD 0301 2)", () => {
     const t = (x: string) => `<span class="t-tie">${x}</span>`;
@@ -653,10 +687,13 @@ describe("the line checker", () => {
       expect(pattern("./lib/lines.mjs", name)).toBe(a);
     }
   });
-  test("its paren rule (a short group opened on a word, DD 0319 1) caps the group as ui/Text.tsx does: GROUP_MAX", () => {
-    const cap = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8").match(/const GROUP_MAX = (\d+);/)?.[1];
-    expect(cap("../src/ui/Text.tsx")).toBe("12");
-    expect(cap("./lib/lines.mjs")).toBe("12");
+  test("its paren rule (a short group, DD 0319 1, DD 0612 1) caps the group as ui/Text.tsx does: GROUP_MAX, TAIL_MAX", () => {
+    const cap = (file: string, name: string) =>
+      readFileSync(new URL(file, import.meta.url), "utf8").match(new RegExp(`const ${name} = (\\d+);`))?.[1];
+    expect(cap("../src/ui/Text.tsx", "GROUP_MAX")).toBe("12");
+    expect(cap("./lib/lines.mjs", "GROUP_MAX")).toBe("12");
+    expect(cap("../src/ui/Text.tsx", "TAIL_MAX")).toBe("4");
+    expect(cap("./lib/lines.mjs", "TAIL_MAX")).toBe("4");
   });
   test("its RANGE_NEXT (a range's second half: a break after the dash before it is no number cut) names the parts of the day HALF_DAY does, then a space or nbsp and HOUR's time", () => {
     const src = readFileSync(new URL("./lib/lines.mjs", import.meta.url), "utf8");
@@ -715,9 +752,10 @@ describe("glued", () => {
   });
 
   test("a closing bracket or quote holds on to the character before it and the mark or letter right after it", () => {
-    expect(g("(달빛어린이병원) 위례북로 carry-in/). 클리닉 전화), 재팬넷")).toBe("[(달]빛어린이병[원)] 위례북로 carry-in[/).] 클리닉 전[화),] 재팬넷");
+    // (a group past 12 characters: below, a short one is one run)
+    expect(g("(달빛어린이병원 소아과) 위례북로 carry-in/). 클리닉 전화), 재팬넷")).toBe("[(달]빛어린이병원 소아[과)] 위례북로 carry-in[/).] 클리닉 전[화),] 재팬넷");
     expect(g("今日は」。 콘서트)을 줘”처럼 끝) 다음 끝)")).toBe("今日[は」。] 콘서[트)을] [줘”처]럼 [끝)] 다음 [끝)]");
-    expect(g("😀) 가😀) ( 가 ) 끝 )")).toBe("[😀)] 가[😀)] ( 가 ) 끝 )"); // a surrogate pair stays whole; a space before: nothing
+    expect(g("😀) 가😀) ( 가 ) 끝 )")).toBe("[😀)] 가[😀)] [( 가 )] 끝 )"); // a surrogate pair stays whole; a space before: nothing
     // a number before it goes whole, never cut
     expect(g("버전 3) 끝 12345) 2026-11-17)")).toBe("버전 [3)] 끝 [12345)] [2026-11-17)]");
     // one run with the opener's: the whole bracket when it fits
@@ -733,18 +771,19 @@ describe("glued", () => {
 
   test("a run ending on a closer, 「。」 or 「、」 keeps the break before kana, kanji or an opener (a box: WebKit drops it)", () => {
     // a closer takes no kana or kanji after it (Japanese breaks there); Hangul (a particle) and marks it still takes
-    expect(g("ソラクリニック(梅田)駅 「雨」が降る。「明日」は 바람(내원)을 「모시」에게")).toBe(
-      "ソラクリニック|[(梅田)]|駅 [「雨」]|が降[る。]|[「明日」]|は 바람|[(내원)을] [「모시」에]게",
+    expect(g("ソラクリニック(梅田)駅 「雨」が降る。「明日」は 하이엔소아청소년과(내원)을 「모시」에게")).toBe(
+      "ソラクリニック|[(梅田)]|駅 [「雨」]|が降[る。]|[「明日」]|は 하이엔소아청소년과|[(내원)을] [「모시」에]게",
     );
-    // no join across that break: an opener or a closer's character after it starts a run of its own
-    expect(g("す。雨」当 (가)(나) 1)(2")).toBe("[す。]|[雨」]|当 [(가)]|[(나)] [1)]|[(2]");
+    // no join across that break: an opener or a closer's character after it starts a run of its own (past a short
+    // group: one is whole, "[(가)(나)]", below)
+    expect(g("す。雨」当 (가나다라마바사)(아자) 1)(2")).toBe("[す。]|[雨」]|当 [(가나다라마바사)]|[(아자)] [1)]|[(2]");
     // none before a space, a digit, Latin, a closer or the end; one before an opener left plain
     expect(g("終わり。 終わり。2 (a)b 雨」。 終わり。")).toBe("終わ[り。] 終わ[り。]2 [(a)b] [雨」。] 終わ[り。]");
     expect(g("(가)( 끝 (나)(")).toBe("[(가)]|( 끝 [(나)]|(");
   });
 
   test("a 「·」 after a space rides on the word before it: 「 ·」 in one span, joined to a run ending there", () => {
-    expect(g("구름 클리닉(신주쿠) · 9,980엔 · 03-5555-0142 · 끝 ·")).toBe("구름 클리닉|[(신]주[쿠) ·] [9,980]엔[ ·] [03-5555-0142 ·] 끝[ ·]");
+    expect(g("구름 클리닉(신주쿠) · 9,980엔 · 03-5555-0142 · 끝 ·")).toBe("구름 [클리닉(신주쿠) ·] [9,980]엔[ ·] [03-5555-0142 ·] 끝[ ·]");
     expect(g("가 · 나 · 다 😀 · 🍜 · 끝")).toBe("가[ ·] 나[ ·] 다 😀[ ·] 🍜[ ·] 끝");
     // the word and " ·" fit a glued run, 16 characters and 9 em (a URL stays plain: WebKit would start it on a line of
     // its own; a word filling its line alone would leave " ·" to open the next, its space drawn there)
@@ -780,8 +819,8 @@ describe("glued", () => {
     );
     expect(g("가)12·끝")).toBe("[가)12·]|끝"); // the number after a glued run joins it, read from the run's end
     // with the glued run ending there, when the two fit
-    expect(g("(진료·배송 포함) 원)·끝 (가)·(나) 같아요。·끝 (010-1234-5678)·끝 (010-1234-56789)·끝")).toBe(
-      "[(진료·]|배송 포[함)] [원)·]|끝 [(가)·]|[(나)] 같아[요。·]|끝 [(010-1234-5678)·]|끝 [(010-1234-56789])·끝",
+    expect(g("(진료·배송까지 포함해서) 원)·끝 (가)·(나) 같아요。·끝 (010-1234-5678)·끝 (010-1234-56789)·끝")).toBe(
+      "[(진료·]|배송까지 포함해[서)] [원)·]|끝 [(가)·]|[(나)] 같아[요。·]|끝 [(010-1234-5678)·]|끝 [(010-1234-56789])·끝",
     );
     // plain: at the text's start (a span opening a run after an element breaks off there: measured) and after a
     // closing mark left plain; after an emoji or a letter with its marks the whole grapheme cluster goes in
@@ -794,7 +833,8 @@ describe("glued", () => {
   test("no span or box edge inside a grapheme cluster: the cluster goes in whole, or the spot stays plain", () => {
     // WebKit draws a cluster cut by an edge as its pieces: "🇰🇷" as two letter boxes, "👍🏻" as a thumb and a square
     expect(g("가족👨‍👩‍👧·사진 🇰🇷·🇯🇵 1️⃣·2️⃣ 좋아요👍🏻·최고")).toBe("가족[👨‍👩‍👧·]|사진 [🇰🇷·]|🇯🇵 [1️⃣·]|2️⃣ 좋아요[👍🏻·]|최고");
-    expect(g("(👨‍👩‍👧 가족) (🇰🇷 한국) (👍🏻 좋아요) (1️⃣ 첫째)")).toBe("[(👨‍👩‍👧] 가[족)] [(🇰🇷] 한[국)] [(👍🏻] 좋아[요)] [(1️⃣] 첫[째)]");
+    expect(g("(👨‍👩‍👧 가족) (🇰🇷 한국) (👍🏻 좋아요) (1️⃣ 첫째)")).toBe("[(👨‍👩‍👧] 가[족)] [(🇰🇷 한국)] [(👍🏻 좋아요)] [(1️⃣ 첫째)]");
+    expect(g("(🇰🇷 한국 대한민국) (👍🏻 좋아요 정말로요) (1️⃣ 첫째 둘째 셋째)")).toBe("[(🇰🇷] 한국 대한민[국)] [(👍🏻] 좋아요 정말로[요)] [(1️⃣] 첫째 둘째 셋[째)]");
     expect(g("가족👨‍👩‍👧) 한국🇰🇷) 좋아👍🏻) 가\u0302)·끝")).toBe("가족[👨‍👩‍👧)] 한국[🇰🇷)] 좋아[👍🏻)] [가\u0302)·]|끝");
     // past a glued run's length: plain ("(" and four people, 9.15 em by glueEm; flags side by side are never parted)
     expect(g("(👨‍👩‍👧‍👦 가족) (🇰🇷🇯🇵🇺🇸🇫🇷🇩🇪 국기)")).toBe("(👨‍👩‍👧‍👦 가[족)] (🇰🇷🇯🇵🇺🇸🇫🇷🇩🇪 국[기)]");
@@ -845,7 +885,7 @@ describe("glued", () => {
     // before it and on the next line: glued as ever; digits' keycaps, toned emoji, flags, marks on letters: glued
     expect(g("(가) #️⃣ (나)\n(다) 끝")).toBe("[(가)] #️⃣ (나)\n[(다)] 끝");
     expect(g("(1️⃣ 먼저) (👍🏻 좋아요) (🇰🇷 한국) 가\u0302) (e\u0301) (\u0915\u093f)")).toBe(
-      "[(1️⃣] 먼[저)] [(👍🏻] 좋아[요)] [(🇰🇷] 한[국)] [가\u0302)] [(e\u0301)] [(\u0915\u093f)]",
+      "[(1️⃣ 먼저)] [(👍🏻 좋아요)] [(🇰🇷 한국)] [가\u0302)] [(e\u0301)] [(\u0915\u093f)]",
     );
     // a span would hold it: the spot stays plain, and a run before it ends before it
     expect(g("가·#️⃣ 끝")).toBe("[가·]|#️⃣ 끝");
@@ -864,8 +904,10 @@ describe("glued", () => {
       "하이엔소아청소년과의원|[(달]빛어린이병[원)] [06-4708-3666]|[(우]메[다)] クリニック|[(2.5]mg 池袋東口院|[(U]B클리닉",
     );
     // none after a space, the start or another opener; one box where a run's break after a closer is already there
-    expect(g("(가) 「(나)」 (다)(라) 「雨」(風)")).toBe("[(가)] [「(나)」] [(다)]|[(라)] [「雨」]|[(風)]");
-    expect(g("😀(가 W(1)")).toBe("😀|[(가] W|[(1)]"); // after a surrogate pair, a Latin letter
+    expect(g("(가) 「(나)」 (다라마바사아자)(라) 「明日の雨と風の話」(風)")).toBe(
+      "[(가)] [「(나)」] [(다라마바사아자)]|[(라)] [「明]日の雨と風の[話」]|[(風)]",
+    );
+    expect(g("😀(가 W(1)")).toBe("😀|[(가] [W(1)]"); // after a surrogate pair; after a Latin letter a short group (below)
   });
 
   test("a URL-like piece in plain text (://, www., @x, x.yy) too long for a glued run stays plain; a shorter one is any text", () => {
@@ -874,7 +916,7 @@ describe("glued", () => {
     );
     // by `glueEm` (Latin 1.25 em) "(@956icgsy)," is 10.46 em and "(aclinic.jp)에서" 14.35: plain; "(@a.jp)에" 7.1: glued
     expect(g("LINE(@956icgsy), LINE @milc.osaka(06-6786-8880) (aclinic.jp)에서 (@a.jp)에 www.ex-1.jp/a(1)")).toBe(
-      "LINE(@956icgsy), LINE @milc.osaka|[(06-6786-8880)] (aclinic.jp)에서 [(@]a.j[p)에] www.ex-1.jp/a|[(1)]",
+      "LINE(@956icgsy), LINE @milc.osaka|[(06-6786-8880)] (aclinic.jp)에서 [(@a.jp)에] www.ex-1.jp/a|[(1)]",
     );
     // pieces are cut before openers, as markdown.tsx ends a link there
     expect(g("https://example.com/ko/19382/(1)/2026-11-18")).toBe("https://example.com/ko/19382/|[(1)]/[2026-11-18]");
@@ -909,9 +951,9 @@ describe("glued", () => {
     expect(g("(원장) · 끝", "하이엔소아청소년과의원")).toBe("|[(원장) ·] 끝"); // from the box at the start
     // an opener at the start: a box after a character, none after a space or another opener
     expect(g("(달빛어린이병원) · 위례북로", "하이엔소아청소년과의원")).toBe("|[(달]빛어린이병[원) ·] 위례북로");
-    expect(g("(신주쿠)", "클리닉 ")).toBe("[(신]주[쿠)]");
-    expect(g("(신주쿠)", "「")).toBe("[(신]주[쿠)]");
-    expect(g("(신주쿠)")).toBe("[(신]주[쿠)]");
+    expect(g("(신주쿠)", "클리닉 ")).toBe("[(신주쿠)]");
+    expect(g("(신주쿠)", "「")).toBe("[(신주쿠)]");
+    expect(g("(신주쿠)")).toBe("[(신주쿠)]");
     expect(g("(", "가")).toBe("("); // no span, no box
     // a closer at the start stays plain whatever comes before
     expect(g("), 끝", "carry-in/")).toBe("), 끝");
@@ -961,7 +1003,7 @@ describe("glued", () => {
     expect(g("최대 3.3만 원이고")).toBe("최대 [3.3만 원이고]");
     // an opener before the number goes in too; a nbsp for the space
     expect(g("(3만 원)")).toBe("[(3만 원)]");
-    expect(g("말했어요(3 명)")).toBe("말했어요|[(3 명)]");
+    expect(g("말했어요(3 명)")).toBe("[말했어요(3 명)]"); // a short group (below)
     expect(g("3만\u00a0원")).toBe("[3만\u00a0원]");
     // the unit word ends where tied() cuts its pieces: after a "·" (a box after it), before a "(" after anything but a
     // Latin letter or digit (the opener's own box and run)
@@ -1024,8 +1066,9 @@ describe("glued", () => {
     // the rest's own unit word after it and the three past a run: the rest as before, its unit on it where that fits
     expect(g("케이크는 1,234만 5천 원이에요)를")).toBe("케이크는 [1,234]만 [5천 원이에요)를]");
     expect(g("모두 1,234만 5,678 원이에요,그런데요")).toBe("모두 [1,234]만 [5,678] 원이에요,그런데요");
-    // a unit word only after a space, as unitEnd reads one: "(원)" is no unit word of the rest's
-    expect(g("예산은 1억 2,000만(원) 정도예요")).toBe("예산은 [1억 2,000만]|[(원)] 정도예요");
+    // a unit word only after a space, as unitEnd reads one: "(원)" is no unit word of the rest's, but a short group on
+    // the rest's word, the run joining it
+    expect(g("예산은 1억 2,000만(원) 정도예요")).toBe("예산은 [1억 2,000만(원)] 정도예요");
     // a date or time word after it, or a 만 / 억 / 조 of its own as big as the head's: apart, as before (DD 0023)
     expect(g("가입자는 3만 12월에 넘었어요")).toBe("가입자는 3만 12월에 넘었어요");
     expect(g("누적 100만 3일 만에 넘었어요")).toBe("누적 100만 3일 만에 넘었어요");
@@ -1094,7 +1137,7 @@ describe("glued", () => {
     // an opening mark goes with it, a " ·" after it rides on it, and a break box goes before a bracket after a word
     expect(g("‘오후 3:00 · 팀 회의’처럼")).toBe("[‘오후 3:00 ·] 팀 회[의’처]럼");
     expect(g("(오후 3:00까지)")).toBe("[(오후 3:00까지)]");
-    expect(g("말했어요(오후 2시)")).toBe("말했어요|[(오후 2시)]");
+    expect(g("말했어요(오후 2시)")).toBe("[말했어요(오후 2시)]"); // a short group
     expect(g("11월 14일 (금) 오전 9:00")).toBe("11월 14일 [(금)] [오전 9:00]");
     // apart: hours of a span, a word holding the part of the day, a word after 반, a particle before the minutes, no
     // part of the day, a number that is no hour, a part of the day going on from the run before ("**내일**오후")
@@ -1183,7 +1226,7 @@ describe("glued", () => {
       expect(g(`회의는 9시${d}10시까지예요.`)).toBe(`회의는 [9시${d}]|10시까지예요.`);
       expect(g(`회의는 9시 반${d}10시까지예요.`)).toBe(`회의는 [9시 반${d}]|10시까지예요.`);
       expect(g(`회의는 9시 30분${d}10시까지예요.`)).toBe(`회의는 [9시 30분${d}]|10시까지예요.`);
-      expect(g(`(9시${d}10시)`)).toBe(`[(9시${d}]|10[시)]`);
+      expect(g(`(9시${d}10시)`)).toBe(`[(9시${d}10시)]`); // in a short group whole, as copy() ties it
       // R2: a part of the day and the whole fitting one run (9 em): whole; else the head and the second half
       expect(g(`오전 9시${d}10시까지`)).toBe(`[오전 9시${d}10시까지]`);
       expect(g(`점심은 낮 12:30${d}1:30이에요.`)).toBe(`점심은 [낮 12:30${d}]|[1:30]이에요.`); // 10.18 em by "~"
@@ -1208,6 +1251,46 @@ describe("glued", () => {
     expect(g("(123,456,789 원)을")).toBe("[(123,456,789] [원)을]");
   });
 
+  test("a short group is one run, as copy() ties it, where it fits a glued run (DD 0612-b: \"15분쯤(평일 / 오전)\" in a reply card)", () => {
+    // DD's four from the reply cards; after a space from its "("; three words; a "·" after it taken
+    expect(g("대기 15분쯤(평일 오전) 예상")).toBe("대기 [15분쯤(평일 오전)] 예상");
+    expect(g("하네다 도착(오전 편), 호텔")).toBe("하네다 [도착(오전 편),] 호텔");
+    expect(g("진료(내원), 저녁(4명), 끝")).toBe("[진료(내원),] [저녁(4명),] 끝");
+    expect(g("모두 (부가세 포함) 끝")).toBe("모두 [(부가세 포함)] 끝");
+    expect(g("환율(원 대 달러)이 올라요")).toBe("[환율(원 대 달러)이] 올라요");
+    expect(g("15분쯤(평일 오전)·끝")).toBe("[15분쯤(평일 오전)·]|끝");
+    // a " ·" after it rides on it when the two fit; the run ending inside its word joins it, whatever follows that run
+    expect(g("도착(오전 편) · 호텔")).toBe("[도착(오전 편) ·] 호텔");
+    expect(g("모두 3만 원(약)이에요.")).toBe("모두 [3만 원(약)이에요.]");
+    expect(g("가(나)(다 라) 끝")).toBe("[가(나)(다 라)] 끝");
+    expect(g("기준 ((지연 시세)) 끝")).toBe("기준 [((지연 시세))] 끝");
+    // past a glued run (9 em by glueEm: a Latin letter 1.25) or 12 characters to its ")", across a line break, or its
+    // word going on in `before`: glued as any other text
+    expect(g("기준은 Yahoo(지연 시세)에서 받아요")).toBe("기준은 Yahoo|[(지]연 시[세)에]서 받아요");
+    expect(g("x (가나다라마바사아자차카) 끝")).toBe("x [(가]나다라마바사아자차[카)] 끝");
+    expect(g("가나(다\n라) 끝")).toBe("가나|[(다]\n[라)] 끝");
+    expect(g("(달빛) 끝", "의원")).toBe("|[(달빛)] 끝");
+    expect(g("(가 나)", "의원 ")).toBe("[(가 나)]");
+    // a run inside its word is joined only when the whole fits from that run's start; a run before it with a break after
+    // it ("·") stays apart, the group from its own start
+    expect(g("모두 1,234만 원(약)이에요.")).toBe("모두 [1,234만 원]|[(약)이]에요.");
+    expect(g("123,456,789·나(다 라) 끝")).toBe("[123,456,789·]|[나(다 라)] 끝");
+  });
+  test("a comparison or equals sign standing alone is glued to the number after it, as copy() ties them (DD 0612 4)", () => {
+    expect(g("3.82% − 4.00% = −0.18%p ≤ 0")).toBe("[3.82]% − [4.00]% [= −0.18%p] [≤ 0]");
+    expect(g("PER ≤ 15배면 사요, 값 = −0.18%p, 끝")).toBe("PER [≤ 15배면] 사요, 값 [= −0.18%p,] 끝");
+    expect(g("이익 ≥ 3만 원이면, x ≥ 3만 5천 원, ≥ 3\u00a0개")).toBe("이익 [≥ 3만 원이면,] x [≥ 3만 5천 원,] [≥ 3\u00a0개]");
+    // a unit run that does not fit with the sign: the run as before, the sign plain; none past a glued run
+    expect(g("≥ 12,345 원이었어요")).toBe("≥ [12,345 원이었어요]");
+    expect(g("≥ 1,234 원이에요). 끝")).toBe("≥ [1,234 원이에요).] 끝"); // not "[≥ 1,234 원이에요]).": no line opens on ")"
+    // a word too long with it: the number (with % and its letter)
+    expect(g("≥ 3가나다라마바사아자차카타파하 끝, ≥ 3.5%가나다라마바사아자차카타파 끝")).toBe(
+      "[≥ 3]가나다라마바사아자차카타파하 끝, [≥ 3.5%가]나다라마바사아자차카타파 끝",
+    );
+    expect(g("≥ 1,234,567,890,123원이요")).toBe("≥ 1,234,567,890,123원이요");
+    // no number after it, a sign on a word, or "→": plain
+    expect(g("a ≤ b, x≤ 3, 3 → 5배")).toBe("a ≤ b, x≤ 3, 3 → 5배");
+  });
   test("returns the string itself when there is nothing to glue", () => {
     const s = "그냥 한국어 문장이에요.";
     expect(glued(s)).toBe(s);

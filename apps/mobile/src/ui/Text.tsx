@@ -19,11 +19,13 @@ import "./Text.css";
  *     nowrap inlines in a line WebKit's pretty laid "찾아" on two lines at once (drawn twice) and left "알려줘요." alone
  *     (k_place_search, 263 px); as boxes it is two clean lines. A box takes no underline from its parent, so tied copy
  *     does not go inside a link.
- *   - a short group opened on a word is one piece, the spaces in it nbsp: from the word's start or its last "·" to the
- *     ")" and the rest of the piece, 12 characters at most and inside the slot's line ("Yahoo(지연 시세)",
- *     "절상률(엔캐리)", "값(토큰 속도)만"; DD 0319 1, DD 0816 1: no line breaks inside it, nor before its "("; Chrome and
- *     WebKit drew "Yahoo(지연 / 시세)" in 투자's condition row at 390). Past that it is cut as above
- *     ("공연(연극·뮤지컬·콘서트)을"), and after a space a group is a word of its own ("+0.40%p (+0.3~0.5%p)").
+ *   - a short group is one piece, the spaces in it nbsp: from the word's start (its riders too: "3만 원(약 22달러)")
+ *     or its last "·" to the ")", 12 characters at most, and the rest of the piece, its tail, 16 in all, inside the
+ *     slot's line ("Yahoo(지연 시세)", "절상률(엔캐리)", "값(토큰 속도)만", "Yahoo(지연 시세)에서", "TQQQ(나스닥 3배)를";
+ *     DD 0319 1, DD 0816 1, DD 0612 1: no line breaks inside it, nor before its "("; Chrome and WebKit drew "Yahoo(지연
+ *     / 시세)" in 투자's condition row at 390). After a space it starts at its "(" ("3만 원 (부가세 포함)", "Yahoo (지연
+ *     시세)"; DD 0612 2: the break at the space stays). Past that it is cut as above ("공연(연극·뮤지컬·콘서트)을"), and
+ *     a rider too long with it comes apart at its "(" ("35만 원" | "(약 22달러)이에요.").
  *   - a "·" standing between spaces ("01*** · 3일 전") rides on the word before it over a nbsp: the dot ends its line.
  *     After a line break ("준비물\n· 물") it opens its line and stays, and in a line-clamped slot it stays apart when
  *     the word and the dot would not fit the clamp: a line may then start with "·", but the word keeps its tie
@@ -60,6 +62,9 @@ import "./Text.css";
  *       an answer and stays), a period noun and the amount after it ("월 최대", "연 4.5%", "주 3회", "일 단위"; "주
  *       정부" and "일 처리" stay apart), an area noun and "단위" ("구 단위까지만");
  *       back: an auxiliary verb on the -아/-어 form before it ("예약해 둔", "적어 줘", "써 볼"; "할 줄" stays apart).
+ *     A comparison or equals sign standing alone rides forward on the number after it ("≤ 0", "= −0.18%p", "≥ 3만
+ *     원이면"; DD 0612 4: no line ends on the sign), unless that leaves the number's unit behind ("≥" | "123,456,789
+ *     원이에요"); after "→" a line may break.
  *   - a time of day rides together over a nbsp, tied (16 characters at most): a part of the day (오전 / 오후, 새벽 / 아침
  *     / 낮 / 저녁 / 밤) and the word after it that starts with the time, particle and all — the hour, then the minutes'
  *     word or 반 after a bare hour ("오전 8시에", "새벽 4시에", "오후 3시 30분까지", "아침 7시 반까지"; 반 alone, with a
@@ -114,40 +119,51 @@ const PIECE = new RegExp(`(?<=·)(?=.)|(?<![A-Za-z0-9]|\\d[만천억조]?(?:${UN
 // that does not fit stays plain text, and WebKit ends lines on "(" ("8,000엔( / 내원)")
 const PIECE_UNIT = /(?<![A-Za-z0-9])(?=\()/u;
 /**
- * a short group opened on a word ("Yahoo(지연 시세)", "절상률(엔캐리)", "공연(연극·뮤지컬)을"; DD 0319 1, DD 0816 1: no
- * line breaks inside it): from `start` (the word's start, a nbsp's end or its last "·" before the "(" at `open`) to the
- * ")" closing it and on to a "·" (taken), a "(", a space or the word's end, the end when that is `GROUP_MAX` characters
- * at most; else -1. Reads `GROUP_MAX` + 1 at most (qa/lib/lines.mjs "paren" reads the same; keep the two in step)
+ * a short group ("Yahoo(지연 시세)", "절상률(엔캐리)", "(부가세 포함)"; DD 0319 1, DD 0816 1, DD 0612 1–2: no line
+ * breaks inside it): from `start` (`groupStart`) to the ")" closing the "(" at `open`, `GROUP_MAX` characters at most,
+ * and its tail on to a "·" (taken), a "(", a space or the word's end, the whole `GROUP_MAX` + `TAIL_MAX` at most (a
+ * particle or a mark after a group of 12: "Yahoo(지연 시세)에서", "TQQQ(나스닥 3배)를", "삼성전자(005930)는"): the end;
+ * else -1. Reads `GROUP_MAX` + `TAIL_MAX` + 1 at most. `tied()` ties it and `glued()` glues it where it fits (one
+ * function for both, DD 0612-b); qa/lib/lines.mjs "paren" reads the same (keep the two in step)
  */
 // 12: DD's "Yahoo(지연 시세)" whole; at 16, the cap of the other ties, the longer groups ("공연(연극·뮤지컬·콘서트)을",
-// "봐요(주문은 하지 않아요).") came out wider than the line in narrow slots
+// "봐요(주문은 하지 않아요).") came out wider than the line in narrow slots. The tail takes the whole to that cap
 const GROUP_MAX = 12;
+const TAIL_MAX = 4;
 const groupEnd = (s: string, start: number, open: number): number => {
   let depth = 0;
   for (let i = open; i < s.length && i < start + GROUP_MAX; i++) {
     if (s[i] === "(") depth++;
     else if (s[i] === ")" && --depth === 0) {
       let e = i + 1;
-      while (e < s.length && e - start <= GROUP_MAX && !/[\s(]/.test(s[e]) && s[e - 1] !== "·") e++;
-      return e - start <= GROUP_MAX ? e : -1;
+      while (e < s.length && e - start <= GROUP_MAX + TAIL_MAX && !/[\s(]/.test(s[e]) && s[e - 1] !== "·") e++;
+      return e - start <= GROUP_MAX + TAIL_MAX ? e : -1;
     }
   }
   return -1;
 };
-// a "(" opened on a word: right after a character of it, not another "(" (the words here hold no space: a nbsp splits
-// them too, and no rider takes a word opening on "(")
-const OPENED = (s: string, open: number) => open > 0 && s[open - 1] !== "(";
+/**
+ * where a group opening on the "(" at `open` starts: back over its word to a space or a "·", `GROUP_MAX` characters
+ * at most (no group starting further back fits). A nbsp is no space here: it joins a rider to its word, so the group
+ * holds the rider ("3만 원(약 22달러)이에요." from "3만") or, too long with it, comes apart from it at the "(" as a group
+ * after a space does ("35만 원" | "(약 22달러)이에요."). A "(" right after a space starts a group of its own (DD 0612 2:
+ * "3만 원 (부가세 포함)"); one right after another "(" is inside that one's ("((지연 시세))")
+ */
+const groupStart = (s: string, open: number): number => {
+  let i = open;
+  while (i > 0 && open - i < GROUP_MAX && !/[^\S\u00a0]|·/.test(s[i - 1])) i--;
+  return i;
+};
 const PIECE_AT = new RegExp(PIECE.source, "gu");
-/** a word cut at `PIECE`, never inside a short group opened on it (`groupEnd`) that fits `limit` */
+/** a word cut at `PIECE`, never inside a short group in it (`groupStart`, `groupEnd`) that fits `limit` */
 function piecesOf(word: string, limit: number): string[] {
-  if (!word.includes("(", 1)) return word.split(PIECE).filter(Boolean);
+  if (!word.includes("(")) return word.split(PIECE).filter(Boolean);
   const hold = new Uint8Array(word.length + 1); // 1: no cut here
-  let dot = 0; // after the last "·" or nbsp (a rider's)
-  for (let i = 1; i < word.length; i++) {
-    if (word[i - 1] === "·" || word[i - 1] === "\u00a0") dot = i;
-    if (word[i] !== "(" || !OPENED(word, i)) continue;
-    const end = groupEnd(word, dot, i);
-    if (end > 0 && (limit === Infinity || emWidth(word.slice(dot, end)) <= limit)) hold.fill(1, dot + 1, end);
+  for (let i = 0; i < word.length; i++) {
+    if (word[i] !== "(" || word[i - 1] === "(") continue;
+    const start = groupStart(word, i);
+    const end = groupEnd(word, start, i);
+    if (end > 0 && (limit === Infinity || emWidth(word.slice(start, end)) <= limit)) hold.fill(1, start + 1, end);
   }
   const out: string[] = [];
   let from = 0;
@@ -189,6 +205,10 @@ const PER = /^(?:월|연|년|주|일|회)$/;
 const PER_NEXT = /^(?:최대|최소|최고|평균|단위|(?:약|총)(?!\p{L})|\d)/u;
 const AREA = /^(?:시|군|구|동|읍|면)$/;
 const AREA_NEXT = /^단위/;
+// a comparison or equals sign standing alone and the number after it ("≤ 0", "= −0.18%p", "≥ 3만"; DD 0612 4): no line
+// ends on the sign. After "→" a line may break (DD's invest-8 verdict)
+const CMP = /^[=≠<>≤≥]$/;
+const CMP_NEXT = /^[−+±-]?\d/;
 // a time of day (DD 0301 2, DD 0311-b, DD 0517-b): a part of the day, 오전 / 오후 or 새벽 / 아침 / 낮 / 저녁 / 밤 (an opening
 // quote or bracket before it, or a range's dash, "–" or "~" alike: "11:50–오후", "9시~오후"), and the word starting with
 // the time, the hour ("8시에", "12시부터"; not "8시간") or h:mm ("3:12", "7:30에", "7:12–7:30"); then, after a bare hour
@@ -411,6 +431,10 @@ function tiedWord(word: string, key: number, limit: number): ReactNode {
   );
 }
 
+// a word as a rider counts it: its first piece (`PIECE`), the rest cut off it anyway ("원" of "원(약 22달러)이에요.",
+// "개·" of "개·5개"), as `glued()` ends a unit word there
+const firstPiece = (w: string) => (/[(·]/.test(w) ? (w.split(PIECE).find(Boolean) ?? w) : w);
+
 /** does word `w` ride on the word before it over a nbsp (`prev` may hold riders already: its last part decides) */
 function rides(prev: string, w: string): boolean {
   const end = prev.split("\u00a0").pop() ?? prev;
@@ -420,6 +444,7 @@ function rides(prev: string, w: string): boolean {
     (DET.test(end) && DET_NEXT.test(w)) ||
     (PER.test(end) && PER_NEXT.test(w)) ||
     (AREA.test(end) && AREA_NEXT.test(w)) ||
+    (CMP.test(end) && CMP_NEXT.test(w)) ||
     (HALF_DAY.test(end) && HOUR.test(w)) ||
     (HOUR_END.test(prev) && MINUTE.test(w)) ||
     (AUX_PREV.test(prev.normalize("NFD")) && AUX.test(w))
@@ -427,13 +452,15 @@ function rides(prev: string, w: string): boolean {
 }
 
 /**
- * would the rest of a number (`w`) riding on its 만 / 억 / 조 (`prev`) leave its own unit word (`next`, after `space`)
- * behind: the unit rides on the rest, and the three are past 16 characters or `clamp`. The rest then stays as before,
- * its unit on it where that fits: "3만 5천 원이고," in a narrow slot is "3만 / 5천 원이고,", never "3만 5천 / 원이고,"
- * (DD 2226: a number's unit stays with it; a tie there would force the break the plain text may not make)
+ * would the rest of a number (`w`) riding on its 만 / 억 / 조 (`prev`), or a number riding on its comparison sign, leave
+ * its own unit word (`next`, after `space`) behind: the unit rides on the rest, and the three are past 16 characters or
+ * `clamp`. The rest then stays as before, its unit on it where that fits: "3만 5천 원이고," in a narrow slot is "3만 /
+ * 5천 원이고,", never "3만 5천 / 원이고,"; "≥ 123,456,789 원이에요" is "≥" and "123,456,789 원이에요" (DD 2226: a
+ * number's unit stays with it; a tie there would force the break the plain text may not make)
  */
 function strands(prev: string, w: string, space: string | undefined, next: string | undefined, clamp: number): boolean {
-  if (next === undefined || !/^[ \u00a0]+$/.test(space ?? "") || !BIG_END.test(prev.split("\u00a0").pop() ?? prev)) return false;
+  const end = prev.split("\u00a0").pop() ?? prev;
+  if (next === undefined || !/^[ \u00a0]+$/.test(space ?? "") || !(BIG_END.test(end) || CMP.test(end))) return false;
   const all = `${prev}\u00a0${w} ${next}`;
   return rides(w, next) && (all.length > 16 || (clamp !== Infinity && emWidth(all) > clamp));
 }
@@ -448,19 +475,21 @@ export function tied(text: string, { clamp = Infinity }: { clamp?: number } = {}
   let cut: RegExpExecArray | null = null;
   let head: RegExpExecArray | null = null;
   const parts = text.split(/(\s+)/).filter(Boolean);
-  // a short group opened on a word, its ")" past spaces ("Yahoo(지연 시세)", "값(토큰 속도)만"; DD 0319 1): its words go
-  // over a nbsp when the piece holding it (`groupEnd`) is 12 characters at most and fits the clamp, as one word
+  // a short group (`groupEnd`), its ")" past spaces ("Yahoo(지연 시세)", "값(토큰 속도)만", after a space "(부가세 포함)";
+  // DD 0319 1, DD 0612 2): its words go over a nbsp when it fits the clamp, as one word. From the outermost "(" left
+  // open in the word ("((지연" from the first)
   for (let k = 0; k < parts.length; k++) {
     const w = parts[k];
-    const open = w.lastIndexOf("(");
-    if (!OPENED(w, open) || w.includes(")", open)) continue;
-    const start = w.lastIndexOf("·", open) + 1;
+    let open = w.lastIndexOf("(");
+    while (open > 0 && w[open - 1] === "(") open--;
+    if (open < 0 || w.includes(")", open)) continue;
+    const start = groupStart(w, open);
     let s = w;
     for (let j = k + 2; j < parts.length && /^[ \u00a0]+$/.test(parts[j - 1]) && s.length - start < GROUP_MAX; j += 2) {
       s = `${s}\u00a0${parts[j]}`;
-      if (!parts[j].includes(")")) continue;
-      const end = groupEnd(s, start, open);
-      if (end > 0 && (clamp === Infinity || emWidth(s.slice(start, end)) <= clamp)) parts.splice(k, j - k + 1, s);
+      const end = groupEnd(s, start, open); // -1 while its ")" is to come ("((가 나) 다)" past "나)")
+      if (end < 0) continue;
+      if (clamp === Infinity || emWidth(s.slice(start, end)) <= clamp) parts.splice(k, j - k + 1, s);
       break;
     }
   }
@@ -481,8 +510,8 @@ export function tied(text: string, { clamp = Infinity }: { clamp?: number } = {}
     } else if (
       last >= 1 &&
       /^[ \u00a0]+$/.test(words[last]) &&
-      words[last - 1].length + 1 + w.length <= 16 &&
-      (clamp === Infinity || emWidth(`${words[last - 1]} ${w}`) <= clamp) &&
+      words[last - 1].length + 1 + firstPiece(w).length <= 16 &&
+      (clamp === Infinity || emWidth(`${words[last - 1]} ${firstPiece(w)}`) <= clamp) &&
       rides(words[last - 1], w) &&
       !strands(words[last - 1], w, parts[k + 1], parts[k + 2], clamp)
     ) {
@@ -565,8 +594,9 @@ export function Sentences({
 }
 
 // glued spots (`glued`): an opening bracket or quote, a closing one, "。" or "、", a digit, a dash before a digit, a
-// "·" after a space, a "·" inside a word, a part of the day before a space and a digit
-const SPOT = /[(（「『【〔“‘)）」』】〕”’。、\d]|[–-](?=\d)| ·|(?<=\S)·|(?:오전|오후|새벽|아침|낮|저녁|밤)(?=[ \u00a0]\d)|(?<=\p{L})~(?=\d|(?!(?:오전|오후|새벽|아침|낮|저녁|밤)[ \u00a0]\d)\p{L}|~*(?![~\p{L}\d]))/gu;
+// "·" after a space, a "·" inside a word, a part of the day before a space and a digit, a comparison or equals sign
+// standing alone before a space and a number (`CMP`, `CMP_NEXT`)
+const SPOT = /(?<!\S)[=≠<>≤≥](?=[ \u00a0][−+±-]?\d)|[(（「『【〔“‘)）」』】〕”’。、\d]|[–-](?=\d)| ·|(?<=\S)·|(?:오전|오후|새벽|아침|낮|저녁|밤)(?=[ \u00a0]\d)|(?<=\p{L})~(?=\d|(?!(?:오전|오후|새벽|아침|낮|저녁|밤)[ \u00a0]\d)\p{L}|~*(?![~\p{L}\d]))/gu;
 const DAY_PART = /^(?:오전|오후|새벽|아침|낮|저녁|밤)$/u;
 // a part of the day, its space, and a time's start after it (sticky): the head of a time of day (`HALF_DAY` + `HOUR`)
 const DAY_TIME = /(?:오전|오후|새벽|아침|낮|저녁|밤)[ \u00a0](?=\d{1,2}(?:시(?!간)|:\d{2}))/uy;
@@ -689,6 +719,14 @@ const brk = (key: string) => <span key={key} className="t-brk" />;
  *     ")" or the mark, or the word's end would go down alone. Kana and kanji after it are not taken (Japanese breaks
  *     there);
  *   - "。" or "、" with the character before it ("す。", "ど、"): WebKit opens lines with them;
+ *   - a short group as `tied()` ties it (`groupStart`, `groupEnd`; DD 0612-b): from its word's start (or its last "·",
+ *     or its "(" after a space) to its ")" and tail, when that fits a glued run (with the run ending inside its word,
+ *     "[3만 원(약)]"), its spaces plain ones: "[15분쯤(평일 오전)]", "[도착(오전 편),]", "[(부가세 포함)]". No break
+ *     inside it nor before its "(": keep-all breaks at its spaces ("15분쯤(평일 / 오전)", a reply card at 320). One
+ *     that does not fit is glued as any other text (a box before its "(", the closer's run);
+ *   - a comparison or equals sign standing alone and the number after it, as `tied()` ties them (DD 0612 4): the sign
+ *     to the number's unit word ("[≥ 3만 원이면]"; a unit run that does not fit with the sign is glued without it),
+ *     else its word ("[≤ 0]", "[= −0.18%p,]"), else the number ("[≥ 3.5%가]…"): no line ends on the sign;
  *   - " ·" after a word, the space and "·" ("닉 ·" holds " ·"), when the word (from a break box in it) and " ·" fit a
  *     glued run: a line would open with "·";
  *   - "·" inside a word with the character before it (its whole grapheme cluster: "👍🏻·", "🇰🇷·"; the whole number for
@@ -881,6 +919,19 @@ export function glued(text: string, before = ""): ReactNode {
     if (whole > 0 && fits(from, whole)) return [whole, false];
     return fits(from, dash) ? [dash, true] : [-1, false];
   };
+  // a short group at the "(" at `i` (`groupStart`, `groupEnd`; DD 0612-b; another opener is none: "“물어봐”요. (가)"
+  // would glue a space before the "("): [its start, its end] when it fits a glued run, with the run ending inside its word
+  // when one does (joined whatever follows that run, as `tied()` holds the whole: "[3만 원(약)]", "[가(나)(다 라)]") and
+  // with a " ·" right after it (which then rides on it: else the closer's run takes the " ·", "고토의원|[(後]藤医[院) ·]"),
+  // its spaces plain ones; null: none. Not from the text's start when its word goes on in `before`
+  const groupAt = (i: number): [number, number] | null => {
+    if (text[i] !== "(") return null;
+    const gs = groupStart(text, i);
+    const ge = gs === 0 && afterChar ? -1 : groupEnd(text, gs, i);
+    if (ge < 0 || /[^\S \u00a0]/.test(text.slice(gs, ge))) return null;
+    const from = gs < last ? runStart : gs === glueEnd && !breakAfter() ? runStart : gs;
+    return fits(from, text.startsWith(" ·", ge) ? ge + 2 : ge) ? [gs, ge] : null;
+  };
   // long URL-like pieces, [start, end) in order; `u` the first not ending before the spot (spots come in order)
   const urls: number[] = [];
   if (/[.@]/.test(text)) {
@@ -925,6 +976,7 @@ export function glued(text: string, before = ""): ReactNode {
     let from = at; // where the span starts: a closing bracket takes the character before it
     let end = -1;
     let t: { word: number; dash: number; all: number } | null = null;
+    let g: [number, number] | null = null;
     while (u < urls.length && urls[u + 1] <= at) u += 2;
     const url = u < urls.length && urls[u] <= at; // inside a long URL-like piece
     // an opener after a character: a break before it (a box), no join with a run before ("의원 / (달빛어린이병원)",
@@ -941,7 +993,21 @@ export function glued(text: string, before = ""): ReactNode {
       if (unit > 0) end = unit;
       else if (h > 0) [end, head] = [h, isHead];
     }
-    else if (opener || /[–-]/.test(m[0])) {
+    else if (opener && (g = groupAt(at))) {
+      // a short group, whole: no break before its "(" (the run ending inside its word joins it)
+      from = Math.max(g[0], last);
+      end = g[1];
+      cut = false;
+    } else if (CMP.test(m[0])) {
+      // a comparison or equals sign standing alone and the number after it (DD 0612 4): the sign to the number's unit
+      // word when the number has one (a unit run that does not fit with the sign is glued without it, as before), else
+      // to its word, else to the number; none fits: the number as before
+      const i = at + 2;
+      const d = /\d/.test(text[i]) ? i : i + 1;
+      const [run, glue] = number(d);
+      const own = unitEnd(d, d, run);
+      end = own > 0 ? (unitEnd(at, d, run) === own ? own : -1) : ([wordEnd(i), glue > 0 ? glue : run].find((e) => fits(at, e)) ?? -1);
+    } else if (opener || /[–-]/.test(m[0])) {
       // an opening bracket's partner, or a dash's inside a word ("24일–28일": Chrome breaks after the dash; a number's
       // own dashes go with the number): a whole number when one follows and it fits, else one character (and once
       // glued, the rest of that number stays plain: its tail is not glued on its own)
@@ -1080,8 +1146,9 @@ export function glued(text: string, before = ""): ReactNode {
       while (inside(end) && end - from <= GLUE_MAX) end += step(end);
       while (inside(from) && end - from <= GLUE_MAX) from -= prevAt(from).length;
     }
-    // side by side with the run before: one span, unless plain text breaks there or an opener follows a character
-    let join = from === glueEnd && !breakAfter() && !cut;
+    // side by side with the run before: one span, unless plain text breaks there or an opener follows a character (a
+    // short group joins the run ending inside its word, whatever follows that run: `groupAt`)
+    let join = from === glueEnd && (!breakAfter() || (!!g && g[0] < last)) && !cut;
     // too long together: a dash or a number starts a run of its own after a break box (a break before the number,
     // where WebKit would otherwise break inside it); a closer, "。", "、", " ·" and a word's "·" stay plain
     const fresh = join && end > at && !fits(runStart, end) && /^[\d–-]$/u.test(m[0]) && fits(from, end);

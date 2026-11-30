@@ -109,7 +109,7 @@ describe("an indicator's row (DD 0058 §1)", () => {
   });
   test("the name and the reason go through copy(): a number is one piece (WebKit's keep-all splits 4.00% and +0.40%p)", () => {
     const m = html(createElement(IvCoreRow, { row: HY }));
-    expect(m).toContain('<span class="t-tie">3.20%</span> = <span class="t-tie">+0.40%p</span>');
+    expect(m).toContain('<span class="t-tie">3.20%</span> <span class="t-tie">=\u00a0+0.40%p</span>'); // "=" rides on its number (DD 0612 4)
     const n = html(createElement(IvCoreRow, { row: core(2, "normal", "−0.18%p", "b", "3.82% − 4.00% = −0.18%p ≤ 0", "상단 3.82%") }));
     expect(n).toContain('<span class="t-tie">4.00%</span>');
     expect(texts(n, "ivi-name t-copy")).toStrictEqual(["상단 3.82%"]);
