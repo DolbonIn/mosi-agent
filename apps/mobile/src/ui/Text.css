@@ -35,11 +35,12 @@
   }
 }
 /* glued spots of flowing text (`glued()`: a bracket and what it holds on to, a number with its separators, a dash and
-   its number, "。" or "、" and the character before, " ·" after a word): a browser breaks there under keep-all. A
-   no-wrap inline, not an inline-block: the rest of the line wraps as before, and WebKit takes no break at the span's
-   end either (a span around "(" alone kept "(" off line ends). `pre`, not `nowrap`: the one space a glued span holds
-   is the one before "·", and WebKit lays a nowrap span with a collapsible space before "·" out past the line end
-   (72 of 402 widths, up to 4.3 px; none with the space preserved) */
+   its number, a time of day, "。" or "、" and the character before, " ·" after a word): a browser breaks there under
+   keep-all. A no-wrap inline, not an inline-block: the rest of the line wraps as before, and WebKit takes no break at
+   the span's end either (a span around "(" alone kept "(" off line ends). `pre`, not `nowrap`: a glued span holds the
+   space before "·", and WebKit lays a nowrap span with a collapsible space before "·" out past the line end (72 of 402
+   widths, up to 4.3 px; none with the space preserved); a time of day's single spaces ("오후 3시 30분까지") draw as
+   they would in the line */
 .t-glue {
   white-space: pre;
 }

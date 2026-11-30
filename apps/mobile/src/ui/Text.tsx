@@ -41,13 +41,16 @@ import "./Text.css";
  *       an answer and stays), a period noun and the amount after it ("월 최대", "연 4.5%", "주 3회", "일 단위"; "주
  *       정부" and "일 처리" stay apart), an area noun and "단위" ("구 단위까지만");
  *       back: an auxiliary verb on the -아/-어 form before it ("예약해 둔", "적어 줘", "써 볼"; "할 줄" stays apart).
- *   - a time of day rides together over a nbsp, tied (16 characters at most): 오전 or 오후 and the word after it that
- *     starts with the time, particle and all — the hour, then the minutes' word after a bare hour ("오전 8시에", "오후 3시
- *     30분까지"), or h:mm and a range ("오후 3:12", "오전 7:30에", "오후 7:12–7:30", "오전 11:50–오후 1:10"); an opening
- *     quote before 오전 / 오후 too ("‘오후 3:00"). What comes before (오늘, a date) and a " · " item after stay apart, and so
- *     do "오전 8시간", "오후 3시에 30분" and a clock without 오전/오후 ("3시 30분"). Under keep-all both engines break at its
- *     spaces ("첫 판정은 오늘 오전 / 8시에 나와요." at 320 × 130 %). The "08:00" of a data line keeps its own tie and no
- *     more ("11월 27일 08:00 판정").
+ *   - a time of day rides together over a nbsp, tied (16 characters at most): a part of the day (오전 / 오후, 새벽 / 아침
+ *     / 낮 / 저녁 / 밤) and the word after it that starts with the time, particle and all — the hour, then the minutes'
+ *     word or 반 after a bare hour ("오전 8시에", "새벽 4시에", "오후 3시 30분까지", "아침 7시 반까지"; 반 alone, with a
+ *     particle or a mark: not "반찬", "반값", "반대"), or h:mm and a range ("오후 3:12", "오전 7:30에", "오후 7:12–7:30",
+ *     "오전 11:50–오후 1:10"); an opening quote before it too ("‘오후 3:00"). A range across a part of the day too long for
+ *     one tie is tied as its head to the dash and its second half, a <wbr> between ("오전 11:50– / 오후 1:10에", never
+ *     "11:50–오후 / 1:10에"). What comes before (오늘, a date) and a " · " item after stay apart, and so do "오전 8시간",
+ *     "오후 3시에 30분", "어젯밤 10시" and a clock without a part of the day ("3시 30분"). Under keep-all both engines break
+ *     at its spaces ("첫 판정은 오늘 오전 / 8시에 나와요." at 320 × 130 %). The "08:00" of a data line keeps its own tie
+ *     and no more ("11월 27일 08:00 판정"). `glued()` keeps the same times together (DD 0517-b).
  *   - a word holding a domain is tied whole, path, particle and all, at any length: "microsoft.com/devicelogin에",
  *     "example.co.kr", "user@example.com". WebKit breaks inside it at "." and "/" ("microsoft. / com/devicelogin에");
  *     a box wider than the line wraps inside instead of running out.
@@ -85,13 +88,17 @@ const PER = /^(?:월|연|년|주|일|회)$/;
 const PER_NEXT = /^(?:최대|최소|최고|평균|단위|(?:약|총)(?!\p{L})|\d)/u;
 const AREA = /^(?:시|군|구|동|읍|면)$/;
 const AREA_NEXT = /^단위/;
-// a time of day (DD 0301 2, DD 0311-b): 오전 / 오후 (an opening quote or bracket before it, or a range's dash: "11:50–오후")
-// and the word starting with the time, the hour ("8시에", "12시부터"; not "8시간") or h:mm ("3:12", "7:30에", "7:12–7:30"),
-// then the minutes' word ("30분까지") after a bare hour that rides on 오전 / 오후
-const HALF_DAY = /(?:^[‘“(]?|[–-])(?:오전|오후)$/u;
+// a time of day (DD 0301 2, DD 0311-b, DD 0517-b): a part of the day, 오전 / 오후 or 새벽 / 아침 / 낮 / 저녁 / 밤 (an opening
+// quote or bracket before it, or a range's dash: "11:50–오후"), and the word starting with the time, the hour ("8시에",
+// "12시부터"; not "8시간") or h:mm ("3:12", "7:30에", "7:12–7:30"); then, after a bare hour that rides on it, the
+// minutes' word ("30분까지") or 반 alone or with a particle ("반에", "반까지"; not "반찬", "반값", "반대")
+const HALF_DAY = /(?:^[‘“(]?|[–-])(?:오전|오후|새벽|아침|낮|저녁|밤)$/u;
 const HOUR = /^\d{1,2}(?:시(?!간)|:\d{2})/u;
-const HOUR_END = /(?:^|\u00a0)(?:오전|오후)\u00a0\d{1,2}시$/u;
-const MINUTE = /^\d{1,2}분/u;
+const HOUR_END = /(?:^[‘“(]?|\u00a0|[–-])(?:오전|오후|새벽|아침|낮|저녁|밤)\u00a0\d{1,2}시$/u;
+const MINUTE = /^(?:\d{1,2}분|반(?:쯤|께|경)?(?:에|에는|에도|에서|까지|까지는|까지만|부터|부터는|이|은|을|도|만|이면|이에요|이었어요|이죠|이요|이라|으로|이나)?(?![\p{L}\p{N}]))/u;
+// a range across a part of the day too long for one tie ("오전 11:50–오후 1:10에", 19 characters): its head up to the
+// dash, and the second half's start, the part of the day (with its bare hour once that rode on it: "오후 1시" + "30분에")
+const RANGE_CUT = /^(.*[–-])((?:오전|오후|새벽|아침|낮|저녁|밤)(?:\u00a0\d{1,2}시)?)$/u;
 // a one-syllable auxiliary verb after the -아/-어 form it leans on ("예약해 둔", "적어 줘", "써 볼"; "할 줄" is no -아/-어).
 // The form is read on the decomposed word (NFD): its last syllable ends in ㅏ ㅓ ㅕ ㅐ ㅘ ㅝ ㅙ with no final consonant,
 // which holds 아 어 여 해 워 와 and the short forms (써, 가, 봐, 줘, 돼, 켜)
@@ -293,6 +300,7 @@ function rides(prev: string, w: string): boolean {
  */
 export function tied(text: string, { clamp = Infinity }: { clamp?: number } = {}): ReactNode {
   const words: string[] = [];
+  let cut: RegExpExecArray | null = null;
   for (const w of text.split(/(\s+)/).filter(Boolean)) {
     const last = words.length - 1;
     // over spaces and nbsp only: a "·" opening a line of its own ("준비물\n· 물") stays there; in a clamp only while
@@ -315,12 +323,22 @@ export function tied(text: string, { clamp = Infinity }: { clamp?: number } = {}
     ) {
       words.pop();
       words[last - 1] = `${words[last - 1]}\u00a0${w}`;
+    } else if (last >= 1 && /^[ \u00a0]+$/.test(words[last]) && (cut = RANGE_CUT.exec(words[last - 1])) && rides(cut[2], w)) {
+      // a range too long for one tie: its head to the dash and the second half each tied, a break after the dash
+      // ("오전 11:50– / 오후 1:10에", never "11:50–오후 / 1:10에"; DD 0517-b 4); a second half over the cap alone stays
+      // apart as a time of day over the cap does. "" stands for the break (a <wbr>)
+      const space = words.pop()!;
+      words[last - 1] = cut[1];
+      if (cut[2].length + 1 + w.length <= 16 && (clamp === Infinity || emWidth(`${cut[2]} ${w}`) <= clamp))
+        words.push("", `${cut[2]}\u00a0${w}`);
+      else words.push("", cut[2], space, w);
     } else words.push(w);
   }
   // from a word holding a character WebKit sizes apart from how it draws it (`ODD`) to the line's end ("\n"), no tie:
   // a box there would move what follows it on the line
   let off = false;
   return words.map((w, i) => {
+    if (w === "") return <wbr key={i} />;
     if (/^\s+$/.test(w)) {
       if (w.includes("\n")) off = false;
       return <Fragment key={i}>{w}</Fragment>;
@@ -364,8 +382,11 @@ export function Sentences({
 }
 
 // glued spots (`glued`): an opening bracket or quote, a closing one, "。" or "、", a digit, a dash before a digit, a
-// "·" after a space, a "·" inside a word
-const SPOT = /[(（「『【〔“‘)）」』】〕”’。、\d]|[–-](?=\d)| ·|(?<=\S)·/gu;
+// "·" after a space, a "·" inside a word, a part of the day before a space and a digit
+const SPOT = /[(（「『【〔“‘)）」』】〕”’。、\d]|[–-](?=\d)| ·|(?<=\S)·|(?:오전|오후|새벽|아침|낮|저녁|밤)(?=[ \u00a0]\d)/gu;
+const DAY_PART = /^(?:오전|오후|새벽|아침|낮|저녁|밤)$/u;
+// a part of the day, its space, and a time's start after it (sticky): the head of a time of day (`HALF_DAY` + `HOUR`)
+const DAY_TIME = /(?:오전|오후|새벽|아침|낮|저녁|밤)[ \u00a0](?=\d{1,2}(?:시(?!간)|:\d{2}))/uy;
 const OPENS = /[(（「『【〔“‘]/u;
 // a number from its first digit, separators inside ("10,200", "2.5", "10:30", "1/2", "03-5579-5993"), and % ‰ ° ℃
 // when a letter follows ("93%가"); sticky, and linear: each repeat takes a separator and a digit
@@ -454,6 +475,13 @@ const brk = (key: string) => <span key={key} className="t-brk" />;
  *     and the letter after it ("93%가"): WebKit breaks at . , : / – ("10, / 200엔"), Chrome after - and – and between %
  *     and the Hangul after it;
  *   - a dash inside a word and the number after it ("일–28", "시-12", "KF-94"): Chrome breaks after the dash;
+ *   - a time of day as `tied()` ties it, at a word's start (an opening mark with it): a part of the day and the word
+ *     starting with the time, then a bare hour's minutes' word or 반 ("오후 2시예요.", "(오후 3:00까지)", "아침 7시 반에"):
+ *     under keep-all both engines break at its spaces ("리허설은 오후 / 2시예요."). Too long for a glued run, it is glued
+ *     without the closers and marks it ends on, else up to the hour; a range across a part of the day too long for one
+ *     run is glued as its head to the dash and its second half, a break box between ("[오전 11:50–]|[오후 1:10에]"; the
+ *     part of the day never goes on the head), and after a clock the second half joins the clock's run when it fits
+ *     ("[11:50–오후 1:10에]");
  *   - a closing bracket or quote with what it closes on (the character before it, or the whole number) and the mark
  *     or letter right after it ("원)", "화),", "は」。", "트)을", "줘”처", "(0120-151-929)이"): a line would open with
  *     ")" or the mark, or the word's end would go down alone. Kana and kanji after it are not taken (Japanese breaks
@@ -535,6 +563,58 @@ export function glued(text: string, before = ""): ReactNode {
     const sign = /[%‰°℃]$/.test(n);
     return [i + n.length, sign || /\d[.,:/–-]\d/.test(n) ? i + n.length + (sign ? step(i + n.length) : 0) : -1];
   };
+  // a word's end from `i` (the next white space). A time of day's words start after a space or a dash, so no character
+  // is read for more than a few of them
+  const wordEnd = (i: number) => {
+    let e = i;
+    while (e < text.length && !/\s/.test(text[e])) e++;
+    return e;
+  };
+  // a time of day from `i`, as `tied()` ties it (DD 0517-b 1): a part of the day, its space and the word starting with
+  // the time (its end: `word`), then after a bare hour its minutes' word or 반, or after a range's dash ("11:50–오후") the
+  // second half, itself a time of day (`dash`: right after the dash; `all`: the end with them). null when none starts here
+  const timeAt = (i: number, second = true): { word: number; dash: number; all: number } | null => {
+    DAY_TIME.lastIndex = i;
+    const head = DAY_TIME.exec(text);
+    if (!head) return null;
+    const w0 = i + head[0].length;
+    const word = wordEnd(w0);
+    const w = text.slice(w0, word);
+    const cut = second ? RANGE_CUT.exec(w) : null;
+    if (cut) {
+      const dash = w0 + cut[1].length;
+      const rest = timeAt(dash, false);
+      if (rest) return { word, dash, all: rest.all };
+    }
+    if (/^\d{1,2}시$/.test(w) && /^[ \u00a0]$/.test(text[word])) {
+      const m = wordEnd(word + 1);
+      if (MINUTE.test(text.slice(word + 1, m))) return { word, dash: -1, all: m };
+    }
+    return { word, dash: -1, all: word };
+  };
+  // `end` without the closers and marks it ends on ("50분부터)." → "50분부터"): no line opens with them, glued or not
+  const bare = (end: number) => {
+    let e = end;
+    while (/[)）」』】〕”’.,!?:;…]/.test(text[e - 1])) e--;
+    return e;
+  };
+  // where a glued run over the time of day at `from` ends: the whole when it fits (else without the closers and marks it
+  // ends on), else a range's head to its dash (the second half glued on its own when the search reaches it, never its
+  // part of the day on the head), else the part of the day and the time's word; -1: none. A range with a " ·" right
+  // after it goes whole only with the " ·", else its head alone, so its second half takes the " ·" ("오전 10시– / 밤
+  // 10시 · 라스트 오더": the whole range glued without it left "밤 10시 / · 라스트 오더" in WebKit). A time that is no
+  // range takes a " ·" after it as any word does
+  const timeEnd = (from: number, t: { word: number; dash: number; all: number } | null) => {
+    if (!t) return -1;
+    const ends =
+      t.dash < 0
+        ? [t.all, bare(t.all), t.word, bare(t.word)]
+        : text.startsWith(" ·", t.all)
+          ? [t.all + 2, t.dash]
+          : [t.all, bare(t.all), t.dash];
+    for (const e of ends) if (fits(from, e)) return e;
+    return -1;
+  };
   // long URL-like pieces, [start, end) in order; `u` the first not ending before the spot (spots come in order)
   const urls: number[] = [];
   if (/[.@]/.test(text)) {
@@ -578,7 +658,7 @@ export function glued(text: string, before = ""): ReactNode {
     // an opener after a character: a break before it (a box), no join with a run before ("의원 / (달빛어린이병원)",
     // "3666 / (우메다)": keep-all leaves no break there, and a glued "(달" would make the whole word one unit)
     const opener = OPENS.test(m[0]);
-    const cut = opener && (at > 0 ? !/\s/.test(text[at - 1]) && !OPENS.test(text[at - 1]) : afterChar);
+    let cut = opener && (at > 0 ? !/\s/.test(text[at - 1]) && !OPENS.test(text[at - 1]) : afterChar);
     if (url) skip = urls[u + 1];
     else if (/\d/.test(m[0])) [skip, end] = number(at);
     else if (opener || /[–-]/.test(m[0])) {
@@ -593,6 +673,9 @@ export function glued(text: string, before = ""): ReactNode {
         const whole = glue > 0 ? glue : run;
         end = fits(at, whole) ? whole : i + 1;
         glueSkip = run;
+      } else if (opener && timeEnd(at, timeAt(i)) > 0) {
+        // an opening mark before a time of day: the mark and the time ("‘오후 3:00", "(오후 3:00까지)"), as `tied()`
+        end = timeEnd(at, timeAt(i));
       } else if (i < text.length && !/\s/.test(text[i])) end = i + step(i);
     } else if (m[0] === " ·") {
       // a "·" between words rides on the word before it, as in `tied()` (no line opens on "·"): the space and "·" in
@@ -636,6 +719,19 @@ export function glued(text: string, before = ""): ReactNode {
           )
             from--;
         end = at + 1;
+      }
+    } else if (DAY_PART.test(m[0])) {
+      // a part of the day before a time (DD 0517-b 1): with the time's word, particle and all, and a bare hour's minutes
+      // or 반 ("오후 2시예요.", "오후 3시 30분까지", "아침 7시 반에"), as `tied()` ties them: at a word's start, or as a
+      // range's second half after its dash: right after its glued head, a break box between ("오전 11:50– / 오후 1:10에");
+      // right after a glued clock, one run with it when it fits ("11:50–오후 1:10에"), else on its own
+      const second = at > 0 && /[–-]/.test(text[at - 1]);
+      if (second || (at === 0 ? !afterChar : /\s/.test(text[at - 1]))) {
+        end = timeEnd(at, timeAt(at, !second));
+        if (second && end > at) {
+          if (at === glueEnd) cut = true;
+          else if (at - 1 === glueEnd && fits(runStart, end)) from = at - 1;
+        }
       }
     } else {
       // a closing bracket, "。" or "、": what it closes on, the glued run ending there or the character before it (a

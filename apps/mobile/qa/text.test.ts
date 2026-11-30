@@ -187,6 +187,52 @@ describe("Sentences", () => {
     expect(html("내일 15:00 시작")).toBe(`내일 ${t("15:00")} 시작`);
     expect(html("오후 3.5배")).toBe(`오후 ${t("3.5배")}`);
   });
+  test("새벽 / 아침 / 낮 / 저녁 / 밤 ride as 오전 / 오후 do, \"N시 반\" as the minutes do, and a range too long for one tie breaks after its dash (DD 0517-b)", () => {
+    const t = (x: string) => `<span class="t-tie">${x}</span>`;
+    // a part of the day and the hour's word, particle and all (the app's own copy: QUOTA_RESET, the daily briefing)
+    expect(html("새벽 4시에 다시 채워져요.")).toBe(`${t("새벽\u00a04시에")} 다시 채워져요.`);
+    expect(html("매일 아침 7시에 알려요")).toBe(`매일 ${t("아침\u00a07시에")} 알려요`);
+    expect(html("매일 밤 10시에 정리해요")).toBe(`매일 ${t("밤\u00a010시에")} 정리해요`);
+    expect(html("오늘 저녁 7시 2명")).toBe(`오늘 ${t("저녁\u00a07시")} 2명`);
+    expect(html("공연은 저녁 7시 30분에 시작해요")).toBe(`공연은 ${t("저녁\u00a07시\u00a030분에")} 시작해요`);
+    expect(html("낮 12:30에 봐요")).toBe(`${t("낮\u00a012:30에")} 봐요`);
+    // hours of a span, a word holding the part of the day, no hour: apart
+    expect(html("아침 7시간 걸려요")).toBe("아침 7시간 걸려요");
+    expect(html("어젯밤 10시에")).toBe("어젯밤 10시에");
+    expect(html("저녁 메뉴 3개")).toBe("저녁 메뉴 3개");
+    // 반 after a bare hour, alone, with a particle or a mark: one tie
+    expect(html("오후 2시 반에 봐요")).toBe(`${t("오후\u00a02시\u00a0반에")} 봐요`);
+    expect(html("아침 7시 반까지")).toBe(t("아침\u00a07시\u00a0반까지"));
+    expect(html("오후 2시 반.")).toBe(t("오후\u00a02시\u00a0반."));
+    expect(html("새벽 4시 반쯤에")).toBe(t("새벽\u00a04시\u00a0반쯤에"));
+    expect(html("오늘 밤 10시 반이에요")).toBe(`오늘 ${t("밤\u00a010시\u00a0반이에요")}`);
+    // after an opening mark too
+    expect(html("(오후 3시 30분)")).toBe(t("(오후\u00a03시\u00a030분)"));
+    // a word that only starts with 반, 반 after a particle, 반 after a clock with no part of the day: apart
+    expect(html("오후 2시 반찬")).toBe(`${t("오후\u00a02시")} 반찬`);
+    expect(html("오후 2시 반값")).toBe(`${t("오후\u00a02시")} 반값`);
+    expect(html("오후 2시 반대예요")).toBe(`${t("오후\u00a02시")} 반대예요`);
+    expect(html("오후 2시 반나절")).toBe(`${t("오후\u00a02시")} 반나절`);
+    expect(html("오후 2시에 반 정도")).toBe(`${t("오후\u00a02시에")} 반 정도`);
+    expect(html("2시 반에 만나요")).toBe("2시 반에 만나요");
+    // a range across noon over 16 characters: the head to its dash and the second half, a <wbr> between
+    expect(html("오전 11:50–오후 1:10에 만나요")).toBe(`${t("오전\u00a011:50–")}<wbr/>${t("오후\u00a01:10에")} 만나요`);
+    expect(html("(오전 11:50–오후 1:10에)")).toBe(`${t("(오전\u00a011:50–")}<wbr/>${t("오후\u00a01:10에)")}`);
+    expect(html("오전 11시–오후 1시 30분에")).toBe(`${t("오전\u00a011시–")}<wbr/>${t("오후\u00a01시\u00a030분에")}`);
+    // within 16 characters, whole (as before), a bare hour's minutes after the dash too; a second half over the cap alone
+    // stays apart, its part of the day too
+    expect(html("오전 9시–오후 6시 운영")).toBe(`${t("오전\u00a09시–오후\u00a06시")} 운영`);
+    expect(html("오전 9시–오후 1시 30분")).toBe(t("오전\u00a09시–오후\u00a01시\u00a030분"));
+    expect(html("오전 11:50–오후 1:10까지는요오오오오오오")).toBe(`${t("오전\u00a011:50–")}<wbr/>오후 ${t("1:10까지는요오오오오오오")}`);
+    // a range's bare hours: no minutes after them; a part of the day with more after it is no range's second half
+    expect(html("오후 3시–4시 30분")).toBe(`${t("오후\u00a03시–4시")} 30분`);
+    expect(html("오전 11:50–오후쯤 3시에")).toBe(`${t("오전\u00a011:50–오후쯤")} 3시에`);
+    // a part of the day after the dash with no time after it: no range to break
+    expect(html("오전 11:50–오후 중에")).toBe(`${t("오전\u00a011:50–오후")} 중에`);
+    // in a clamp (5 em), the same break after the dash, the second half tied only while it fits the clamp
+    expect(renderToStaticMarkup(createElement(Sentences, { text: "7:12–오후 3시", clamp: 5 }))).toBe(`${t("7:12–")}<wbr/>${t("오후\u00a03시")}`);
+    expect(renderToStaticMarkup(createElement(Sentences, { text: "오전 11:50–오후 1:10에", clamp: 5 }))).toBe(`오전 ${t("11:50–")}<wbr/>오후 ${t("1:10에")}`);
+  });
   test("a word holding a domain is tied whole, path and particle too, at any length", () => {
     const t = (x: string) => `<span class="t-tie">${x}</span>`;
     expect(html("코드를 microsoft.com/devicelogin에 입력하고")).toBe(`코드를 ${t("microsoft.com/devicelogin에")} 입력하고`);
@@ -636,6 +682,65 @@ describe("glued", () => {
     }
   });
 
+  test("a time of day is glued as copy() ties it: a part of the day and the time's word, a bare hour's minutes or 반, a range whole or broken after its dash (DD 0517-b)", () => {
+    // the hour's word with its particle and mark; the minutes or 반 after a bare hour
+    expect(g("토요일 리허설은 오후 2시예요.")).toBe("토요일 리허설은 [오후 2시예요.]");
+    expect(g("내일 오후 3시 30분까지 보내 주세요")).toBe("내일 [오후 3시 30분까지] 보내 주세요");
+    expect(g("새벽 4시에 다시 채워져요.")).toBe("[새벽 4시에] 다시 채워져요.");
+    expect(g("매일 아침 7시 반에 알려요")).toBe("매일 [아침 7시 반에] 알려요");
+    expect(g("오늘 밤 10시 반이에요")).toBe("오늘 [밤 10시 반이에요]");
+    expect(g("낮 12:30에")).toBe("[낮 12:30에]");
+    expect(g("오후 7:12–7:30 사이")).toBe("[오후 7:12–7:30] 사이");
+    // an opening mark goes with it, a " ·" after it rides on it, and a break box goes before a bracket after a word
+    expect(g("‘오후 3:00 · 팀 회의’처럼")).toBe("[‘오후 3:00 ·] 팀 회[의’처]럼");
+    expect(g("(오후 3:00까지)")).toBe("[(오후 3:00까지)]");
+    expect(g("말했어요(오후 2시)")).toBe("말했어요|[(오후 2시)]");
+    expect(g("11월 14일 (금) 오전 9:00")).toBe("11월 14일 [(금)] [오전 9:00]");
+    // apart: hours of a span, a word holding the part of the day, a word after 반, a particle before the minutes, no
+    // part of the day, a number that is no hour, a part of the day going on from the run before ("**내일**오후")
+    expect(g("아침 7시간 걸려요")).toBe("아침 7시간 걸려요");
+    expect(g("어젯밤 10시에")).toBe("어젯밤 10시에");
+    expect(g("오후 2시 반찬")).toBe("[오후 2시] 반찬");
+    expect(g("오후 3시 반대편")).toBe("[오후 3시] 반대편");
+    expect(g("오후 3시에 30분 걸려요")).toBe("[오후 3시에] 30분 걸려요");
+    expect(g("2시 반에 만나요")).toBe("2시 반에 만나요");
+    expect(g("오후 3.5배")).toBe("오후 [3.5]배");
+    expect(g("오후 123시")).toBe("오후 123시");
+    expect(g("11월 27일 08:00 판정")).toBe("11월 27일 [08:00] 판정");
+    expect(g("오후 2시에 봐요", "내일")).toBe("오후 2시에 봐요");
+    expect(g("오후 2시에 봐요", "내일 ")).toBe("[오후 2시에] 봐요");
+    // a nbsp for a space, as in tied copy
+    expect(g("오후\u00a03시\u00a030분에")).toBe("[오후\u00a03시\u00a030분에]");
+    // a line break between the hour and the minutes: apart
+    expect(g("오후 3시\n30분까지")).toBe("[오후 3시]\n30분까지");
+    // too long with the minutes: without the closers and marks it ends on (no line opens with them), else the part of
+    // the day and the hour
+    expect(g("(입장은 오후 6시 50분부터).")).toBe("[(입]장은 [오후 6시 50분부터)].");
+    expect(g("오후 6시 50분부터!”")).toBe("[오후 6시 50분부터]!”");
+    expect(g("(입장 마감은 오후 6시 5분까지요)")).toBe("[(입]장 마감은 [오후 6시 5분까지요])");
+    expect(g("오후 3시 30분까지는요오오오오")).toBe("[오후 3시] 30분까지는요오오오오");
+    // a range: whole when it fits, else its head to the dash and the second half after a break box; a second half too
+    // long alone stays plain, and its part of the day never goes on the head ("11:50–오후 / 1:10")
+    expect(g("오전 9시–오후 6시 운영")).toBe("[오전 9시–오후 6시] 운영");
+    expect(g("오전 9시–오후 1시 30분")).toBe("[오전 9시–]|[오후 1시 30분]");
+    expect(g("오후 3시–4시 30분")).toBe("[오후 3시–4시] 30분");
+    expect(g("오전 11:50–오후 1:10에 만나요")).toBe("[오전 11:50–]|[오후 1:10에] 만나요");
+    expect(g("(오전 11:50–오후 1:10에)")).toBe("[(오전 11:50–]|[오후 1:10에)]");
+    expect(g("오전 11:50–오후 1:10까지는요오오오")).toBe("[오전 11:50–]오후 [1:10]까지는요오오오");
+    expect(g("오전 11:50–오후 중에")).toBe("[오전 11:50–오후] 중에");
+    // a " ·" after it rides on it: with the whole, else a range's second half takes it after the head ("밤 10시 / · 라스트"
+    // was a line opening on "·"), and a bare time glued with it when that fits
+    expect(g("영업 오전 10시–밤 10시 · 라스트 오더")).toBe("영업 [오전 10시–]|[밤 10시 ·] 라스트 오더");
+    expect(g("오전 9시–낮 1시 · 점심")).toBe("[오전 9시–낮 1시 ·] 점심");
+    expect(g("오후 2시–오후 3시 30분 · 회의")).toBe("[오후 2시–]|[오후 3시 30분 ·] 회의");
+    expect(g("회의는 오후 3시 · 2층")).toBe("회의는 [오후 3시 ·] 2층");
+    // after a clock with no part of the day: one run with the clock when it fits, else on its own
+    expect(g("점심 11:50–오후 1:10에 만나요")).toBe("점심 [11:50–오후 1:10에] 만나요");
+    expect(g("11:50–오후 1:10까지는요")).toBe("[11:50]–[오후 1:10까지는요]");
+    expect(g("11–오후 3시")).toBe("11–[오후 3시]");
+    expect(g("내일–오후 3시")).toBe("내일–[오후 3시]");
+  });
+
   test("returns the string itself when there is nothing to glue", () => {
     const s = "그냥 한국어 문장이에요.";
     expect(glued(s)).toBe(s);
@@ -644,7 +749,7 @@ describe("glued", () => {
 
   test("linear on hostile input, and at most 2000 spans a call", () => {
     const t = performance.now();
-    const hostile = ["(".repeat(1 << 18), "1,".repeat(1 << 17), "1".repeat(1 << 18), "(1".repeat(1 << 17), "),".repeat(1 << 17), "1)".repeat(1 << 17), `${"1".repeat(1 << 18)})`, "12345678901234567)".repeat(1 << 14)];
+    const hostile = ["(".repeat(1 << 18), "1,".repeat(1 << 17), "1".repeat(1 << 18), "(1".repeat(1 << 17), "),".repeat(1 << 17), "1)".repeat(1 << 17), `${"1".repeat(1 << 18)})`, "12345678901234567)".repeat(1 << 14), "오후 1시 ".repeat(1 << 15), "오전 1:10–오후 ".repeat(1 << 14), "오후 1".repeat(1 << 16), "(오후 1시 반–오후 ".repeat(1 << 14), "오후 1:10–".repeat(1 << 15)];
     for (const s of hostile) {
       const out = glued(s);
       expect(Array.isArray(out) ? (out as unknown[]).filter((x) => typeof x !== "string").length : 0).toBeLessThanOrEqual(2000);
