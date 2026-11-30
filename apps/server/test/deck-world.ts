@@ -178,7 +178,7 @@ export function dailySpec(): DeckSpec {
   const rows: [string, string, string][] = [
     ["VIX", "{vix}", "{vix_th}"],
     ["하이일드", "{hy}", "{hy_th}"],
-    ["미 10년물", "{ust10y}", "{ust10y_th}"],
+    ["미국 10년물", "{ust10y}", "{ust10y_th}"],
   ];
   const slides: Slide[] = [
     s({ kind: "hero", kicker: "일일 심층판", headline: "신용 경계가 이어지는 아침이에요", lead: "하이일드 스프레드가 {hy}로 넓어져 {escape_label} 판정이 나왔어요." } as never),
@@ -187,13 +187,13 @@ export function dailySpec(): DeckSpec {
     tbl("table", "지표", rows),
     s({ kind: "grid11", kicker: "핵심 지표", headline: "열한 지표의 신호예요" } as never, "지표"),
     s({ kind: "gauges", kicker: "악화 신호", headline: "악화 신호를 하나씩 봐요", focus: "escape", note: "다음 단계까지 남은 조건이에요." } as never, "지표"),
-    tbl("table", "지표", [["물가", "{core_cpi_mom}", "{core_cpi_th}"], ["삼의 법칙", "{sahm}", "{sahm_th}"]]),
+    tbl("table", "지표", [["근원 CPI", "{core_cpi_mom}", "{core_cpi_th}"], ["삼의 법칙", "{sahm}", "{sahm_th}"]]),
     s({ kind: "numbers3", kicker: "금리", headline: "금리 세 가지를 봐요", items: [{ ref: "ust10y", label: "", note: "기준선 아래예요" }, { ref: "ust2y", label: "", note: "상단과 함께 봐요" }, { ref: "fed_upper", label: "기준금리 상단", note: "연준의 상단이에요" }] } as never, "금리"),
     s({ kind: "risks", kicker: "틀릴 수 있는 곳", headline: "이 판정이 틀릴 세 가지", items: [{ text: "VIX가 기준선을 넘으면 경계가 커져요", ref: "vix", thresholdRef: "vix_th" }, { text: "스프레드가 더 넓어지면 단계가 올라요", ref: "hy", thresholdRef: "hy_severe_th" }, { text: "금리가 기준선을 넘으면 부담이 커져요", ref: "ust10y", thresholdRef: "ust10y_th" }] } as never, "금리"),
-    tbl("table", "금리", [["미 2년물", "{ust2y}", "{fed_upper}"], ["미 10년물", "{ust10y}", "{ust10y_th}"]]),
+    tbl("table", "금리", [["2년물 금리", "{ust2y}", "{fed_upper}"], ["미국 10년물", "{ust10y}", "{ust10y_th}"]]),
     s({ kind: "gauges", kicker: "회복 신호", headline: "회복 신호를 하나씩 봐요", focus: "recovery", note: "회복은 아직 이른 쪽이에요." } as never, "위험"),
     s({ kind: "if-then", kicker: "대응 표", headline: "이렇게 되면 이렇게 봐요", rows: [{ if: "하이일드가 더 넓어지면", then: "현금 비중을 검토해요", basis: "탈출 단계 조건" }, { if: "VIX가 기준선을 넘으면", then: "새 진입 보류를 검토해요", basis: "악화 신호" }] } as never, "위험"),
-    tbl("table", "위험", [["금융 여건", "{nfci}", "{nfci_th}"], ["VIX", "{vix}", "{vix_severe_th}"]]),
+    tbl("table", "위험", [["NFCI", "{nfci}", "{nfci_th}"], ["VIX", "{vix}", "{vix_severe_th}"]]),
     s({ kind: "numbers3", kicker: "고용과 물가", headline: "고용과 물가를 함께 봐요", items: [{ ref: "core_cpi_mom", label: "", note: "물가 쪽 신호예요" }, { ref: "sahm", label: "", note: "고용 쪽 신호예요" }, { ref: "claims4w", label: "실업수당 4주 평균", note: "주간 고용 신호예요" }] } as never, "위험"),
     s({ kind: "scenarios", kicker: "앞으로", headline: "세 갈래로 나눠 봐요", cols: [{ name: "신용 경계", triggers: ["스프레드가 {hy_severe_th}를 넘어요"] }, { name: "금리 부담", triggers: ["금리가 기준선에 다가가요"] }, { name: "완만한 회복", triggers: ["스프레드가 다시 좁아져요"] }] } as never, "대응"),
     s({ kind: "if-then", kicker: "관찰 표", headline: "지켜볼 것을 정리해요", rows: [{ if: "금리가 오르면", then: "성장주 비중을 검토해요", basis: "금리 기준선" }] } as never, "대응"),
@@ -201,8 +201,8 @@ export function dailySpec(): DeckSpec {
     tbl("table", "대응", rows),
     s({ kind: "if-then", kicker: "다음 아침", headline: "내일 아침 다시 볼 것", rows: [{ if: "단계가 바뀌면", then: "규칙을 다시 검토해요", basis: "아침 판정" }] } as never, "대응"),
     tbl("appendix", "부록", rows),
-    tbl("appendix", "부록", [["물가", "{core_cpi_mom}", "{core_cpi_th}"]]),
-    tbl("appendix", "부록", [["금융 여건", "{nfci}", "{nfci_th}"]]),
+    tbl("appendix", "부록", [["근원 CPI", "{core_cpi_mom}", "{core_cpi_th}"]]),
+    tbl("appendix", "부록", [["NFCI", "{nfci}", "{nfci_th}"]]),
     s({ kind: "sources", kicker: "출처", headline: "이 판의 출처예요" } as never, "부록"),
     s({ kind: "disclaimer", kicker: "알려 드려요", headline: "투자 판단은 본인이 해요", playbook: false } as never),
   ];

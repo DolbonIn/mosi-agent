@@ -315,7 +315,7 @@ describe("the deck's shape (FA4 #7, #12; B-2; FA7)", () => {
     expect(data.figures.ust10y!.conflict).toBeDefined();
     const slides = spec.slides.map((s) => {
       if (s.kind === "numbers3") return { ...s, items: s.items.map((it) => (it.ref === "ust10y" ? { ...it, ref: "breadth" } : it)) };
-      if (s.kind === "table" || s.kind === "appendix") return { ...s, rows: s.rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v === "{ust10y}" ? "{vix}" : v]))) };
+      if (s.kind === "table" || s.kind === "appendix") return { ...s, rows: s.rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v === "{ust10y}" ? "{vix}" : v === "{ust_th}" ? "{vix_th}" : v]))) };
       if (s.kind === "risks") return { ...s, items: s.items.map((it) => (it.ref === "ust10y" ? { ...it, ref: "vix", thresholdRef: "vix_th" } : it)) };
       return s;
     });
@@ -1361,5 +1361,162 @@ describe("deck-3c-3a: what the server writes — 건 in 만, the snapshot's own 
     const first = textOf(/<td class="t-table src">([\s\S]*?)<\/td>/.exec(col)![1]!);
     expect(first).toMatch(/^[^,]+ · [A-C]\+?, [^,]+ · [A-C]\+?$/);
     expect(same).toContain(`모든 행: ${first}`);
+  });
+});
+
+// ---- deck-3c-3b: the model's table rules and the same note (DD 2208 K1, K5, 이름 칸, 한 줄의 짝; DD 1455 값 칸)
+
+describe("deck-3c-3b: what a table's rows may hold, and a note said once (DD 2208; DD 1455)", () => {
+  const NEW = ["B2-same", "B2-said", "B2-name", "B2-pair", "B2-mixed"];
+  /** sample a with named figures as the real menu names them (the samples' figures mostly have none) and a few more */
+  const named = () => {
+    const { spec, data } = deckFixture("a");
+    const d = structuredClone(data);
+    const base = { ...d.figures.vix! };
+    const put = (id: string, name: string, more: Record<string, unknown> = {}) => (d.figures[id] = { ...base, name, ...more } as never);
+    put("vix", "VIX");
+    put("vix_th", "VIX 악화 기준", { role: "threshold", of: "vix" });
+    put("vix_severe_th", "VIX 심각 기준", { role: "threshold", of: "vix" });
+    d.figures.hy_th = { ...d.figures.hy_th!, name: "하이일드 스프레드 악화 기준" };
+    put("ust10y", "미국 10년물 금리");
+    put("core_cpi_mom", "근원 CPI 전월 대비");
+    put("core_cpi_th", "근원 CPI 악화 신호 기준", { role: "threshold", of: "core_cpi_mom" });
+    put("tqqq_close", "TQQQ 종가");
+    put("tqqq_stop", "TQQQ 손절", { of: "tqqq_close" });
+    put("tqqq_stop_gap", "TQQQ 손절까지");
+    put("spx", "S&P500");
+    put("spx_ma200", "S&P500 200일선", { of: "spx" });
+    put("spx_dev200", "S&P500 200일선 대비");
+    put("spx_dev_th", "S&P500 200일선 대비 심각 기준", { role: "threshold", of: "spx_dev200" });
+    put("capex_th", "내년 설비투자 증가율 기준", { role: "threshold" });
+    const at = spec.slides.findIndex((x) => x?.kind === "table");
+    return { spec, data: d, at };
+  };
+  const cols3 = [{ key: "a", label: "지표" }, { key: "b", label: "값" }, { key: "c", label: "기준" }];
+  /** the new rules' fails on sample a's first table, holding these rows (named() names figures the other tables use too) */
+  const got = (rows: Record<string, string>[], columns = cols3, edit?: (spec: DeckSpec) => void) => {
+    const { spec, data, at } = named();
+    spec.slides[at] = { ...(spec.slides[at] as TableSlide), columns, rows };
+    edit?.(spec);
+    return validateDeck(spec, data).filter((f) => NEW.includes(f.rule) && f.n === at + 1).map((f) => `${f.n} ${f.rule} ${f.what}`);
+  };
+  const n = () => named().at + 1;
+
+  test("the samples and the test world's deck pass every new rule", () => {
+    for (const k of ["a", "b", "c"] as const) {
+      const { spec, data } = deckFixture(k);
+      expect(validateDeck(spec, data).filter((f) => NEW.includes(f.rule))).toEqual([]);
+    }
+    expect(got([{ a: "VIX", b: "{vix}", c: "{vix_th}" }])).toEqual([]);
+  });
+
+  test("K1: a note the same as an earlier slide's, spaces folded, goes back on the later slide; one character off passes", () => {
+    const { spec, data } = deckFixture("a");
+    const noted = spec.slides.flatMap((x, i) => (typeof (x as { note?: unknown }).note === "string" ? [i] : []));
+    expect(noted.length).toBeGreaterThanOrEqual(2);
+    const [i, j] = [noted[0]!, noted.at(-1)!];
+    const first = (spec.slides[i] as { note: string }).note;
+    const k1 = (note: string) => {
+      const sp = structuredClone(spec);
+      (sp.slides[j] as { note: string }).note = note;
+      return validateDeck(sp, data).filter((f) => f.rule === "B2-same").map((f) => `${f.n} ${f.what}`);
+    };
+    expect(k1(`  ${first.replace(/ /g, "   ")} `)).toEqual([`${j + 1} note: ${i + 1}장 note와 글자째 같아요. 이 장에서만 볼 것을 써요`]);
+    // a third slide with the note names the first, as the second does
+    expect(noted.length).toBeGreaterThanOrEqual(3);
+    {
+      const sp = structuredClone(spec);
+      const mid = noted[1]!;
+      (sp.slides[mid] as { note: string }).note = first;
+      (sp.slides[j] as { note: string }).note = first;
+      expect(validateDeck(sp, data).filter((f) => f.rule === "B2-same").map((f) => `${f.n} ${f.what}`)).toEqual([mid, j].map((x) => `${x + 1} note: ${i + 1}장 note와 글자째 같아요. 이 장에서만 볼 것을 써요`));
+    }
+    // one character more is another note
+    expect(k1(`${first} 꼭`)).toEqual([]);
+    // a slide's notes too, against an earlier slide's note
+    const listed = spec.slides.findIndex((x, k) => k > i && Array.isArray((x as { notes?: unknown }).notes) && (x as { notes: string[] }).notes.length);
+    expect(listed).toBeGreaterThan(i);
+    const sp = structuredClone(spec);
+    (sp.slides[listed] as { notes: string[] }).notes[0] = first;
+    expect(validateDeck(sp, data).filter((f) => f.rule === "B2-same").map((f) => `${f.n} ${f.what}`)).toEqual([`${listed + 1} notes[0]: ${i + 1}장 note와 글자째 같아요. 이 장에서만 볼 것을 써요`]);
+  });
+
+  test("K5: a table or appendix cell naming what a drawn slide of the deck draws goes back, with that slide's number; with no such slide it passes", () => {
+    const { spec } = named();
+    const grid = spec.slides.findIndex((x) => x?.kind === "grid11") + 1;
+    const board = spec.slides.findIndex((x) => x?.kind === "signal-board") + 1;
+    expect([grid > 0, board > 0]).toEqual([true, true]);
+    expect(got([{ a: "위험 지표", b: "{core_risk}", c: "" }, { a: "단계", b: "{escape_label}", c: "" }]).filter((x) => x.includes("B2-said"))).toEqual([
+      `${n()} B2-said rows[0].b: {core_risk}는 ${grid}장 그림에 이미 있어요. 이 행을 빼거나, 그림에 없는 값을 써요`,
+      `${n()} B2-said rows[1].b: {escape_label}는 ${board}장 그림에 이미 있어요. 이 행을 빼거나, 그림에 없는 값을 써요`,
+    ]);
+    // the first column too
+    expect(got([{ a: "{core_risk}", b: "{vix}", c: "" }]).filter((x) => x.includes("B2-said"))).toEqual([`${n()} B2-said rows[0].a: {core_risk}는 ${grid}장 그림에 이미 있어요. 이 행을 빼거나, 그림에 없는 값을 써요`]);
+    // no grid in the deck: its counts are no picture's
+    const noGrid = got([{ a: "위험 지표", b: "{core_risk}", c: "" }], cols3, (sp) => {
+      const g = sp.slides.findIndex((x) => x?.kind === "grid11");
+      sp.slides[g] = { ...(sp.slides[named().at] as TableSlide) };
+    });
+    expect(noGrid.filter((x) => x.includes("B2-said"))).toEqual([]);
+  });
+
+  test("the name cell: a part of the row's figure name, spaces aside; for a line, its reading's name will do; a group's name goes back with the name to write", () => {
+    // passes: the name, a part of it, spaced otherwise; a line's own name or its reading's
+    expect(got([
+      { a: "VIX", b: "{vix}", c: "{vix_th}" },
+      { a: "하이일드", b: "{hy}", c: "{hy_th}" },
+      { a: "미국10년물", b: "{ust10y}", c: "" },
+      { a: "근원 CPI 전월 대비", b: "", c: "{core_cpi_th}" },
+      { a: "근원 CPI 악화 신호", b: "", c: "{core_cpi_th}" },
+      { a: "", b: "{vix}", c: "" },
+      { a: "{vix}", b: "{vix}", c: "" },
+      { a: "주석", b: "글만 써요", c: "" },
+    ])).toEqual([]);
+    // a group's name, a name of its own
+    expect(got([
+      { a: "변동성", b: "{vix}", c: "{vix_th}" },
+      { a: "신용 스프레드", b: "{hy}", c: "" },
+      { a: "물가", b: "", c: "{core_cpi_th}" },
+      { a: "미 10년물", b: "{ust10y}", c: "" },
+    ])).toEqual([
+      `${n()} B2-name rows[0].a: "변동성"은 이 행 값의 이름이 아니에요. 이름을 그대로 써요(VIX)`,
+      `${n()} B2-name rows[1].a: "신용 스프레드"는 이 행 값의 이름이 아니에요. 이름을 그대로 써요(하이일드 스프레드)`,
+      `${n()} B2-name rows[2].a: "물가"는 이 행 값의 이름이 아니에요. 이름을 그대로 써요(근원 CPI 전월 대비)`,
+      `${n()} B2-name rows[3].a: "미 10년물"은 이 행 값의 이름이 아니에요. 이름을 그대로 써요(미국 10년물 금리)`,
+    ]);
+    // a row of figures with no name (the samples') is not looked at
+    expect(got([{ a: "아무 이름", b: "{sp500}", c: "" }])).toEqual([]);
+  });
+
+  test("the row's pair: a line beside a reading is its line, or the line it is measured from (TQQQ 손절 | 손절까지, 200일선 | 200일선 대비); lines alone are one figure's", () => {
+    expect(got([
+      { a: "TQQQ", b: "{tqqq_stop_gap}", c: "{tqqq_stop}" },
+      { a: "S&P500 200일선 대비", b: "{spx_dev200}", c: "{spx_ma200}" },
+      { a: "하이일드 스프레드", b: "{hy}", c: "{hy_th}" },
+      { a: "VIX", b: "", c: "{vix_th}" },
+      { a: "VIX", b: "{vix_th}", c: "{vix_severe_th}" },
+      { a: "VIX", b: "{tqqq_close} · {vix}", c: "{vix_th}" },
+    ])).toEqual([]);
+    expect(got([
+      { a: "미국 10년물", b: "{ust10y}", c: "{hy_th}" },
+      { a: "S&P500", b: "{spx_ma200}", c: "{spx_dev_th}" },
+      { a: "TQQQ", b: "{tqqq_close}", c: "{spx_ma200}" },
+      { a: "VIX", b: "{capex_th}", c: "{vix_th}" },
+      { a: "S&P500", b: "{spx}", c: "{spx_dev_th}" },
+    ])).toEqual([
+      `${n()} B2-pair rows[0]: {hy_th}는 {hy}의 선인데 이 행 값은 {ust10y}예요. 같은 지표의 선을 써요`,
+      `${n()} B2-pair rows[1]: {spx_ma200}는 {spx}의 선인데 {spx_dev_th}는 {spx_dev200}의 선이에요. 한 행에는 한 지표의 선만 써요`,
+      `${n()} B2-pair rows[2]: {spx_ma200}는 {spx}의 선인데 이 행 값은 {tqqq_close}예요. 같은 지표의 선을 써요`,
+      `${n()} B2-pair rows[3]: {capex_th}는 짝 지표가 없는 선인데 {vix_th}는 {vix}의 선이에요. 한 행에는 한 지표의 선만 써요`,
+      // the line's name holds the reading's, but does not begin it: another figure's line
+      `${n()} B2-pair rows[4]: {spx_dev_th}는 {spx_dev200}의 선인데 이 행 값은 {spx}예요. 같은 지표의 선을 써요`,
+    ]);
+    // a line with no reading alone in its row is its own
+    expect(got([{ a: "내년 설비투자 증가율", b: "", c: "{capex_th}" }])).toEqual([]);
+  });
+
+  test("a cell holds readings or lines, never both; one column may hold both in different rows (agent-runtime 2300)", () => {
+    expect(got([{ a: "S&P500", b: "{spx} · {spx_ma200}", c: "" }])).toEqual([`${n()} B2-mixed rows[0].b: 한 칸에 값({spx})과 선({spx_ma200})이 함께 있어요. 값과 선은 다른 칸에 써요`]);
+    expect(got([{ a: "S&P500", b: "{spx}", c: "" }, { a: "S&P500 200일선", b: "{spx_ma200}", c: "" }])).toEqual([]);
   });
 });

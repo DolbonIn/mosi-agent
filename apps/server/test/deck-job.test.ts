@@ -948,7 +948,7 @@ describe("real-2's fixes: the person's name, a stage said twice, the numbers3 la
     expect(fails.filter((f) => f.rule !== "B2-said" && f.rule !== "B2-once")).toEqual([]);
     // no grid11 in the deck: its counts may be a numbers3's (the deck has no picture of them)
     const { fails: none } = await run((spec) => {
-      spec.slides[4] = tbl("table", "지표", [["물가", "{core_cpi_mom}", "{core_cpi_th}"]]);
+      spec.slides[4] = tbl("table", "지표", [["근원 CPI", "{core_cpi_mom}", "{core_cpi_th}"]]);
       at(spec, 13).items[0].ref = "core_risk";
     });
     expect(none).toEqual([]);

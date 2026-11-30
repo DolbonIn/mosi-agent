@@ -434,7 +434,7 @@ describe("the shapes say what B2-repeat and B2-threshold hold (DD 1309-b 2, 4)",
     expect(DECK_SHAPES.scenarios).toContain("each a condition: a figure id in braces only if it is a line (role threshold, or a figure with of: a 200-day line, a stop), never a reading or a word");
     expect(DECK_SHAPES["if-then"]).toContain("then ends in 관찰 or 검토, never another verb and never advice");
     expect(DECK_SHAPES.table).toContain("never a source's name (the deck writes the sources)");
-    expect(DECK_MENU_NOTE).toContain("Say each thing once: no text names what a drawn slide of the deck draws (a slide whose board, chart or list the deck draws from the data: signal-board, grid11, gauges, level-chart, timeline, sources), and a figure is a numbers3 number at most once.");
+    expect(DECK_MENU_NOTE).toContain("Say each thing once: no text names what a drawn slide of the deck draws (a slide whose board, chart or list the deck draws from the data: signal-board, grid11, gauges, level-chart, timeline, sources), no table or appendix cell names a figure a drawn slide of the deck shows, no two slides have the same note, and a figure is a numbers3 number at most once.");
   });
 });
 
@@ -470,7 +470,7 @@ const RULES_TOLD: Readonly<Record<string, readonly string[]>> = {
   "B2-disclaimer": ["hero first and disclaimer last", "the last slide, no section: playbook: false"],
   "B2-person": ["No person's name anywhere in the deck."],
   "B2-repeat": ["one in the deck", "one per focus", "one per symbol"],
-  "B2-said": ["no text names what a drawn slide of the deck draws", "none a drawn slide of the deck shows"],
+  "B2-said": ["no text names what a drawn slide of the deck draws", "none a drawn slide of the deck shows", "no table or appendix cell names a figure a drawn slide of the deck shows"],
   "B2-once": ["in no other numbers3", "a figure is a numbers3 number at most once"],
   "B2-label": ["a figure id whose name is 15 characters or fewer", "label: left empty (the deck writes the figure's name) or that name exactly"],
   "B2-levels": ["symbol: one of charts"],
@@ -495,6 +495,11 @@ const RULES_TOLD: Readonly<Record<string, readonly string[]>> = {
   "FA4-12": ["nor are appendix and sources together", "puts a numbers3 among its first three slides"],
   FA7: ["rows: ≤6 of {if", "rows: 1 to 6 of"],
   copy: ["no advice to buy or sell", "never another verb and never advice"],
+  // deck-3c-3b (DD 2208; DD 1455)
+  "B2-same": ["no two slides have the same note"],
+  "B2-name": ["The first column names its row in words", "never a group's name"],
+  "B2-pair": ["A row's lines are lines of its reading, or the line its reading is measured from", "a row of lines only has lines of one figure"],
+  "B2-mixed": ["A cell holds readings or lines, never both."],
 };
 const RULES_NOT_IN_3B = ["B2-captures", "B2-conflict", "FA4-11"];
 

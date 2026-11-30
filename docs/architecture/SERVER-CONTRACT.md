@@ -1465,6 +1465,14 @@ imports; `validate.ts`; `render.ts`; `build.ts`; `chrome.ts`; the job `job.ts`),
   the column, there being no room for the line; a two-column table's width counts a disputed figure's `다른 출처 …`
   line, at 15 px under its value; a two-column table or appendix whose widest pair is wider than 760 takes the page's
   width (564 → 760 → the page, the narrowest where no cell folds; DD 2320);
+- deck-3c-3b (DD 2208 K1, K5, 이름 칸, 한 줄의 짝; DD 1455 값 칸; team-lead 2208): a slide's note (or a notes line) the same
+  as an earlier slide's note, whitespace folded, is `B2-same`; a table or appendix cell naming an id a drawn slide of
+  the deck draws (`DRAWN_IDS`) is `B2-said` with that slide's number; a row's first cell, when it is words and the
+  row has a named figure, is a part of the menu name of a figure in the row, or for a line of the figure it is of
+  (spaces aside; `B2-name`, a person's name left to `B2-person`); beside a reading, each line in the row is of that
+  reading or its name begins the reading's (`TQQQ 손절` | `TQQQ 손절까지`), and a row of lines only holds one
+  figure's lines (`B2-pair`); one cell never holds a reading and a line (`B2-mixed`); the menu note and the table
+  shape say each;
 - a gauges row keeps a number (its unit with it) and the `이상|이하|미만|초과` after it on one line (no-break spaces,
   DD 1606);
 - R2's figure line says `20거래일 최고와 같음` when the narrowing rounds to 0.00 (no direction word on a zero; the 투자

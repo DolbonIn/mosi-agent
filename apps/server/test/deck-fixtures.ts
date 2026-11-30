@@ -699,7 +699,7 @@ export function deckFixture(kind: FixtureKind, captureSrc: (id: string) => { src
           { k: "실업률", v: "{unemployment}", n: "월간 발표" },
           { k: "근원 CPI", v: "{core_cpi}", n: "전월 대비" },
           { k: "시장 폭", v: "{breadth}", n: "200일선 위 비율" },
-          { k: "외국인 순매매", v: "{foreign_kospi}", n: "코스피" },
+          { k: "외국인 코스피 현물 순매매액", v: "{foreign_kospi}", n: "코스피" },
           { k: "비차익", v: "{nonarb}", n: "코스피" },
         ],
       },

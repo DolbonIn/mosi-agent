@@ -6,7 +6,7 @@
  */
 import { textW, type LevelKind } from "@pickle/quant";
 import { chars, fill, isSentence, josa, lintModelText, REF_RE } from "./text";
-import { DECK_KINDS, GRADES, type DeckData, type DeckFail, type DeckFigure, type DeckSpec, type Slide } from "./types";
+import { DECK_KINDS, GRADES, type DeckData, type DeckFail, type DeckFigure, type DeckSpec, type Slide, type TableSlide } from "./types";
 
 /**
  * deck-3c (team-lead 1852 I, 1857; DD 1856): the words of a condition against where its reading is now. A phrase that
@@ -334,12 +334,65 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
   if (N < DECK_MIN || N > DECK_MAX) fail("B2-pages", `장 수는 ${DECK_MIN}–${DECK_MAX}장이에요(지금 ${N}장). ${N < DECK_MIN ? `${DECK_MIN - N}장 이상 더해요` : `${N - DECK_MAX}장 이상 빼요`}`);
   let captures = 0;
 
+  /**
+   * deck-3c-3b (DD 2208; DD 1455): what a table's or an appendix's rows may hold. A line is a threshold or a figure with
+   * of (a 200-day line, a stop); a reading is any other figure. Spaces never count in a name
+   */
+  const isLine = (id: string) => data.figures[id]?.role === "threshold" || !!data.figures[id]?.of;
+  const nameOf = (id: string) => squeeze(data.figures[id]?.name ?? "");
+  const tableRows = (s: TableSlide, at: (rule: string, what: string) => void) => {
+    const cols = s.columns ?? [];
+    const c0 = cols[0]?.key;
+    const cell = (r: Record<string, string> | undefined, key: string) => refsOf(String(r?.[key] ?? ""));
+    (s.rows ?? []).forEach((r, k) => {
+      // K5 (Say it once): a cell naming what a drawn slide of the deck draws says it twice
+      for (const c of cols) for (const id of cell(r, c.key)) {
+        const by = drawnAt.get(id);
+        if (by) at("B2-said", `rows[${k}].${c.key}: {${id}}는 ${by}장 그림에 이미 있어요. 이 행을 빼거나, 그림에 없는 값을 써요`);
+      }
+      const figs = [...new Set(cols.slice(1).flatMap((c) => cell(r, c.key)).filter((id) => data.figures[id]))];
+      const vals = figs.filter((id) => !isLine(id));
+      const lines = figs.filter(isLine);
+      const ofOf = (id: string) => data.figures[id]?.of;
+      // the name cell (One Voice): the row's figure as the menu names it, in part; for a line, its reading's name will
+      // do (근원 CPI 전월 대비 | {core_cpi_th}); a group's name (변동성 for VIX) is no figure's
+      const name = c0 ? String(r?.[c0] ?? "") : "";
+      const namedIds = [...vals, ...lines.map(ofOf).filter((id): id is string => !!id && !!data.figures[id]), ...lines].filter((id) => nameOf(id));
+      // a person's name in the cell is B2-person's, and no fail repeats it
+      if (name.trim() && !refsOf(name).length && !named(name) && namedIds.length && !namedIds.some((id) => nameOf(id).includes(squeeze(name))))
+        at("B2-name", `rows[${k}].${c0}: "${name.trim()}"${josa(name, "는")} 이 행 값의 이름이 아니에요. 이름을 그대로 써요(${data.figures[namedIds[0]!]!.name})`);
+      // the row's pair: a line beside a reading is that reading's line, or the line it is measured from (its name begins
+      // the reading's: TQQQ 손절 | TQQQ 손절까지); a row of lines only has one figure's lines
+      const whose = (id: string) => (ofOf(id) ? `{${id}}는 {${ofOf(id)}}의 선` : `{${id}}는 짝 지표가 없는 선`);
+      if (vals.length) {
+        for (const l of lines)
+          if (!vals.includes(ofOf(l) ?? "") && !(nameOf(l) && vals.some((v) => nameOf(v).startsWith(nameOf(l)))))
+            at("B2-pair", `rows[${k}]: ${whose(l)}인데 이 행 값은 ${vals.map((v) => `{${v}}`).join(", ")}예요. 같은 지표의 선을 써요`);
+      } else if (lines.length > 1) {
+        const key = (id: string) => ofOf(id) ?? `#${id}`;
+        const other = lines.find((l) => key(l) !== key(lines[0]!));
+        if (other) at("B2-pair", `rows[${k}]: ${whose(lines[0]!)}인데 ${whose(other)}이에요. 한 행에는 한 지표의 선만 써요`);
+      }
+    });
+    // a cell of a reading and a line mixed (DD 1455, 2208; agent-runtime 2300: the cell, not the column)
+    (s.rows ?? []).forEach((r, k) => {
+      for (const c of cols.slice(1)) {
+        const ids = cell(r, c.key).filter((id) => data.figures[id]);
+        const v = ids.find((id) => !isLine(id));
+        const l = ids.find(isLine);
+        if (v && l) at("B2-mixed", `rows[${k}].${c.key}: 한 칸에 값({${v}})과 선({${l}})이 함께 있어요. 값과 선은 다른 칸에 써요`);
+      }
+    });
+  };
+
   // DD 1345 F1 (b, c): the first slide that draws each id, and the numbers3 figures used so far
   const drawnAt = new Map<string, number>();
   slides.forEach((s, i) => {
     for (const id of DRAWN_IDS[String(s?.kind)] ?? []) if (!drawnAt.has(id)) drawnAt.set(id, i + 1);
   });
   const n3Used = new Map<string, number>();
+  // deck-3c-3b K1 (DD 2208): a note said twice says nothing new on its second slide; the first slide that wrote each
+  const noteAt = new Map<string, number>();
   slides.forEach((s, i) => {
     const n = i + 1;
     const kind = s?.kind;
@@ -374,6 +427,12 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
       if (named(t.text)) at("B2-person", `${t.field}: 사람 이름은 쓰지 않아요`);
       for (const x of doubled(t.text)) at("B2-word", `${t.field}: ${x}`);
       for (const id of refsOf(t.text)) if ((DRAWN_IDS[kind] ?? []).includes(id)) at("B2-said", `${t.field}: {${id}}는 그림이 이미 보여요(빼요)`);
+      if (t.field === "note" || /^notes\[\d+\]$/.test(t.field)) {
+        const same = t.text.replace(/\s+/g, " ").trim();
+        const first = noteAt.get(same);
+        if (first) at("B2-same", `${t.field}: ${first}장 note와 글자째 같아요. 이 장에서만 볼 것을 써요`);
+        else noteAt.set(same, n);
+      }
     }
     if (long >= 3) at("FA4-1", `40자가 넘는 문장이 ${long}개예요(2개까지)`);
     for (const r of slideRefs(s)) if (!data.figures[r.id]) at("schema", `${r.field}: 없는 데이터 id {${r.id}}`);
@@ -448,6 +507,7 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
         });
         for (const key of keys) if ((s.rows ?? []).some((r) => sourceNames.has(squeeze(String(r?.[key] ?? ""))))) at("B2-source", `${key} 칸: 출처는 서버가 적어요`);
         if (s.highlightRow != null && !(Number.isInteger(s.highlightRow) && s.highlightRow >= 0 && s.highlightRow < (s.rows ?? []).length)) at("schema", "highlightRow가 행 밖이에요");
+        tableRows(s, at);
         break;
       }
       case "grid11":
