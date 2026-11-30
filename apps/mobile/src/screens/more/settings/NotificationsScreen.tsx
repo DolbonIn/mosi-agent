@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ScreenProps } from "../../../app/nav";
 import { Screen } from "../../../app/Screen";
 import { EXIT, t } from "../../../motion/springs";
@@ -10,6 +10,7 @@ import { ListRow, ListSection } from "../../../ui/List";
 import { Toggle } from "../../../ui/Toggle";
 import { josa } from "../format";
 import { Stack, useAgentName } from "../parts";
+import { afterReread, askDevice, DEVICE_ALLOW, deviceAtOnce, deviceCopy, deviceEnv, isIosTab, readDevice, switchesLocked, type DeviceCopy, type DeviceState } from "./deviceCard";
 import { useCurrentSettings, useSettingsPatch } from "./useSetting";
 import "./settings.css";
 
@@ -20,26 +21,32 @@ import "./settings.css";
  * controls are dimmed. Once the question is answered (or the browser cannot ask) the switches work: in-app banners and
  * the briefing do not need the permission, and a denied device says how to allow it again. Asked here, when it is
  * first needed, never during sign-up. No plates, no interruption-level tails; the briefing time is a plain value.
+ * Whether a card asks is the rule 투자's paper uses (DD 0344 §4): while the server sends nothing there is no card and
+ * the switches work; while its key is asked there is no card yet and they stay locked. Granted on the card, the device
+ * subscribes at once (syncPush), and a refused or failed subscription leaves its card until the screen is left. The
+ * states and the words are deviceCard.ts's.
  */
 export function NotificationsScreen({ route }: ScreenProps) {
   const settings = useCurrentSettings();
   const patch = useSettingsPatch();
   const agentName = useAgentName();
   const reduce = useTierValue("reduceMotion");
-  const [perm, ask] = useDevicePermission();
+  const [device, ask, busy] = useDevice();
+  const iosTab = useMemo(() => isIosTab(deviceEnv()), []);
+  const card = deviceCopy(device, iosTab);
   const n = settings?.notifications;
-  const gated = perm === "default";
+  const gated = switchesLocked(device);
   const off = !n || gated;
   const set = (k: "briefing" | "taskDone" | "friendMessages" | "marketing") => (v: boolean) => patch({ notifications: { [k]: v } }, "알림 설정");
   // the device card leaves once answered; what sits below moves up with it (§3 Morph, transform only)
-  const moves = { layout: reduce ? false : ("position" as const), layoutDependency: perm, transition: { layout: t("morph") } };
+  const moves = { layout: reduce ? false : ("position" as const), layoutDependency: device, transition: { layout: t("morph") } };
 
   return (
     <Screen routeKey={route.key}>
       <LargeTitle title={route.title ?? "알림 설정"} layoutId={route.titleLayoutId} />
       <Stack>
         <AnimatePresence initial={false} mode="popLayout">
-          {perm !== "granted" && <DeviceCard key="device" perm={perm} ask={ask} reduce={reduce} />}
+          {card && <DeviceCard key="device" copy={card} ask={ask} busy={busy} reduce={reduce} />}
         </AnimatePresence>
 
         <motion.div {...moves}>
@@ -83,46 +90,44 @@ export function NotificationsScreen({ route }: ScreenProps) {
   );
 }
 
-type Perm = NotificationPermission | "unsupported";
-
-function useDevicePermission(): [Perm, () => Promise<void>] {
-  const supported = typeof window !== "undefined" && "Notification" in window;
-  const [perm, setPerm] = useState<Perm>(() => (supported ? Notification.permission : "unsupported"));
+function useDevice(): [DeviceState, () => void, boolean] {
+  const [device, setDevice] = useState<DeviceState>(() => deviceAtOnce());
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!supported) return;
-    // the answer may change in the browser's own settings while the app is away
-    const on = () => setPerm(Notification.permission);
+    let live = true;
+    const read = () => void readDevice().then((s) => live && setDevice((p) => afterReread(p, s)));
+    if (deviceAtOnce() === "checking") read();
+    // the answer may change in the device's or the browser's settings while the app is away
+    const on = () => {
+      if (document.visibilityState === "visible") read();
+    };
     document.addEventListener("visibilitychange", on);
-    return () => document.removeEventListener("visibilitychange", on);
-  }, [supported]);
-  const ask = async () => {
-    if (!supported) return;
-    try {
-      setPerm(await Notification.requestPermission());
-    } catch {
-      setPerm(Notification.permission);
-    }
+    return () => {
+      live = false;
+      document.removeEventListener("visibilitychange", on);
+    };
+  }, []);
+  const ask = () => {
+    if (busy) return;
+    setBusy(true);
+    void askDevice()
+      .then(setDevice)
+      .finally(() => setBusy(false));
   };
-  return [perm, ask];
+  return [device, ask, busy];
 }
 
 /** The device first: ask (one primary action), or say why nothing arrives while the app is closed. */
-function DeviceCard({ perm, ask, reduce }: { perm: Perm; ask: () => Promise<void>; reduce: boolean }) {
-  const copy =
-    perm === "default"
-      ? { title: "이 기기에서 알림을 받으려면 허용해 주세요", body: "허용하기 전에는 아래 알림이 앱을 닫았을 때 오지 않아요." }
-      : perm === "denied"
-        ? { title: "이 기기에서는 알림이 꺼져 있어요", body: "브라우저 설정에서 이 사이트의 알림을 허용하면 앱을 닫았을 때도 받을 수 있어요." }
-        : { title: "이 브라우저에서는 앱을 닫았을 때 알림을 받을 수 없어요", body: "앱을 쓰는 동안 오는 알림은 아래에서 고를 수 있어요." };
+function DeviceCard({ copy, ask, busy, reduce }: { copy: DeviceCopy; ask: () => void; busy: boolean; reduce: boolean }) {
   return (
-    <motion.section className="settings-device paper" aria-labelledby="settings-device-h" exit={reduce ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.96, transition: EXIT }}>
+    <motion.section className="settings-device paper" aria-labelledby="settings-device-h" role={copy.result ? "status" : undefined} exit={reduce ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.96, transition: EXIT }}>
       <h2 className="settings-device__title" id="settings-device-h">
         {copy.title}
       </h2>
       <p className="settings-device__body">{copy.body}</p>
-      {perm === "default" && (
-        <Button tone="primary" size="lg" fullWidth onClick={() => void ask()}>
-          알림 허용하기
+      {copy.ask && (
+        <Button tone="primary" size="lg" fullWidth state={busy ? "loading" : "idle"} onClick={ask}>
+          {DEVICE_ALLOW}
         </Button>
       )}
     </motion.section>

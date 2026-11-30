@@ -126,6 +126,33 @@
   padding: 0 16px;
 }
 
+/* the lock-screen question after the first rule (pushAsk.tsx, DD 2330 §2): one paper among the groups, as 알림 설정's
+   device card (their radius and inset), its primary the screen's one accent, 나중에 a plain button under it */
+.iv-push {
+  --paper-pad: 16px;
+  --paper-r: var(--r-group);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.iv-push-title {
+  font-size: var(--t-body);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+}
+.iv-push-body {
+  font-size: var(--t-subhead);
+  line-height: 1.5;
+  color: var(--label-2);
+}
+.iv-push-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
 /* 규칙 편집 시트 */
 .iv-rule-form,
 .iv-add-form {

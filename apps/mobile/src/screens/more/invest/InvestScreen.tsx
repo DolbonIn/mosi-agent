@@ -8,6 +8,7 @@ import { InlineError, Placeholder, Stack, useAgentName, useRouteVisible } from "
 import { presentAddSymbol } from "./AddSymbolSheet";
 import { useModeCapsule } from "./mode";
 import { NoticeRow } from "./NoticeRow";
+import { PushAskPaper } from "./pushAsk";
 import { EmptySection, routeClass, RuleGroup, rulesFootNode, WatchRow } from "./rows";
 import { phoneNotice, ruleGroups, STAGES_TITLE, watchNotice } from "./rules";
 import type { InvestOverview, InvestStages } from "@pickle/protocol";
@@ -25,7 +26,8 @@ import "./invest.css";
  * ⑥ is the last row before the A17 sentence.
  *
  * A watched symbol's row opens its screen (InvestSymbolScreen: the same route with `{ symbol }`, DD 0914). ①'s row
- * under the board opens `11지표와 단계 조건` (InvestStagesScreen, DD 0059 §1-3/§1-4).
+ * under the board opens `11지표와 단계 조건` (InvestStagesScreen, DD 0059 §1-3/§1-4). While there is a rule and push
+ * can be asked, a paper under ③ asks about the lock screen (pushAsk.tsx, DD 2330 §2, DD 0344).
  *
  * Not here yet (next part): ⑤ 덱. The real-order sheet is ⑥ 투자 설정's (RealSheet).
  */
@@ -50,6 +52,7 @@ export function InvestScreen({ route }: ScreenProps) {
             <StageSection stages={d.stages} />
             <WatchSection d={d} />
             <RulesSection d={d} scope={routeClass(route.key)} />
+            <PushAskPaper rules={d.rules.length} visible={visible} />
             <ReportsSection reports={d.reports} />
             <ListSection className="iv-settings-link">
               <ListRow title="투자 설정" layoutId="iv-settings-row" onClick={() => nav.push("invest-settings", undefined, { title: "투자 설정", titleLayoutId: "iv-settings-row" })} />
