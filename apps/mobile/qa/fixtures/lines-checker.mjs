@@ -3,7 +3,9 @@
 // "number", that it must find; any other rule a case trips is not this check's. DD 1221 (dd-tg/checker.mjs, 14 lines):
 // the two judgments added with time-glued (a range's break after its dash before a time of day is no number cut:
 // RANGE_NEXT; "N시 / 반에" is a cut time only after a part of the day: dayBefore) had no test of their own. A range by
-// "~" is one by "–" (DD 1221, DD 1328): each range case has its "~" twin.
+// "~" is one by "–" (DD 1221, DD 1328): each range case has its "~" twin. A range's head (DD 1603): the break after it
+// before a bare time is no number cut (C1, RANGE_FIRST), and its first time left at a line's end before its dash is a cut
+// time (C2, HOUR_LINE_END).
 
 /** the rules this check watches; a case's `want` is the set of them it must find */
 export const CHECKER_RULES = ["time", "number"];
@@ -50,4 +52,25 @@ export const CHECKER_CASES = [
   ["menu", "저녁 메뉴 <br>3개를 골랐어요.", []],
   ["before-daypart", "오늘 <br>밤 10시 반이에요.", []],
   ["hours-of-work", "아침 <br>7시간 걸려요.", []],
+  // a range's head (DD 1603 R1, C1, C2), each by "~" and "–": the break after the head before a bare time is the one
+  // ui/Text.tsx makes; the first time at a line's end and the dash opening the next a cut time; a cut inside the second
+  // half's number or after a clock's digits a cut number; a dash after a number that is no time a cut number
+  ["head-clock-break", "점심은 낮 12:30~<br>1:30이에요.", []],
+  ["head-daypart-alone", "점심은 낮 <br>12:30~1:30이에요.", ["time"]],
+  ["head-hour-dash-down", "회의는 9시<br>~10시까지예요.", ["time"]],
+  ["head-ban-dash-down", "회의는 9시 반<br>~10시까지예요.", ["time"]],
+  ["head-hour-break", "회의는 9시~<br>10시까지예요.", []],
+  ["head-ban-break", "회의는 9시 반~<br>10시까지예요.", []],
+  ["head-second-cut", "회의는 9시~1<br>0시까지예요.", ["number"]],
+  ["head-clock-dash-down", "점심은 12:30<br>~1:30이에요.", ["number"]],
+  ["head-no-time", "회의는 1~<br>2시에 해요.", ["number"]],
+  ["head-clock-break-en", "점심은 낮 12:30–<br>1:30이에요.", []],
+  ["head-daypart-alone-en", "점심은 낮 <br>12:30–1:30이에요.", ["time"]],
+  ["head-hour-dash-down-en", "회의는 9시<br>–10시까지예요.", ["time"]],
+  ["head-ban-dash-down-en", "회의는 9시 반<br>–10시까지예요.", ["time"]],
+  ["head-hour-break-en", "회의는 9시–<br>10시까지예요.", []],
+  ["head-ban-break-en", "회의는 9시 반–<br>10시까지예요.", []],
+  ["head-second-cut-en", "회의는 9시–1<br>0시까지예요.", ["number"]],
+  ["head-clock-dash-down-en", "점심은 12:30<br>–1:30이에요.", ["number"]],
+  ["head-no-time-en", "회의는 1–<br>2시에 해요.", ["number"]],
 ];
