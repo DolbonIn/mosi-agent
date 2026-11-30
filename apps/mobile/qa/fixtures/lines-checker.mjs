@@ -8,8 +8,9 @@
 // time (C2, HOUR_LINE_END). A "~" opening a line right after a letter is "tilde-start" (DD 1818: "24일 / ~28일에"; not
 // after a space, DD 1954 2), never on top of the number or time finding a digit or a range's first time before it makes.
 // A number cut at its space after 만 / 억 / 조 from the rest of it is a number cut (DD 2226: "22만 / 4,750건"), while
-// the two words fit the block, with the rest's own unit word when it has one; a unit word, a year, an hour or a month
-// after it, or a number with a 만 / 억 / 조 of its own as big as the head's, is not the rest of the number (DD 0023).
+// the two words fit the block, with the rest's own unit word when it has one; a unit word, a year, an hour, a month, a
+// period or a ratio after it, or a number with a 만 / 억 / 조 of its own as big as the head's, is not the rest of the
+// number (DD 0023, DD 0101).
 
 /** the rules this check watches; a case's `want` is the set of them it must find */
 export const CHECKER_RULES = ["time", "number", "tilde-start"];
@@ -116,6 +117,11 @@ export const CHECKER_CASES = [
   ["big-four-digits", "누적 100만 <br>2300명이에요.", []],
   ["big-cheon-place", "차이는 1만 <br>3천만 원이에요.", []],
   ["big-rest-jo", "모두 1조 <br>2억 원이에요.", ["number"]],
+  // a period or a ratio after it is no rest (DD 0101); money in 달러 and a share count (three digits before 주) are
+  ["big-period", "누적 100만 <br>2주 만에 넘었어요.", []],
+  ["big-percent", "가입자는 100만 <br>3% 늘었어요.", []],
+  ["big-dollar", "모두 3만 <br>5,000달러예요.", ["number"]],
+  ["big-shares", "모두 1만 <br>500주예요.", ["number"]],
   // a wide word after the rest that is no unit word, or after a rest that ends on no number: the two alone count
   ["big-next-wide", "케이크는 3만 <br>5천 와,그런데정말그랬는지아무도몰랐대요그렇대요정말로요.", ["number"]],
   ["big-word-then-unit", "케이크는 3만 <br>5천건 원,그런데정말그랬는지아무도몰랐대요그렇대요정말로.", ["number"]],

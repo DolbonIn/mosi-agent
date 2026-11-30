@@ -34,10 +34,10 @@ import "./Text.css";
  *     is left alone.
  *   - a number's 만 / 억 / 조 and the rest of the same number after the space ride together over a nbsp, tied, the rest's
  *     unit word too: "22만 4,750건이에요.", "3만 5천 원", "1억 2,000만 원" (DD 2226 on MF 2213: "22만 / 4,750건" reads
- *     as two numbers). The rest is one to three digits or one and a comma group, with no date or time word after it
- *     and no 만 / 억 / 조 of its own as big as the head's, so "22만 2026년", "3만 9시", "3만 12월에", "10만 20만", "1만
- *     3천만" and "1억 2억" stay apart ("1조 2억 원" rides; DD 0023); past 16 characters or the slot's line the two break
- *     at the space as before. A rest with its own unit word riding on it goes with the 만 only with that word too, else
+ *     as two numbers). The rest is one to three digits or one and a comma group, with no date, time, period or ratio
+ *     word after it and no 만 / 억 / 조 of its own as big as the head's, so "22만 2026년", "3만 9시", "3만 12월에", "100만
+ *     2주", "100만 5시간", "100만 3%", "10만 20만", "1만 3천만" and "1억 2억" stay apart ("1조 2억 원", "3만 5,000달러",
+ *     "1만 500주" ride; DD 0023, DD 0101); past 16 characters or the slot's line the two break at the space as before. A rest with its own unit word riding on it goes with the 만 only with that word too, else
  *     as before: "3만 / 5천 원이고," in a narrow slot, never "3만 5천 / 원이고,".
  *   - a piece holding a number with a separator inside, or a number with % ° ℃ and letters after it, is tied (16
  *     characters at most): "3.3만", "1,200,000원이고", "12:30에", "11:39–11:51", "3~5일", "1/2이고", "2026-11-17이고",
@@ -105,12 +105,15 @@ const PIECE = new RegExp(`(?<=·)(?=.)|(?<![A-Za-z0-9]|\\d[만천억조]?(?:${UN
 // that does not fit stays plain text, and WebKit ends lines on "(" ("8,000엔( / 내원)")
 const PIECE_UNIT = /(?<![A-Za-z0-9])(?=\()/u;
 // a number ending its word on 만 / 억 / 조, and the rest of the same number after the space: one to three digits or one
-// and a comma group (under 1만), then no digit, separator, or word of a date or time ("22만 4,750건", "3만 5천", "1억
-// 2,000만"; "22만 2026년", "3만 9시", "3만 12월에", "100만 3일", "5만 2분기" are two things; DD 2226, DD 0023 2). A rest
+// and a comma group (under 1만), then no digit, separator, or word of a date, a time, a period or a ratio ("22만 4,750건",
+// "3만 5천", "1억 2,000만"; "22만 2026년", "3만 9시", "3만 12월에", "100만 3일", "5만 2분기", "100만 2주", "100만 3개월",
+// "100만 2달", "100만 5시간", "100만 3%", "3만 2배" are two things; DD 2226, DD 0023 2, DD 0101 1). "달러" is money, and 주
+// after three digits or a comma group counts shares (weeks come in one or two: "52주"), so "3만 5,000달러", "1만 500주"
+// and "1만 2,000주" ride. A rest
 // whose own 만 / 억 / 조 (after 천, too) is as big as the head's, or bigger, is a number of its own ("10만 20만", "1억 2억",
 // "1만 3천만"; `BIG_SIDE` on the head's and what follows the rest's digits; "1조 2억", "1억 3천만" ride; DD 0023 1)
 const BIG_END = /\d[만억조]$/;
-const BIG_NEXT = /^(?:\d{1,3}|\d,\d{3})(?![\d.,:]|시(?!간)|[월일분초년])/u;
+const BIG_NEXT = /^(?:\d{1,3}|\d,\d{3})(?![\d.,:]|시|개월|달(?!러)|[월일분초년%배]|(?<!\d{3})주)/u;
 const BIG_SIDE = /^(?:만[십백천]?[만억조]|억[십백천]?[억조]|조[십백천]?조)/u;
 /** is `w` the rest of the number word `head` ends (`BIG_END`, `BIG_NEXT`, `BIG_SIDE`) */
 const big = (head: string, w: string): boolean => {

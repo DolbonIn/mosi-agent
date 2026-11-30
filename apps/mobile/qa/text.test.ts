@@ -157,6 +157,18 @@ describe("Sentences", () => {
     expect(html("매출은 5만 2분기에 늘었어요")).toBe("매출은 5만 2분기에 늘었어요");
     expect(html("조회 10만 5초 만에 넘었어요")).toBe("조회 10만 5초 만에 넘었어요");
     expect(html("누적 100만 3년 만이에요")).toBe("누적 100만 3년 만이에요");
+    // a period or a ratio after it (DD 0101 1): 주 after one or two digits, 개월, 달, 시간 (시 with no exception), %, 배
+    expect(html("누적 100만 2주 만에 넘었어요")).toBe("누적 100만 2주 만에 넘었어요");
+    expect(html("100만 52주 최고가예요")).toBe("100만 52주 최고가예요");
+    expect(html("누적 100만 3개월 만에 넘었어요")).toBe("누적 100만 3개월 만에 넘었어요");
+    expect(html("누적 100만 2달 만에 넘었어요")).toBe("누적 100만 2달 만에 넘었어요");
+    expect(html("누적 100만 5시간 만에 넘었어요")).toBe("누적 100만 5시간 만에 넘었어요");
+    expect(html("가입자는 100만 3% 늘었어요")).toBe("가입자는 100만 3% 늘었어요");
+    expect(html("매출은 3만 2배예요")).toBe("매출은 3만 2배예요");
+    // money in 달러, and shares: 주 after three digits or a comma group
+    expect(html("모두 3만 5,000달러예요")).toBe(`모두 ${t("3만\u00a05,000달러예요")}`);
+    expect(html("모두 1만 500주예요")).toBe(`모두 ${t("1만\u00a0500주예요")}`);
+    expect(html("모두 1만 2,000주예요")).toBe(`모두 ${t("1만\u00a02,000주예요")}`);
     // its own 만 / 억 / 조 as big as the head's or bigger: numbers side by side (DD 0023 1); a smaller one rides
     expect(html("점수는 10만 20만 30만 순이에요")).toBe("점수는 10만 20만 30만 순이에요");
     expect(html("1억 2억 3억 중에 골라요")).toBe("1억 2억 3억 중에 골라요");
@@ -166,6 +178,8 @@ describe("Sentences", () => {
     // the rest's own 만 / 억 / 조 after 천: "3천만" is a 만 number
     expect(html("1만 3천만 원 차이예요")).toBe("1만 3천만 원 차이예요");
     expect(html("1억 3천만 원이에요")).toBe(`${t("1억\u00a03천만")} 원이에요`);
+    // and after 백 or 십 (DD 0101 2)
+    expect(html("1만 3백만 원 차이예요")).toBe("1만 3백만 원 차이예요");
     expect(html("총 1조 2억 원")).toBe(t("총\u00a01조\u00a02억\u00a0원"));
     expect(html("총 1조 3,000만 원")).toBe(t("총\u00a01조\u00a03,000만\u00a0원"));
     // past 16 characters together, or wider than a clamp's line: apart at the space, as before
@@ -899,6 +913,13 @@ describe("glued", () => {
     expect(g("1만 3천만 원 차이예요")).toBe("1만 3천만 원 차이예요");
     // only the place right after the rest's digits: a later "만만" in the run's window is no place of the rest's
     expect(g("케이크는 3만 5천 원 만만치 않아요")).toBe("케이크는 [3만 5천 원] 만만치 않아요");
+    // a period or a ratio after it: apart; money in 달러 and shares ride (DD 0101)
+    expect(g("누적 100만 2주 만에 넘었어요")).toBe("누적 100만 2주 만에 넘었어요");
+    expect(g("누적 100만 5시간 만에 넘었어요")).toBe("누적 100만 5시간 만에 넘었어요");
+    expect(g("가입자는 100만 3% 늘었어요")).toBe("가입자는 100만 3% 늘었어요");
+    expect(g("1만 3백만 원 차이예요")).toBe("1만 3백만 원 차이예요");
+    expect(g("모두 3만 5,000달러예요")).toBe("모두 [3만 5,000달러예요]");
+    expect(g("모두 1만 500주예요")).toBe("모두 [1만 500주예요]");
     // not the rest of the number: a year, an hour, a decimal, five digits (their own runs as before)
     expect(g("누적 100만 2026년에")).toBe("누적 100만 2026년에");
     expect(g("3만 9시에 와요")).toBe("3만 9시에 와요");
