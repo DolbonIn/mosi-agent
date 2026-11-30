@@ -11,6 +11,7 @@ import { EmptyState } from "../../../ui/EmptyState";
 import { R } from "../../../ui/geometry";
 import { Icon, type AppIconName } from "../../../ui/Icon";
 import { LargeTitle } from "../../../ui/LargeTitle";
+import { copy } from "../../../ui/Text";
 import { exploreRes, useResource } from "../data";
 import { delegatedCount } from "../format";
 import { InlineError, Placeholder, Stack, useAgentName, useTabVisible } from "../parts";
@@ -188,6 +189,11 @@ export function ExploreScreen({ route }: ScreenProps) {
   );
 }
 
+// the description's narrowest line in em (320 px, text size 130 %): 320 - 2 x 16 (gutter) - 16 - 12 (row padding) - 30 - 12
+// (lead) - 12 - 16 (chevron) = 190 px at 15 x 1.3 = 19.5 px = 9.7 em. copy() ties nothing wider and makes no sentence
+// blocks, so the 2-line clamp shows two lines (it counts a box that wraps inside as one)
+const DESC_EM = 9;
+
 const realCount = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
 
 function TemplateList({ items, onOpen, label, suggestion, end }: { items: TaskTemplate[]; onOpen: (t: TaskTemplate, el: HTMLElement) => void; label: string; suggestion?: boolean; end?: ReactNode }) {
@@ -217,7 +223,7 @@ function TemplateRow({ tpl, onOpen, suggestion }: { tpl: TaskTemplate; onOpen: (
       </span>
       <span className="tpl-main">
         <span className="tpl-title">{tpl.title}</span>
-        <span className="tpl-desc">{tpl.description}</span>
+        <span className="tpl-desc t-copy">{copy(tpl.description, { clamp: DESC_EM })}</span>
         {showCount && (
           <span className="tpl-count tnum">
             <Icon name="people" size={15} weight="medium" />
