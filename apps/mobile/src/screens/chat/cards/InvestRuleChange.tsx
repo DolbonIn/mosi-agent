@@ -95,9 +95,10 @@ export function InvestRuleChangeCardView({ card: given, interactive = true }: { 
           </Fragment>
         ))}
       </p>
-      {/* the danger line only while the card asks (DD 0636, 0638: applied, kept, expired, stale draw none) */}
+      {/* the danger line only while the card asks (DD 0636, 0638: applied, kept, expired, stale draw none); t-copy as
+          every copy slot: no lone "돼요." last line at 320 × 1.3 (DD 0735) */}
       {pending && card.warning && (
-        <p className="ivrc-warning" data-signal="risk">
+        <p className="ivrc-warning t-copy" data-signal="risk">
           <SignalMark signal="risk" />
           {copy(card.warning, { sentences: false })}
         </p>

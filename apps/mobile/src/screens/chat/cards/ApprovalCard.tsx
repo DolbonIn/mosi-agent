@@ -9,7 +9,7 @@ import { Avatar, DEFAULT_AVATAR } from "../../../ui/Avatar";
 import { Button } from "../../../ui/Button";
 import { ConfirmButton } from "../../../ui/ConfirmButton";
 import { Icon, type AppIconName } from "../../../ui/Icon";
-import { copy } from "../../../ui/Text";
+import { copy, glued } from "../../../ui/Text";
 import { clockKo, riskOf, type Risk } from "../util";
 import { MeetFollow, phaseOf, useMeetOfApproval } from "./MeetFollow";
 
@@ -162,7 +162,10 @@ export function ApprovalCard({ card, threadId, tools, interactive }: { card: App
           {call.digits && <p className="appr-sub t-copy tnum">{copy(`연결되면 ${call.digits.replace(/w/g, "")}을 눌러요`)}</p>}
           <div className="appr-voice">
             <Avatar spec={face} size={24} />
-            <p className="appr-script">“{call.message}”</p>
+            {/* the words the agent will say, glued as a reply's words are (ui/Text.tsx › glued()): a time of day stays
+                together ("내일 오후 / 3시에" at 430 in both engines, MF 1209), and so do a quote and its first letter, a
+                closing quote and the word it closes, a number and its marks */}
+            <p className="appr-script">{glued(`“${call.message}”`)}</p>
           </div>
           <p className="appr-sub t-copy">{copy(ONE_WAY)}</p>
         </div>

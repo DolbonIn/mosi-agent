@@ -74,6 +74,8 @@ describe("invest_rule_change (DD 1935 §2-3; the server's card, B2b-1)", () => {
     const card = RULE_CHANGES["rc-real"]!;
     const out = view(card);
     const warn = element(out, "ivrc-warning");
+    // a copy slot as every other (t-copy: pretty, no lone "돼요." last line at 320 × 1.3, DD 0735)
+    expect(warn).toMatch(/^<p class="ivrc-warning t-copy" data-signal="risk">/);
     expect(warn).toMatch(/<svg class="sigmark[^"]*"[^>]*data-signal="risk"/);
     expect(text(warn)).toBe(card.warning!);
     expect(text(element(out, "ivrc-actions"))).toContain("길게 눌러 바꾸기");
@@ -148,7 +150,7 @@ describe("invest_rule_change (DD 1935 §2-3; the server's card, B2b-1)", () => {
     const base = RULE_CHANGES["rc-real"]!;
     expect(base.warning).toBeTruthy();
     const asking = view(base);
-    expect(count(asking, 'class="ivrc-warning"')).toBe(1);
+    expect(count(asking, 'class="ivrc-warning t-copy"')).toBe(1);
     expect(text(element(asking, "ivrc-warning"))).toBe(base.warning!);
     for (const status of ["applied", "kept", "expired", "stale"] as const) {
       const out = view({ ...base, status, decidedAt: status === "applied" || status === "kept" ? Date.now() - 60_000 : undefined });
