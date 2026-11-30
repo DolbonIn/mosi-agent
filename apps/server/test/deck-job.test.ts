@@ -1369,6 +1369,9 @@ describe("deck-3c-2a: the relation words in every condition form, never a past o
       ["{hy_th} 상회 시", "hy", "hy_th", hy, ["상회 시"]],
       ["{hy_th} 위로 올라서는 경우", "hy", "hy_th", hy, ["위로 올라서는"]],
       ["{kospi_ma200}을 회복하는 경우", "kospi", "kospi_ma200", kospi, ["회복하는"]],
+      // DD 2110 H7: 회복 중, 회복해요 say what is so (kospi above its line: both true), never read
+      ["{kospi_ma200}을 회복 중이에요", "kospi", "kospi_ma200", kospi, []],
+      ["{kospi_ma200}을 회복해요", "kospi", "kospi_ma200", kospi, []],
       ["{hy_th}를 넘었어요", "hy", "hy_th", hy, []],
       ["{hy_th}를 넘어선 뒤", "hy", "hy_th", hy, []],
       ["{hy_th} 돌파했어요", "hy", "hy_th", hy, []],

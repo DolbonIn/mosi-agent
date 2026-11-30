@@ -81,6 +81,20 @@ export function wonTicks(ticks: readonly number[]): string[] {
   return ticks.map((t) => (man ? `${num(t / 10_000, Number.isInteger(t / 10_000) ? 0 : 1)}만` : num(t, 0)));
 }
 
+/**
+ * a count at 10,000 or more in 만, as a condition says it (DD 1729 E, team-lead 2202: 실업수당 4주 평균 25만 건): "22만 건"
+ * on a whole 만, "22만 4,750건" past one; under 10,000 in full ("9,999건"). Rounded to a whole first, so 9,999.5 is "1만 건".
+ */
+export function manCount(x: number, unit: string): string {
+  if (!finite(x)) return UNKNOWN_TEXT;
+  const n = Number(fixed(Math.abs(x), 0));
+  const sign = n > 0 && x < 0 ? MINUS : "";
+  if (n < 10_000) return `${sign}${num(n, 0)}${unit}`;
+  const man = Math.floor(n / 10_000);
+  const rest = n % 10_000;
+  return rest ? `${sign}${num(man, 0)}만 ${num(rest, 0)}${unit}` : `${sign}${num(man, 0)}만 ${unit}`;
+}
+
 /** a change in %, always signed: +2.31%, −1.04%, 0.00% */
 export function pct(x: number, digits = 2): string {
   return finite(x) ? `${num(x, digits, { sign: true })}%` : UNKNOWN_TEXT;

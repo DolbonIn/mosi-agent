@@ -1456,6 +1456,15 @@ imports; `validate.ts`; `render.ts`; `build.ts`; `chrome.ts`; the job `job.ts`),
   (`.t-body`) wraps pretty, its ties unbroken; a two-column table (not the appendix's) is 564 px, six of the twelve
   columns, at the left, and 760 px, eight, when its widest pair is wider than 564 (each cell as drawn at 18 px, the head
   with its unit at 15 px, 28 px of padding a cell); a table of three columns or more keeps the page's width;
+- deck-3c-3a (DD 1729 E, F, H; team-lead 2157, 2202): a count of 건 at 10,000 or more is written in 만 as the conditions
+  say it (`22만 건`, `22만 4,750건`; quant `manCount`), in the deck and in the 투자 screen's A7 line alike; the snapshot's
+  time is `판정 2026-11-30 17:13 KST` in every footer and on the last slide (no `데이터 기준`: `기준` is a value's own
+  day); an appendix whose rows (two to nine) all name the same source and grade drops its 출처 column and says them once,
+  12 px under the table at the first cell's text (`모든 행: 판정 규칙 · A`; DD 2208: the footer names no grade), and when
+  two columns are left it takes G's width at its own sizes (cells 17 px, 24 px a cell); a full appendix (ten rows) keeps
+  the column, there being no room for the line; a two-column table's width counts a disputed figure's `다른 출처 …`
+  line, at 15 px under its value; a two-column table or appendix whose widest pair is wider than 760 takes the page's
+  width (564 → 760 → the page, the narrowest where no cell folds; DD 2320);
 - a gauges row keeps a number (its unit with it) and the `이상|이하|미만|초과` after it on one line (no-break spaces,
   DD 1606);
 - R2's figure line says `20거래일 최고와 같음` when the narrowing rounds to 0.00 (no direction word on a zero; the 투자

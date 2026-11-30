@@ -391,25 +391,25 @@ describe("the F-A pages (DD 1935 §5-1, §5-2)", () => {
     }
   });
   test("each footer names its page's sources and the as of; the last carries the font licence instead, once", () => {
-    expect(footLeft(ps[1]!.html)).toBe("출처: FRED, CBOE · 기준 2026-11-27 08:00 KST");
-    expect(footLeft(ps[26]!.html)).toBe("기준 2026-11-27 08:00 KST");
+    expect(footLeft(ps[1]!.html)).toBe("출처: FRED, CBOE · 판정 2026-11-27 08:00 KST");
+    expect(footLeft(ps[26]!.html)).toBe("판정 2026-11-27 08:00 KST");
     // DD 0103-b F, word for word
     expect(FONT_LICENCE).toBe("글꼴 Noto Sans KR · SIL OFL 1.1");
     expect(footLeft(ps[27]!.html)).toBe(FONT_LICENCE);
     expect(undot(html).split(FONT_LICENCE).length - 1).toBe(1);
-    for (const p of ps.slice(0, -1)) expect(footLeft(p.html).endsWith(`기준 ${kstStamp(FIXTURE_AS_OF)}`)).toBe(true);
+    for (const p of ps.slice(0, -1)) expect(footLeft(p.html).endsWith(`판정 ${kstStamp(FIXTURE_AS_OF)}`)).toBe(true);
   });
   test("a footer too wide for its sources keeps the first ones and says how many more: 외 n곳", () => {
     const x = deckFixture("a");
     for (const [id, src] of Object.entries(x.data.sources)) x.data.sources[id] = { ...src, name: `${src.name} 아주 긴 출처 이름이에요` };
     const p3 = footLeft(pages(renderDeck(x.spec, x.data))[2]!.html);
-    const m = /^출처: (.+) 외 (\d+)곳 · 기준 2026-11-27 08:00 KST$/.exec(p3);
+    const m = /^출처: (.+) 외 (\d+)곳 · 판정 2026-11-27 08:00 KST$/.exec(p3);
     expect(m).not.toBeNull();
     // five sources on the page: those named plus those counted
     expect(m![1]!.split(", ").length + Number(m![2])).toBe(5);
     expect(textW(p3, 14)).toBeLessThanOrEqual(1152 - 120);
     // with the short names every source is named
-    expect(footLeft(ps[2]!.html)).toBe("출처: FRED, CBOE, BLS, KRX, 판정 규칙 · 기준 2026-11-27 08:00 KST");
+    expect(footLeft(ps[2]!.html)).toBe("출처: FRED, CBOE, BLS, KRX, 판정 규칙 · 판정 2026-11-27 08:00 KST");
   });
   test("the disclaimer word for word on the last page, the playbook sentence only when asked", () => {
     const last = ps[27]!.html;
@@ -418,7 +418,7 @@ describe("the F-A pages (DD 1935 §5-1, §5-2)", () => {
     const pb = deckFixture("a");
     pb.spec.slides[27] = { ...pb.spec.slides[27]!, kind: "disclaimer", playbook: true } as Slide;
     expect(pages(renderDeck(pb.spec, pb.data))[27]!.html).toContain(`<p data-role="disclaimer-playbook">${DISCLAIMER_PLAYBOOK}</p>`);
-    expect(textOf(last)).toContain("생성 2026-11-27 08:12 KST · 데이터 기준 2026-11-27 08:00 KST");
+    expect(textOf(last)).toContain("생성 2026-11-27 08:12 KST · 판정 2026-11-27 08:00 KST");
   });
   test("numbers come from the data: big figures, a disputed one with the other source's value beside it", () => {
     const p2 = ps[1]!.html;
@@ -434,7 +434,7 @@ describe("the F-A pages (DD 1935 §5-1, §5-2)", () => {
     expect(p1).toContain('<span class="ring" data-viz="hand-mark"><mark class="hl">경계가 이어지고</mark></span>');
     // DD 1509 4: no second basis line above the footer
     expect(textOf(p1).split("2026-11-27 08:00 KST").length - 1).toBe(1);
-    expect(footLeft(p1)).toBe("출처: FRED · 기준 2026-11-27 08:00 KST");
+    expect(footLeft(p1)).toBe("출처: FRED · 판정 2026-11-27 08:00 KST");
     // the particle after the highlight stays on its line
     const c = deckFixture("c");
     expect(pages(renderDeck(c.spec, c.data))[0]!.html).toContain('<span class="tie"><span class="ring" data-viz="hand-mark"><mark class="hl">방어 준비 단계</mark></span>예요</span>');
@@ -454,7 +454,7 @@ describe("the F-A pages (DD 1935 §5-1, §5-2)", () => {
     // a capture is listed under its grade by the outlet the footer names
     expect(list.some((l) => /^합성 SNS · @sample_analyst · 캡처 11월 26일 \d{2}:\d{2} · example\.invalid\/cap-post$/.test(l))).toBe(true);
     const named = new Set(list.map((l) => l.split(" · ")[0]));
-    const inFooters = new Set(ps.flatMap((p) => /^출처: (.+) · 기준/.exec(footLeft(p.html))?.[1]!.split(", ") ?? []));
+    const inFooters = new Set(ps.flatMap((p) => /^출처: (.+) · 판정 \d/.exec(footLeft(p.html))?.[1]!.split(", ") ?? []));
     expect(inFooters.size).toBeGreaterThan(5);
     for (const n of inFooters) expect(named.has(n)).toBe(true);
     expect(html).not.toContain("quant");
@@ -1227,5 +1227,139 @@ describe("deck-3c-2b: a two-column table takes six of the twelve columns, eight 
     const apx = spec.slides.findIndex((s) => s?.kind === "appendix");
     const html = renderSlide(spec, data, { ...(spec.slides[apx] as TableSlide), columns: cols2, rows: [{ a: "코스피", b: "{kospi}" }] } as Slide, apx + 1, spec.slides.length);
     expect(html).toContain('<table class="tbl apx"><thead>');
+  });
+});
+
+describe("deck-3c-3a: what the server writes — 건 in 만, the snapshot's own word, one source column only when rows differ, a disputed figure's line in a table's width (DD 1729 E, F, H; team-lead 2157, 2202)", () => {
+  const { spec, data } = deckFixture("a");
+  const at = spec.slides.findIndex((s) => s?.kind === "table");
+  const apxAt = spec.slides.findIndex((s) => s?.kind === "appendix");
+  const slide = (n: number, s: Partial<TableSlide>, d = data) => renderSlide(spec, d, { ...(spec.slides[n] as TableSlide), ...s } as Slide, n + 1, spec.slides.length);
+  const cols2 = [{ key: "a", label: "항목" }, { key: "b", label: "값", align: "right" as const }];
+
+  test("E: a count of 건 at 10,000 or more in 만, in a table and in the 투자 screen's A7 line; other units as before", () => {
+    const d = structuredClone(data);
+    d.figures.claims4w = { value: 224_750, format: "count", unit: "건", source: "fred", asOf: "2026-11-26" };
+    d.figures.claims_th = { value: 250_000, format: "count", unit: "건", source: "rule", asOf: "2026-11-26" };
+    expect([figureText(d.figures.claims4w), figureText(d.figures.claims_th)]).toEqual(["22만 4,750건", "25만 건"]);
+    const html = textOf(slide(at, { columns: cols2, rows: [{ a: "실업수당", b: "{claims4w}" }, { a: "기준", b: "{claims_th}" }] }, d));
+    expect(html).toContain("22만 4,750건");
+    expect(html).toContain("25만 건");
+    expect(html).not.toMatch(/\d{3},\d{3}건/);
+    // 억원, 개, 조원 stay in full; a 건 with digits of its own too
+    expect([figureText(data.figures.foreign_kospi!), figureText({ ...data.figures.claims4w ?? d.figures.claims4w, digits: 0 })]).toEqual([`${"\u2212"}8,130억원`, "224,750건"]);
+    // only 건: 억원 at 10,000 or more stays in full
+    expect(figureText({ value: 12_345, format: "count", unit: "억원", source: "krx", asOf: "2026-11-26" })).toBe("12,345억원");
+    // the 투자 screen's A7 line (the gauges slide draws the same)
+    expect(conditionFigureText("A7", { sahm: 0.1, claims4w: 224_750 })).toBe("삼의 법칙 0.10 · 실업수당 4주 평균 22만 4,750건");
+    expect(conditionFigureText("A7", { sahm: 0.1, claims4w: 220_000 })).toBe("삼의 법칙 0.10 · 실업수당 4주 평균 22만 건");
+  });
+
+  test("F: the snapshot's time is 판정 in every footer and on the last slide; 기준 is a value's day only, and 데이터 기준 is gone", () => {
+    const html = renderDeck(spec, data);
+    const ps = pages(html);
+    for (const p of ps.slice(0, -1)) expect(footLeft(p.html)).toMatch(/(^| · )판정 2026-11-27 08:00 KST$/);
+    for (const p of ps.slice(0, -1)) expect(footLeft(p.html)).not.toContain("기준");
+    expect(textOf(ps.at(-1)!.html)).toContain("생성 2026-11-27 08:12 KST · 판정 2026-11-27 08:00 KST");
+    expect(undot(html)).not.toContain("데이터 기준");
+    // a value's own day keeps 기준 (FRED · A · 11/25 기준)
+    expect(textOf(ps[1]!.html)).toContain("FRED · A · 11/25 기준");
+  });
+
+  test("H: an appendix whose rows (two to nine) name the same source and grade drops its 출처 column and says them once under the table; rows that differ, one row, or ten keep it (DD 1729 H, 2208)", () => {
+    const by = (src: string) => Object.keys(data.figures).filter((id) => data.figures[id]!.source === src && !data.figures[id]!.conflict);
+    const [f1, f2] = by("fred");
+    const [c1] = by("cboe");
+    const same = slide(apxAt, { columns: cols2, rows: [{ a: "가", b: `{${f1}}` }, { a: "나", b: `{${f2}}` }] });
+    expect(same).not.toContain("<th>출처</th>");
+    expect(same).not.toContain('class="t-table src"');
+    expect(same.match(/<td /g)!.length).toBe(4);
+    // the grade stays: the footer names the source only
+    expect(undot(same)).toContain('</table><p class="apx-src">모든 행: FRED · A</p>');
+    const differ = slide(apxAt, { columns: cols2, rows: [{ a: "가", b: `{${f1}}` }, { a: "나", b: `{${c1}}` }] });
+    expect(differ).toContain("<th>출처</th>");
+    expect(differ).not.toContain("apx-src");
+    expect(textOf(undot(differ))).toContain("FRED · A");
+    const one = slide(apxAt, { columns: cols2, rows: [{ a: "가", b: `{${f1}}` }] });
+    expect(one).toContain("<th>출처</th>");
+    expect(one).not.toContain("apx-src");
+    // the same name with another grade is another source: a grade differs, the column stays
+    const d = structuredClone(data);
+    d.sources.fred2 = { ...d.sources.fred!, grade: "B" };
+    d.figures[f2!] = { ...d.figures[f2!]!, source: "fred2" };
+    expect(slide(apxAt, { columns: cols2, rows: [{ a: "가", b: `{${f1}}` }, { a: "나", b: `{${f2}}` }] }, d)).toContain("<th>출처</th>");
+    // rows that name no source at all (—) keep the column, as before
+    expect(slide(apxAt, { columns: cols2, rows: [{ a: "가", b: "글" }, { a: "나", b: "글" }] })).toContain("<th>출처</th>");
+    // nine rows: the line; ten (a full appendix): no room for it, the column stays
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ a: `지표 ${i + 1}`, b: `{${f1}}` }));
+    expect([slide(apxAt, { columns: cols2, rows: rows(9) }).includes("apx-src"), slide(apxAt, { columns: cols2, rows: rows(10) }).includes("<th>출처</th>")]).toEqual([true, true]);
+    // a table never had the column
+    expect(slide(at, { columns: cols2, rows: [{ a: "가", b: `{${f1}}` }, { a: "나", b: `{${c1}}` }] })).not.toContain("<th>출처</th>");
+  });
+
+  test("H: an appendix left with two columns takes G's width at its own sizes (cells 17 px, 24 px a cell); with its column, or with three, the page", () => {
+    const fred = Object.keys(data.figures).filter((id) => data.figures[id]!.source === "fred" && !data.figures[id]!.conflict);
+    const width = (rows: Record<string, string>[], columns = cols2) => /<table class="tbl[^"]*"(?: style="width:(\d+)px")?>/.exec(slide(apxAt, { columns, rows }))?.[1] ?? "page";
+    const value = figureText(data.figures[fred[0]!]!);
+    const row2 = (name: string) => [{ a: name, b: `{${fred[0]}}` }, { a: "나", b: `{${fred[1]}}` }];
+    expect(width(row2("가"))).toBe("564");
+    // a name that fits at the appendix's sizes but would not at the table's: 564; past the appendix's: 760
+    let name = "지표 이름";
+    while (textW(name, 17) + textW(value, 17) + 48 <= 564) name += "가";
+    const fit = name.slice(0, -1);
+    expect([textW(fit, 17) + textW(value, 17) + 48 <= 564, textW(fit, 18) + textW(value, 18) + 56 > 564]).toEqual([true, true]);
+    expect([width(row2(fit)), width(row2(name))]).toEqual(["564", "760"]);
+    // rows that differ keep the column and the page's width; three columns left take the page
+    const [c1] = Object.keys(data.figures).filter((id) => data.figures[id]!.source === "cboe");
+    expect(width([{ a: "가", b: `{${fred[0]}}` }, { a: "나", b: `{${c1}}` }])).toBe("page");
+    expect(width(row2("가").map((r) => ({ ...r, c: "메모" })), [...cols2, { key: "c", label: "메모" }])).toBe("page");
+  });
+
+  test("the .conf line: a two-column table counts a disputed figure's line (15 px) as part of its cell", () => {
+    const width = (rows: Record<string, string>[], d = data) => /<table class="tbl[^"]*"(?: style="width:(\d+)px")?>/.exec(slide(at, { columns: cols2, rows }, d))?.[1] ?? "page";
+    const value = figureText(data.figures.ust10y!);
+    const line = "다른 출처 4.51% · 합성 매체";
+    expect(textOf(undot(slide(at, { columns: cols2, rows: [{ a: "10년물", b: "{ust10y}" }] })))).toContain(`4.53%${line}`);
+    // a name that fits beside the value at 18 px but not beside the line at 15 px
+    let name = "미국 10년물 국채 금리";
+    while (textW(name, 18) + textW(line, 15) + 56 <= 564) name += "가";
+    expect([textW(name, 18) + textW(value, 18) + 56 <= 564, textW(name, 18) + textW(line, 15) + 56 > 564]).toEqual([true, true]);
+    expect(width([{ a: name, b: "{ust10y}" }])).toBe("760");
+    // the line is 15 px: a name that fits beside it at 15 but would not at 18 stays at six
+    let at15 = "미국 10년물";
+    while (textW(`${at15}가`, 18) + textW(line, 15) + 56 <= 564) at15 += "가";
+    expect([textW(at15, 18) + textW(line, 15) + 56 <= 564, textW(at15, 18) + textW(line, 18) + 56 > 564]).toEqual([true, true]);
+    expect(width([{ a: at15, b: "{ust10y}" }])).toBe("564");
+    // the same name beside the same figure without a dispute (fixture b) stays at six
+    const b = deckFixture("b");
+    expect(b.data.figures.ust10y!.conflict).toBeUndefined();
+    expect(width([{ a: name, b: "{ust10y}" }], b.data)).toBe("564");
+  });
+
+  test("G's third step (DD 2320): a two-column table or appendix whose widest pair is wider than 760 spans the page; up to 760, eight columns", () => {
+    const fred = Object.keys(data.figures).filter((id) => data.figures[id]!.source === "fred" && !data.figures[id]!.conflict);
+    const width = (n: number, rows: Record<string, string>[]) => /<table class="tbl[^"]*"(?: style="width:(\d+)px")?>/.exec(slide(n, { columns: cols2, rows }))?.[1] ?? "page";
+    const value = figureText(data.figures[fred[0]!]!);
+    for (const [n, px, pad] of [[at, 18, 28], [apxAt, 17, 24]] as const) {
+      const pair = (name: string) => textW(name, px) + textW(value, px) + 2 * pad;
+      let name = "지표 이름";
+      while (pair(name) <= 760) name += "가";
+      const fit = name.slice(0, -1);
+      expect([pair(fit) <= 760, pair(fit) > 564, pair(name) > 760]).toEqual([true, true, true]);
+      const rows = (nm: string) => [{ a: nm, b: `{${fred[0]}}` }, { a: "나", b: `{${fred[1]}}` }];
+      expect([width(n, rows(fit)), width(n, rows(name))]).toEqual(["760", "page"]);
+    }
+  });
+
+  test("H: the shared line says what the 출처 column would have — two sources joined by `, ` (real-6 22장 꼴, DD 2320 X4)", () => {
+    const [f1, f2] = Object.keys(data.figures).filter((id) => data.figures[id]!.source === "fred" && !data.figures[id]!.conflict);
+    const [c1, c2] = Object.keys(data.figures).filter((id) => data.figures[id]!.source === "toss");
+    const rows = [{ a: "가", b: `{${f1}} · {${c1}}` }, { a: "나", b: `{${f2}} · {${c2}}` }];
+    const same = textOf(undot(slide(apxAt, { columns: cols2, rows })));
+    // the column, for the same rows and one row more that names one source only
+    const col = undot(slide(apxAt, { columns: cols2, rows: [...rows, { a: "다", b: `{${f1}}` }] }));
+    const first = textOf(/<td class="t-table src">([\s\S]*?)<\/td>/.exec(col)![1]!);
+    expect(first).toMatch(/^[^,]+ · [A-C]\+?, [^,]+ · [A-C]\+?$/);
+    expect(same).toContain(`모든 행: ${first}`);
   });
 });

@@ -148,6 +148,8 @@ mark.hl{background:${c.marker};color:inherit;padding:0 .08em;-webkit-box-decorat
 .tbl.apx td{font-size:17px;padding:7.5px 12px}
 .tbl.apx th{padding:0 12px 9px}
 .tbl.apx td.src{font-size:15px;color:${c.foot}}
+/* DD 2208: an appendix whose rows share one source says it once, 12 px under the table, at the first cell's text */
+.apx-src{margin:12px 0 0;padding:0 12px;font-size:15px;line-height:1.3;color:${c.foot}}
 /* roe-pbr */
 .rp-l{position:absolute;left:0;top:0;width:662px}
 .rp-r{position:absolute;left:686px;top:0;width:466px;padding-top:36px}

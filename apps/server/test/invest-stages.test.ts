@@ -363,6 +363,8 @@ describe("`11지표와 단계 조건` and the agent's invest_snapshot", () => {
     expect(a2).toEqual({ id: "A2", text: "VIX 종가 25 이상 2거래일 연속", state: "unmet", stateText: "미충족", detail: "20.00 · 11월 27일 · FRED · A" });
     expect(d.groups[0]!.rows.find((r) => r.id === "A6")).toMatchObject({ state: "unknown", stateText: "확인 불가", detail: "값이 없어요" });
     expect(d.groups[0]!.rows.find((r) => r.id === "A1")!.detail).toBe("3.60%p · 6개월 최저보다 +0.60%p · 11월 27일 · FRED · A");
+    // DD 1729 E, team-lead 2202: the claims in 만, as the condition says 25만 건 (the deck draws the same line)
+    expect(d.groups[0]!.rows.find((r) => r.id === "A7")!.detail).toBe("삼의 법칙 0.10 · 실업수당 4주 평균 22만 건 · 11월 1일 · FRED · A");
     // D1 and R2 read the same level: the same %p, and no figure line or value says it in % (DD 1520)
     expect([d.groups[1]!.rows.find((r) => r.id === "D1")!.detail, d.groups[2]!.rows.find((r) => r.id === "R2")!.detail].map((s) => s.split(" · ")[0])).toEqual(["3.60%p", "3.60%p"]);
     expect([...d.groups.flatMap((g) => g.rows.map((r) => r.detail)), ...d.core11.map((r) => r.value ?? "")].filter((s) => /\b3\.60%(?!p)/.test(s))).toEqual([]);

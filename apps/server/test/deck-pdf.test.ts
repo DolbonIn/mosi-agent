@@ -11,8 +11,8 @@ import { pageCheckExpression, type DomReport } from "../src/deck/check";
 import { CHROME_FLAGS, ChromeStartFailed, DEFAULT_CHROME, withChrome } from "../src/deck/chrome";
 import { DECK_FONT_FAMILY, fontFacts, fontFileSrc, judgeFont, loadDeckFont, NO_FONT_FAIL, NO_FONT_ROW, type DeckFont } from "../src/deck/font";
 import { deckCss, FA3, FONT_LICENCE, LOCAL_FONT_SRC, renderDeck } from "../src/deck";
-import { DISCLAIMER } from "@pickle/quant";
-import { narrowDots } from "../src/deck/text";
+import { DISCLAIMER, textW } from "@pickle/quant";
+import { fill, narrowDots } from "../src/deck/text";
 import { deckFixture, DOT_PNG, synthCapture } from "./deck-fixtures";
 import type { Slide, TableSlide } from "../src/deck/types";
 
@@ -846,4 +846,74 @@ describe.skipIf(!HAS_CHROME || !FONT_PATH)("deck-3c-2b: the hero's title in even
     },
     60_000,
   );
+});
+
+// ---- deck-3c-3a: an appendix whose rows share one source (DD 1729 H, 2208)
+
+describe.skipIf(!HAS_CHROME)("deck-3c-3a: an appendix whose rows share one source says it once under the table, in Chrome (DD 2208)", () => {
+  test("nine rows: the line 12 px under the table, its text where the first cell's starts, inside the body; two columns at 564; the page check passes (no font needed)", async () => {
+    const { spec, data } = deckFixture("a");
+    const at = spec.slides.findIndex((s) => s?.kind === "appendix");
+    const fred = Object.keys(data.figures).filter((id) => data.figures[id]!.source === "fred" && !data.figures[id]!.conflict);
+    spec.slides[at] = { ...(spec.slides[at] as TableSlide), columns: [{ key: "a", label: "지표" }, { key: "b", label: "값", align: "right" }], rows: Array.from({ length: 9 }, (_, i) => ({ a: `지표 ${i + 1}`, b: `{${fred[i % fred.length]}}` })) };
+    const html = renderDeck(spec, data);
+    const g = await withChrome(CHROME, async (page) => {
+      const f = `${page.dir}/p.html`;
+      await Bun.write(f, html);
+      await page.viewport(1280, 720);
+      await page.goto(`file://${f}`);
+      return page.evaluate<{ gap: number; left: [number, number]; room: number; width: number; text: string; size: string; color: [string, string] }>(`(() => {
+        const p = document.querySelectorAll(".page")[${at}];
+        const t = p.querySelector("table"), l = p.querySelector(".apx-src"), b = p.querySelector(".body"), td = p.querySelector("td");
+        const r = (e) => e.getBoundingClientRect();
+        const first = (e) => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); const n = w.nextNode(); const g = document.createRange(); g.setStart(n, 0); g.setEnd(n, 1); return g.getBoundingClientRect().left; };
+        // td.src as the deck styles it, for the colour (DD 2320 X12)
+        const probe = document.createElement("table"); probe.className = "tbl apx"; probe.innerHTML = '<tbody><tr><td class="t-table src">x</td></tr></tbody>'; b.appendChild(probe);
+        const src = getComputedStyle(probe.querySelector("td")).color; probe.remove();
+        return { gap: Math.round(r(l).top - r(t).bottom), left: [Math.round(first(l)), Math.round(first(td))], room: Math.round(r(b).bottom - r(l).bottom), width: Math.round(r(t).width), text: l.textContent, size: getComputedStyle(l).fontSize, color: [getComputedStyle(l).color, src] };
+      })()`);
+    });
+    expect(g.gap).toBe(12);
+    expect(g.left[0]).toBe(g.left[1]);
+    expect(g.room).toBeGreaterThanOrEqual(0);
+    expect(g.width).toBe(564);
+    expect(g.text.replace(/\s+/g, " ")).toBe("모든 행: FRED · A");
+    // 15 px, in td.src's colour (DD 2208; DD 2320 X12, X15)
+    expect(g.size).toBe("15px");
+    expect(g.color[0]).toBe(g.color[1]);
+    const report = await checkHtml(html);
+    expect(report.fails.filter((x) => x.n === at + 1)).toEqual([]);
+  });
+
+  test("nine rows, two of them a pair wider than 760 (DD 2320): the page's width, no cell folded, the line inside the body; the page check passes", async () => {
+    const { spec, data } = deckFixture("a");
+    const at = spec.slides.findIndex((s) => s?.kind === "appendix");
+    const fred = Object.keys(data.figures).filter((id) => data.figures[id]!.source === "fred" && !data.figures[id]!.conflict);
+    // two long rows, as DD 2320's stress: a long name and words beside the value
+    const long = { a: "하이일드 스프레드 6개월 최저 대비 확대 폭의 속도와 방향", b: `{${fred[0]}} 기준선 위에서 넓어지는 중이에요` };
+    const pair = (r: { a: string; b: string }) => textW(fill(r.a, data.figures).plain, 17) + textW(fill(r.b, data.figures).plain, 17) + 48;
+    expect(pair(long)).toBeGreaterThan(760);
+    const rows = Array.from({ length: 9 }, (_, i) => (i === 3 || i === 6 ? long : { a: `지표 ${i + 1}`, b: `{${fred[i % fred.length]}}` }));
+    spec.slides[at] = { ...(spec.slides[at] as TableSlide), columns: [{ key: "a", label: "지표" }, { key: "b", label: "값", align: "right" }], rows };
+    const html = renderDeck(spec, data);
+    const g = await withChrome(CHROME, async (page) => {
+      const f = `${page.dir}/p.html`;
+      await Bun.write(f, html);
+      await page.viewport(1280, 720);
+      await page.goto(`file://${f}`);
+      return page.evaluate<{ width: number; folded: number; room: number; line: boolean }>(`(() => {
+        const p = document.querySelectorAll(".page")[${at}];
+        const t = p.querySelector("table"), l = p.querySelector(".apx-src"), b = p.querySelector(".body");
+        const r = (e) => e.getBoundingClientRect();
+        const lines = (el) => { const tops = []; const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) for (let i = 0; i < n.data.length; i++) { const g = document.createRange(); g.setStart(n, i); g.setEnd(n, i + 1); const x = [...g.getClientRects()].find((q) => q.width > 0); if (x && !tops.some((y) => Math.abs(y - x.top) <= 4)) tops.push(x.top); } return tops.length; };
+        return { width: Math.round(r(t).width), folded: [...t.querySelectorAll("td")].filter((td) => lines(td) > 1).length, room: Math.round(r(b).bottom - r(l).bottom), line: !!l };
+      })()`);
+    });
+    expect(g.line).toBe(true);
+    expect(g.width).toBe(1152);
+    expect(g.folded).toBe(0);
+    expect(g.room).toBeGreaterThanOrEqual(0);
+    const report = await checkHtml(html);
+    expect(report.fails.filter((x) => x.n === at + 1)).toEqual([]);
+  });
 });

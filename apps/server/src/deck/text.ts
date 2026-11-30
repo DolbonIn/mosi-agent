@@ -3,7 +3,7 @@
  * the checks on what the model wrote (FA4 #6, #9, #10; DD 1935 §0-6). The model writes no number: a digit in its text is
  * allowed only inside a date, a time or a name (MA20, S&P 500, 10년물), never as a figure.
  */
-import { krw, num, pct, pp, rate, UNKNOWN_TEXT, usd } from "@pickle/quant";
+import { krw, manCount, num, pct, pp, rate, UNKNOWN_TEXT, usd } from "@pickle/quant";
 import type { DeckFigure } from "./types";
 
 /** a reference in the model's text: {vix}, {soxl.close} */
@@ -50,7 +50,8 @@ export function figureParts(f: DeckFigure): { pre: string; main: string; post: s
       main = `${num(v, d ?? 2)}%p`;
       break;
     case "count":
-      main = `${num(v, d ?? 0)}${f.unit ?? ""}`;
+      // 건 in 만 at 10,000 or more, as the condition texts say it (DD 1729 E: 22만 건, never 220,000건)
+      main = f.unit === "건" && d == null ? manCount(v, "건") : `${num(v, d ?? 0)}${f.unit ?? ""}`;
       break;
     case "multiple":
       main = `${num(v, d ?? 1)}배`;

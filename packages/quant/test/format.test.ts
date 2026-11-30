@@ -1,6 +1,6 @@
 /** The shared formatter (DD 1935 §0-5) and the signal marks (§0-4). */
 import { describe, expect, test } from "bun:test";
-import { MINUS, UNKNOWN_TEXT, atText, basisNote, delay, easternOffset, estimate, footLine, krw, kst, kstDayTime, kstWithEastern, num, pct, pp, rate, shares, usd, wonTicks } from "../src/format";
+import { MINUS, UNKNOWN_TEXT, atText, basisNote, delay, easternOffset, estimate, footLine, krw, kst, kstDayTime, kstWithEastern, manCount, num, pct, pp, rate, shares, usd, wonTicks } from "../src/format";
 import { SIGNAL_SHAPES, SIGNAL_WORD, TRI_WORD, signalMarkSvg, signalSummary } from "../src/signal";
 
 describe("numbers", () => {
@@ -62,6 +62,20 @@ describe("won ticks in 만 (DD 2228-b)", () => {
     expect(wonTicks([9_500, 10_000, 10_500])).toEqual(["9,500", "10,000", "10,500"]);
     expect(wonTicks([9_000, 10_000, 11_000])).toEqual(["9,000", "10,000", "11,000"]);
     expect(wonTicks([])).toEqual([]);
+  });
+});
+
+describe("counts in 만 (DD 1729 E, team-lead 2202)", () => {
+  test("10,000 or more: 만, with the rest in full when there is one; under it in full", () => {
+    expect([9_999, 10_000, 220_000, 250_000, 224_750, 10_001].map((n) => manCount(n, "건"))).toEqual(["9,999건", "1만 건", "22만 건", "25만 건", "22만 4,750건", "1만 1건"]);
+    expect(manCount(12_345_678, "건")).toBe("1,234만 5,678건");
+    expect(manCount(0, "건")).toBe("0건");
+  });
+  test("rounded to a whole first; a negative takes −; not finite is 확인 불가", () => {
+    expect([manCount(9_999.5, "건"), manCount(249_999.6, "건"), manCount(224_750.4, "건")]).toEqual(["1만 건", "25만 건", "22만 4,750건"]);
+    expect(manCount(-30_000, "건")).toBe(`${MINUS}3만 건`);
+    expect(manCount(-0.4, "건")).toBe("0건");
+    expect([manCount(Number.NaN, "건"), manCount(Number.POSITIVE_INFINITY, "건")]).toEqual([UNKNOWN_TEXT, UNKNOWN_TEXT]);
   });
 });
 

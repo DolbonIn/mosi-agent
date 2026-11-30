@@ -31,7 +31,7 @@ import {
 } from "@pickle/quant";
 import { deckCss, FA3 } from "./style";
 import { esc, figureParts, figureText, fill, narrowDots, REF_RE, unknownText } from "./text";
-import { presentCaptures } from "./validate";
+import { APPENDIX_ROWS, presentCaptures } from "./validate";
 import type { DeckData, DeckFigure, DeckSpec, DeckStageHead, Slide, TableSlide } from "./types";
 
 export const PAGE_W = 1280;
@@ -232,21 +232,44 @@ function figureCell(c: Ctx, cell: string): { html: string; figure: boolean } {
 
 /**
  * DD 2021 (1729 G): a two-column table (a name and its value) takes six of the twelve columns, at the left, and eight
- * when its widest pair does not fit six (cells at 18 px, heads at 15 px, 28 px of padding a cell); any other table and
- * the appendix span the page
+ * when its widest pair does not fit six (cells at 18 px, heads at 15 px, 28 px of padding a cell); any other table spans
+ * the page. DD 2208 (1729 H): an appendix left with two columns once its 출처 column is gone does the same, at its own
+ * sizes (cells at 17 px, 24 px of padding a cell); with its 출처 column it spans the page. DD 2320: a pair wider than
+ * eight spans the page too — held at 760 its cells fold (and an appendix's shared line went past the body)
  */
-function tableWidth(c: Ctx, s: TableSlide): number | null {
-  if (s.kind !== "table" || s.columns.length !== 2) return null;
+function tableWidth(c: Ctx, s: TableSlide, srcCol: boolean): number | null {
+  if (s.columns.length !== 2 || srcCol) return null;
+  const [cellPx, pad] = s.kind === "appendix" ? [17, 24] : [18, 28];
   // a cell as drawn: fill gives a bare {id} its figure's text ({amp_a} → 약 ±1.5%(추정)), as the table shows it
   const plain = (cell: string) => fill(cell, c.data.figures, c.words).plain;
-  const pair = (w: (key: string) => number) => s.columns.reduce((n, col) => n + w(col.key) + 28, 0);
-  const head = s.columns.reduce((n, col) => n + textW(`${col.label}${col.unit ? ` (${col.unit})` : ""}`, 15) + 28, 0);
-  const widest = Math.max(head, ...s.rows.map((r) => pair((k) => textW(plain(String(r[k] ?? "")), 18))));
-  return widest > span(6) ? span(8) : span(6);
+  // team-lead 2157 2: a figure whose sources disagree draws 다른 출처 … under its value (.tbl .conf, a block at 15 px)
+  const conf = (cell: string) => {
+    const m = /^\{([A-Za-z0-9_.:-]{1,40})\}$/.exec(cell.trim());
+    const f = m ? c.data.figures[m[1]!] : undefined;
+    return f ? c.conflict(f) : "";
+  };
+  const cellW = (cell: string) => Math.max(textW(plain(cell), cellPx), conf(cell) ? textW(conf(cell), 15) : 0);
+  const pair = (w: (key: string) => number) => s.columns.reduce((n, col) => n + w(col.key) + pad, 0);
+  const head = s.columns.reduce((n, col) => n + textW(`${col.label}${col.unit ? ` (${col.unit})` : ""}`, 15) + pad, 0);
+  const widest = Math.max(head, ...s.rows.map((r) => pair((k) => cellW(String(r[k] ?? "")))));
+  return widest > span(8) ? null : widest > span(6) ? span(8) : span(6);
+}
+
+/** an appendix row's sources, each as 이름 · 등급 (FA7) */
+function rowSources(c: Ctx, r: Record<string, string>): string {
+  const refs = Object.values(r).flatMap((v) => [...String(v).matchAll(REF_RE)].map((m) => m[1]!));
+  const names = [...new Set(refs.map((id) => c.data.figures[id]).filter(Boolean).map((f) => `${c.srcName(f!.source)} · ${c.data.sources[f!.source]?.grade ?? ""}`))];
+  return names.join(", ") || "—";
 }
 
 function table(c: Ctx, s: TableSlide): string {
   const apx = s.kind === "appendix";
+  // DD 1729 H, 2208: the appendix names each row's sources in its own column (FA7), unless every row (two or more) names
+  // the same source and grade: then one line under the table says them for all (the footer names the source, not its grade).
+  // The line takes 31.5 px; a full appendix (ten rows) has no room for it and keeps the column
+  const srcs = apx ? s.rows.map((r) => rowSources(c, r)) : [];
+  const shared = apx && srcs.length > 1 && srcs.length < APPENDIX_ROWS && srcs[0] !== "—" && srcs.every((x) => x === srcs[0]) ? srcs[0]! : null;
+  const srcCol = apx && !shared;
   const cols = s.columns;
   const head = cols.map((col) => `<th class="${col.align === "right" ? "r" : ""}">${c.t(col.label)}${col.unit ? ` (${esc(col.unit)})` : ""}</th>`).join("");
   const rows = s.rows.map((r, i) => {
@@ -255,16 +278,11 @@ function table(c: Ctx, s: TableSlide): string {
       const right = col.align === "right" || (col.align == null && cell.figure);
       return `<td class="t-table${right ? " r" : ""}">${cell.html}</td>`;
     });
-    // the appendix names each row's sources in its own column (FA7)
-    if (apx) {
-      const refs = Object.values(r).flatMap((v) => [...String(v).matchAll(REF_RE)].map((m) => m[1]!));
-      const names = [...new Set(refs.map((id) => c.data.figures[id]).filter(Boolean).map((f) => `${c.srcName(f!.source)} · ${c.data.sources[f!.source]?.grade ?? ""}`))];
-      tds.push(`<td class="t-table src">${esc(names.join(", ") || "—")}</td>`);
-    }
+    if (srcCol) tds.push(`<td class="t-table src">${esc(srcs[i]!)}</td>`);
     return `<tr${s.highlightRow === i ? ' class="hi"' : ""}>${tds.join("")}</tr>`;
   });
-  const w = tableWidth(c, s);
-  return `<table class="tbl${apx ? " apx" : ""}"${w ? ` style="width:${w}px"` : ""}><thead><tr>${head}${apx ? "<th>출처</th>" : ""}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+  const w = tableWidth(c, s, srcCol);
+  return `<table class="tbl${apx ? " apx" : ""}"${w ? ` style="width:${w}px"` : ""}><thead><tr>${head}${srcCol ? "<th>출처</th>" : ""}</tr></thead><tbody>${rows.join("")}</tbody></table>${shared ? `<p class="apx-src">모든 행: ${esc(shared)}</p>` : ""}`;
 }
 
 /** each kind's body (DD 1935 §5-2) */
@@ -438,9 +456,14 @@ function renderTexts(c: Ctx, s: Slide): { kicker: string; headline: string } {
   return { kicker: c.t(s.kicker), headline: c.t(s.headline) };
 }
 
-/** the footer's left: 출처: FRED, CBOE, 토스증권 · 기준 2026-11-27 08:00 KST, cut to fit beside the page number */
+/**
+ * DD 1729 F: the snapshot's time takes its own word, so 기준 means only a value's day (FRED · A · 11/27 기준) and the last
+ * slide says no 데이터 기준 (each value has its as of)
+ */
+export const STAMP_WORD = "판정";
+/** the footer's left: 출처: FRED, CBOE, 토스증권 · 판정 2026-11-27 08:00 KST, cut to fit beside the page number */
 function footLeft(c: Ctx, names: string[]): string {
-  const basis = `기준 ${kstStamp(c.data.asOf)}`;
+  const basis = `${STAMP_WORD} ${kstStamp(c.data.asOf)}`;
   if (!names.length) return basis;
   const room = 1152 - 120;
   for (let k = names.length; k >= 1; k--) {
@@ -493,7 +516,7 @@ export function renderSlide(spec: DeckSpec, data: DeckData, s: Slide, n: number,
     main = `<div class="hero"><div class="k">${k}</div><h1>${h}</h1><p class="lead">${l}</p></div>`;
   } else if (s.kind === "disclaimer") {
     const t = renderTexts(c, s);
-    main = `<div class="kicker">${t.kicker}</div><h2 class="headline">${t.headline}</h2><div class="dc"><p data-role="disclaimer">${esc(DISCLAIMER)}</p>${s.playbook ? `<p data-role="disclaimer-playbook">${esc(DISCLAIMER_PLAYBOOK)}</p>` : ""}<p class="when">생성 ${esc(kstStamp(data.generatedAt))} · 데이터 기준 ${esc(kstStamp(data.asOf))}</p></div>`;
+    main = `<div class="kicker">${t.kicker}</div><h2 class="headline">${t.headline}</h2><div class="dc"><p data-role="disclaimer">${esc(DISCLAIMER)}</p>${s.playbook ? `<p data-role="disclaimer-playbook">${esc(DISCLAIMER_PLAYBOOK)}</p>` : ""}<p class="when">생성 ${esc(kstStamp(data.generatedAt))} · ${STAMP_WORD} ${esc(kstStamp(data.asOf))}</p></div>`;
   } else {
     const t = renderTexts(c, s);
     main = `<div class="kicker">${t.kicker}</div><h2 class="headline">${t.headline}</h2><div class="body">${body(c, s, n)}</div>`;

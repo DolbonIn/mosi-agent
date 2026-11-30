@@ -4,7 +4,7 @@
  * flows of the person's own Toss read for 9 and R6 (B2e), by @pickle/quant's assessStages. The server only gathers the inputs and says where each came from; every comparison and stage rule is
  * quant's. A series that could not be read is left out, so whatever rests on it is unknown (확인 불가), never unmet.
  */
-import { assessStages, civilDate, dayNumber, momFromIndex, NO_DATA, num, pct, pp, rate, type Point, type StageInput } from "@pickle/quant";
+import { assessStages, civilDate, dayNumber, manCount, momFromIndex, NO_DATA, num, pct, pp, rate, type Point, type StageInput } from "@pickle/quant";
 import type { Core } from "../core.ts";
 import { marketDaysAfter, type DayOverride } from "./calendar.ts";
 import { dayWords } from "./forecasts.ts";
@@ -535,7 +535,7 @@ function figureText(id: string, f: Fig): string {
     case "A6":
       return join(typeof f.below20 === "number" ? `20% 미만 ${f.below20}곳` : null);
     case "A7":
-      return join(f.sahm != null ? `삼의 법칙 ${n2(f.sahm)}` : null, typeof f.claims4w === "number" ? `실업수당 4주 평균 ${num(f.claims4w)}건` : null);
+      return join(f.sahm != null ? `삼의 법칙 ${n2(f.sahm)}` : null, typeof f.claims4w === "number" ? `실업수당 4주 평균 ${manCount(f.claims4w, "건")}` : null);
     case "A8":
       // DD 0426-b: KOSPI named, as in R6, so a 원/달러 tail never reads as the unnamed number's
       return join(f.kospi != null ? `코스피 ${n2(f.kospi)}` : null, f.ma200 != null ? `200일선 ${n2(f.ma200)}` : null, typeof f.usdkrw1m === "number" ? `원/달러 1개월 ${pct(f.usdkrw1m, 1)}` : null);
