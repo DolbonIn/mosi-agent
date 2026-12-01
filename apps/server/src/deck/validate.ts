@@ -102,13 +102,18 @@ const STATE: readonly { side: "above" | "below"; re: RegExp }[] = [
   { side: "above", re: new RegExp(`(?<![가-힣])위${STATE_END}|웃돌(?:아요|고|며|면서|아\\s*있|았|어요)|넘(?:었|겼|어섰|어서\\s*있|어\\s*있)|${["상회", "돌파"].map((w) => `${w}(?:해요|하고|하며|했|\\s*중|하는\\s*중)`).join("|")}|올라(?:섰|\\s*있)`, "g") },
   { side: "below", re: new RegExp(`(?<![가-힣])(?:아래|밑)${STATE_END}|밑돌(?:아요|고|며|면서|았|어요)|${["하회", "이탈"].map((w) => `${w}(?:해요|하고|하며|했|\\s*중|하는\\s*중)`).join("|")}|내려(?:왔|섰|와\\s*있)`, "g") },
 ];
-/** 은/는 after a name, read aloud: a digit's (500 오백, 2 이) or a Latin letter's (L 엘, X 엑스) last sound; josa reads Hangul */
-const topic = (name: string): string => {
-  const last = name.trimEnd().at(-1) ?? "";
-  if (/[0-9]/.test(last)) return /0$|[13678]$/.test(name.trimEnd()) ? "은" : "는";
-  if (/[A-Za-z]/.test(last)) return /[LMNRlmnr]/.test(last) ? "은" : "는";
-  return josa(name, "는");
+/** a name read aloud ends in a final consonant: a digit's reading (500 오백, 2 이), a Latin letter's name (L 엘, X 엑스, Q 큐), a syllable's own */
+const hasJong = (name: string): boolean => {
+  const t = name.trimEnd();
+  const last = t.at(-1) ?? "";
+  if (/[0-9]/.test(last)) return /0$|[13678]$/.test(t);
+  if (/[A-Za-z]/.test(last)) return /[LMNRlmnr]/.test(last);
+  const code = last.charCodeAt(0) - 0xac00;
+  return code >= 0 && code < 11172 && code % 28 !== 0;
 };
+/** 은/는 and 이에요/예요 after a name (S&P500은, VIX는; SOXL이에요, TQQQ예요), which josa leaves as written for digits and letters */
+const topic = (name: string): string => (hasJong(name) ? "은" : "는");
+const copula = (name: string): string => (hasJong(name) ? "이에요" : "예요");
 const reWords = (name: string) => name.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
 /** a line's words end where a word does: a particle at most, 선 after 기준 (기준선을) */
 const LINE_END = "(?:선)?(?:을|를|은|는|이|가|에|의|과|와|도|으로|로)?(?=\\s|$|[,.·)]|예요|이에요)";
@@ -477,7 +482,24 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
   const slides = spec.slides;
   const N = slides.length;
   // team-lead 1609: which way (real-4 sent 23 twice); 1928: and how many, as FA4-7 says (real-7 added one to 22, then sent 23 again)
-  if (N < DECK_MIN || N > DECK_MAX) fail("B2-pages", `장 수는 ${DECK_MIN}–${DECK_MAX}장이에요(지금 ${N}장). ${N < DECK_MIN ? `${DECK_MIN - N}장 이상 더해요` : `${N - DECK_MAX}장 이상 빼요`}`);
+  // deck-3c-4b (DD 0905 5-4): what to add with, counted — the kinds of new content with room at 24 under FA4-7, and the
+  // menu's readings no slide or line uses yet (3 or more) for a numbers3 or a table with room; never appendix or sources
+  const addWith = (): string => {
+    const cap = Math.floor(DECK_MIN / 4);
+    const room = (k: string) => cap - slides.filter((s) => s?.kind === k).length;
+    const fresh = (["risks", "scenarios", "if-then"] as const).filter((k) => room(k) > 0).map((k) => `${k} ${room(k)}`);
+    const used = new Set<string>([...JSON.stringify(spec).matchAll(REF_RE)].map((m) => m[1]!));
+    for (const s of slides) if (s) for (const r of slideRefs(s)) used.add(r.id);
+    const drawn = new Set(slides.flatMap((s) => DRAWN_IDS[String(s?.kind)] ?? []));
+    const unused = Object.entries(data.figures).filter(([id, f]) => !f.role && !f.of && typeof f.value === "number" && !used.has(id) && !drawn.has(id)).length;
+    const holds = (["numbers3", "table"] as const).filter((k) => room(k) > 0);
+    return [
+      fresh.length ? ` 새 내용으로 더할 수 있는 장: ${fresh.join(", ")}.` : "",
+      unused >= 3 && holds.length ? ` 아직 쓰지 않은 지표 ${unused}개는 ${holds.join("나 ")}로 더해도 돼요.` : "",
+      " 부록과 출처로 채우지 않아요.",
+    ].join("");
+  };
+  if (N < DECK_MIN || N > DECK_MAX) fail("B2-pages", `장 수는 ${DECK_MIN}–${DECK_MAX}장이에요(지금 ${N}장). ${N < DECK_MIN ? `${DECK_MIN - N}장 이상 더해요.${addWith()}` : `${N - DECK_MAX}장 이상 빼요`}`);
   let captures = 0;
 
   /**
@@ -562,7 +584,7 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
   });
   const n3Used = new Map<string, number>();
   // deck-3c-3b K1 (DD 2208): a note said twice says nothing new on its second slide; the first slide that wrote each
-  const noteAt = new Map<string, number>();
+  const noteAt = new Map<string, { n: number; symbol?: string }>();
   slides.forEach((s, i) => {
     const n = i + 1;
     const kind = s?.kind;
@@ -600,8 +622,12 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
       if (t.field === "note" || /^notes\[\d+\]$/.test(t.field)) {
         const same = t.text.replace(/\s+/g, " ").trim();
         const first = noteAt.get(same);
-        if (first) at("B2-same", `${t.field}: ${first}장 note와 글자째 같아요. 이 장에서만 볼 것을 써요`);
-        else noteAt.set(same, n);
+        // deck-3c-4b (DD 0905 5-3): two symbols' level-charts — name both, and what only this symbol's may say
+        const sym = kind === "level-chart" ? String((s as { symbol?: unknown }).symbol ?? "").trim() : "";
+        if (first && sym && first.symbol)
+          at("B2-same", `${t.field}: ${first.n}장(${first.symbol}) note와 글자째 같아요. 이 장은 ${sym}${copula(sym)}. ${sym}에서만 볼 것을 써요(손절까지 거리, 선들 사이 자리).`);
+        else if (first) at("B2-same", `${t.field}: ${first.n}장 note와 글자째 같아요. 이 장에서만 볼 것을 써요`);
+        else noteAt.set(same, { n, ...(sym ? { symbol: sym } : {}) });
       }
     }
     if (long >= 3) at("FA4-1", `40자가 넘는 문장이 ${long}개예요(2개까지)`);

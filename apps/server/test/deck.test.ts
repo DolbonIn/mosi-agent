@@ -180,9 +180,27 @@ describe("the deck's shape (FA4 #7, #12; B-2; FA7)", () => {
     const cut = spec.slides.filter((_, i) => ![9, 13, 19, 21].includes(i));
     expect(cut.length).toBe(24);
     expect(pages(validateDeck({ ...spec, slides: cut }, data))).toEqual([]);
-    expect(pages(validateDeck({ ...spec, slides: cut.filter((_, i) => i !== 6) }, data))).toEqual(["장 수는 24–30장이에요(지금 23장). 1장 이상 더해요"]);
+    // deck-3c-4b (DD 0905 5-4): with what to add, counted
+    expect(pages(validateDeck({ ...spec, slides: cut.filter((_, i) => i !== 6) }, data))).toEqual(["장 수는 24–30장이에요(지금 23장). 1장 이상 더해요. 새 내용으로 더할 수 있는 장: risks 5, scenarios 5, if-then 5. 아직 쓰지 않은 지표 14개는 numbers3나 table로 더해도 돼요. 부록과 출처로 채우지 않아요."]);
     // real-7's first draft had 22: two to add; 33 has three to cut
-    expect(pages(validateDeck({ ...spec, slides: cut.filter((_, i) => i !== 6 && i !== 10) }, data))).toEqual(["장 수는 24–30장이에요(지금 22장). 2장 이상 더해요"]);
+    expect(pages(validateDeck({ ...spec, slides: cut.filter((_, i) => i !== 6 && i !== 10) }, data))).toEqual(["장 수는 24–30장이에요(지금 22장). 2장 이상 더해요. 새 내용으로 더할 수 있는 장: risks 5, scenarios 5, if-then 5. 아직 쓰지 않은 지표 14개는 numbers3나 table로 더해도 돼요. 부록과 출처로 채우지 않아요."]);
+    // two readings left unused: no numbers3 or table sentence
+    const few = structuredClone(data);
+    for (const id of Object.keys(few.figures)) if (/_sup$|_res$|^ev_/.test(id)) delete few.figures[id];
+    // a count grid11 draws is no unused reading (the deck has a grid11)
+    few.figures.core_risk = { ...few.figures.unknown11!, name: "11지표 중 위험" };
+    expect(pages(validateDeck({ ...spec, slides: cut.filter((_, i) => i !== 6 && i !== 10) }, few))).toEqual(["장 수는 24–30장이에요(지금 22장). 2장 이상 더해요. 새 내용으로 더할 수 있는 장: risks 5, scenarios 5, if-then 5. 부록과 출처로 채우지 않아요."]);
+    // a line (of, no role) and a reading with no value are no unused readings either: still two (lead Y9, Y17)
+    const fewer = structuredClone(few);
+    fewer.figures.lead_line = { ...few.figures.unknown11!, name: "VIX 20일선", of: "vix" };
+    fewer.figures.lead_gap = { ...few.figures.unknown11!, name: "빈 지표", value: null };
+    // a line whose reading is not in the menu keeps its role and loses its of (data.ts): still no reading (DD 1716-b, lead Y8)
+    fewer.figures.lead_th = { ...few.figures.unknown11!, name: "시장 폭 기준", role: "threshold" };
+    expect(pages(validateDeck({ ...spec, slides: cut.filter((_, i) => i !== 6 && i !== 10) }, fewer))).toEqual(["장 수는 24–30장이에요(지금 22장). 2장 이상 더해요. 새 내용으로 더할 수 있는 장: risks 5, scenarios 5, if-then 5. 부록과 출처로 채우지 않아요."]);
+    // risks and numbers3 at the cap (6 of 24): left out; 38 readings unused, a table may take them
+    const at = (k: string) => spec.slides.find((x) => x?.kind === k)!;
+    const capped = [at("hero"), ...Array(6).fill(at("numbers3")), ...Array(6).fill(at("risks")), at("scenarios"), at("if-then"), at("disclaimer")];
+    expect(pages(validateDeck({ ...spec, slides: capped }, data))).toEqual(["장 수는 24–30장이에요(지금 16장). 8장 이상 더해요. 새 내용으로 더할 수 있는 장: scenarios 5, if-then 5. 아직 쓰지 않은 지표 38개는 table로 더해도 돼요. 부록과 출처로 채우지 않아요."]);
     expect(pages(validateDeck({ ...spec, slides: [...grow(3), spec.slides[7]!, spec.slides[12]!] }, data))).toEqual(["장 수는 24–30장이에요(지금 33장). 3장 이상 빼요"]);
   });
   test("slide count 24–30, hero first, disclaimer last and once, numbers3 in the first three", () => {
@@ -1454,6 +1472,42 @@ describe("deck-3c-3b: what a table's rows may hold, and a note said once (DD 220
     const sp = structuredClone(spec);
     (sp.slides[listed] as { notes: string[] }).notes[0] = first;
     expect(validateDeck(sp, data).filter((f) => f.rule === "B2-same").map((f) => `${f.n} ${f.what}`)).toEqual([`${listed + 1} notes[0]: ${i + 1}장 note와 글자째 같아요. 이 장에서만 볼 것을 써요`]);
+  });
+
+  test("two symbols' level-charts with one note (DD 0905 5-3): the what names both symbols and what only this one's may say; against another kind's note, as before", () => {
+    const { spec, data } = deckFixture("a");
+    const lc = spec.slides.flatMap((x, i) => (x?.kind === "level-chart" ? [i] : []));
+    expect(lc.length).toBe(2);
+    const [i, j] = [lc[0]!, lc[1]!];
+    const same = (edit: (sp: DeckSpec) => void) => {
+      const sp = structuredClone(spec);
+      edit(sp);
+      return validateDeck(sp, data).filter((f) => f.rule === "B2-same").map((f) => `${f.n} ${f.what}`);
+    };
+    const lcs = (sp: DeckSpec, k: number) => sp.slides[k] as { note: string; symbol: string };
+    expect(same((sp) => (lcs(sp, j).note = lcs(sp, i).note))).toEqual([`${j + 1} note: ${i + 1}장(SOXL) note와 글자째 같아요. 이 장은 KORU예요. KORU에서만 볼 것을 써요(손절까지 거리, 선들 사이 자리).`]);
+    // 이에요 after a name that ends in a final sound (SOXL 엘)
+    expect(same((sp) => {
+      [lcs(sp, i).symbol, lcs(sp, j).symbol] = ["KORU", "SOXL"];
+      lcs(sp, j).note = lcs(sp, i).note;
+    })).toEqual([`${j + 1} note: ${i + 1}장(KORU) note와 글자째 같아요. 이 장은 SOXL이에요. SOXL에서만 볼 것을 써요(손절까지 거리, 선들 사이 자리).`]);
+    // 예요 after a letter whose name ends in a vowel (TQQQ 큐; lead Y2)
+    expect(same((sp) => {
+      lcs(sp, j).symbol = "TQQQ";
+      lcs(sp, j).note = lcs(sp, i).note;
+    })).toEqual([`${j + 1} note: ${i + 1}장(SOXL) note와 글자째 같아요. 이 장은 TQQQ예요. TQQQ에서만 볼 것을 써요(손절까지 거리, 선들 사이 자리).`]);
+    // 이에요 after M (엠) as after L (DD 1716-b C4)
+    expect(same((sp) => {
+      lcs(sp, j).symbol = "QQQM";
+      lcs(sp, j).note = lcs(sp, i).note;
+    })).toEqual([`${j + 1} note: ${i + 1}장(SOXL) note와 글자째 같아요. 이 장은 QQQM이에요. QQQM에서만 볼 것을 써요(손절까지 거리, 선들 사이 자리).`]);
+    const other = spec.slides.findIndex((x) => x?.kind !== "level-chart" && typeof (x as { note?: unknown }).note === "string");
+    expect(other).toBeGreaterThanOrEqual(0);
+    expect(same((sp) => (lcs(sp, j).note = (sp.slides[other] as { note: string }).note))).toEqual([`${j + 1} note: ${other + 1}장 note와 글자째 같아요. 이 장에서만 볼 것을 써요`]);
+    // a flows slide has a symbol too, and is no level-chart
+    const flows = spec.slides.findIndex((x) => x?.kind === "flows");
+    expect(flows).toBeGreaterThanOrEqual(0);
+    expect(same((sp) => (lcs(sp, j).note = (sp.slides[flows] as { notes: string[] }).notes[0]!))).toEqual([`${j + 1} note: ${flows + 1}장 note와 글자째 같아요. 이 장에서만 볼 것을 써요`]);
   });
 
   test("K5: a table or appendix cell naming what a drawn slide of the deck draws goes back, with that slide's number; with no such slide it passes", () => {

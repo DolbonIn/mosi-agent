@@ -3,15 +3,18 @@
  * deck, from qa/invest-fixtures.ts (the server's cards and builders at 4ba7be7; the deck hand-made), drawn by CardView.
  * The level chart card waits for the shared ui/InvestChart (lead 0931).
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Card, InvestDeckCard } from "@pickle/protocol";
 import { DISCLAIMER } from "@pickle/quant";
-import { clearToken, setToken } from "../src/api/client";
+import { ApiError, clearToken, setToken } from "../src/api/client";
 import { messagesStore } from "../src/api/store";
 import { registerScreen } from "../src/app/nav";
 import { CardView } from "../src/screens/chat/cards/CardView";
+import { answeredCard, askAgain, deckFile, deckPresses, retryDeck } from "../src/screens/chat/cards/InvestReport";
+import { MediaView, type MediaFile } from "../src/screens/more/archive/MediaGrid";
+import { attachmentsRes } from "../src/screens/more/data";
 import { DAILIES, DECKS, EVENTS, RULE_CHANGES } from "./invest-fixtures";
 
 const html = (el: ReactElement) => renderToStaticMarkup(el);
@@ -47,6 +50,7 @@ function element(out: string, cls: string): string {
 afterEach(() => {
   sent = [];
   messagesStore.set({});
+  deckPresses.set({});
 });
 
 describe("invest_rule_change (DD 1935 §2-3; the server's card, B2b-1)", () => {
@@ -234,11 +238,11 @@ describe("invest_daily (DD 1935 §2-4, 0059 §2; the server's card, B2c-1)", () 
     expect(out.indexOf("ivdaily-events")).toBeGreaterThan(out.indexOf('class="ivrows"'));
     expect(out.indexOf("ivdaily-events")).toBeLessThan(out.indexOf("ivdaily-actions"));
     const actions = element(out, "ivdaily-actions");
-    expect(text(actions)).toBe("덱 만드는 중");
+    expect(text(actions)).toBe("심층판 만드는 중");
     expect(actions).toContain("disabled");
   });
 
-  test("escape stage 4: the danger line with the full mark, a recovery line plain (no mark), the move line with the full mark, the data-gap line with the half mark, 덱 보기", () => {
+  test("escape stage 4: the danger line with the full mark, a recovery line plain (no mark), the move line with the full mark, the data-gap line with the half mark, 심층판 보기", () => {
     const card = DAILIES["daily-danger"]!;
     const out = view(card);
     const high = element(out, "ivdaily-high");
@@ -251,7 +255,7 @@ describe("invest_daily (DD 1935 §2-4, 0059 §2; the server's card, B2c-1)", () 
     expect(text(gap)).toBe(card.dataGap!);
     // the gap line before the model's lines (the protocol's order)
     expect(out.indexOf("ivdaily-gap")).toBeLessThan(out.indexOf("ivcard-notes"));
-    expect(text(element(out, "ivdaily-actions"))).toBe("덱 보기");
+    expect(text(element(out, "ivdaily-actions"))).toBe("심층판 보기");
   });
 
   test("after a US holiday with no summary (DD 0733 3): the holiday line under the head, the no-summary line with the half mark instead of three lines, the move line plain", () => {
@@ -312,7 +316,7 @@ describe("invest_event: the D-1 card (DD 0109 §1; the server's eventCard)", () 
   });
 });
 
-describe("invest_deck (DD 1935 §2-6, 0059 §3)", () => {
+describe("invest_deck: the server's card (deck-3b; DD 0153 B–D, 0154 3)", () => {
   test("ready: the first slide box with its hairline, the name, meta, summary lines, foot and the closing sentence; the whole head opens the PDF", () => {
     const card = DECKS["deck-ready"]!;
     const out = view(card);
@@ -321,17 +325,23 @@ describe("invest_deck (DD 1935 §2-6, 0059 §3)", () => {
     expect(open.startsWith("<button")).toBe(true);
     expect(open).toContain('class="ivdeck-thumb"');
     expect(text(element(out, "ivdeck-name"))).toBe(card.name);
-    expect(text(element(open, "ivfoot"))).toBe(card.meta!);
+    expect(text(element(open, "ivfoot"))).toBe("24장 · PDF");
     expect(paras(element(out, "ivcard-notes"))).toBe(3);
+    expect(text(element(out, "ivcard-foot"))).toContain(card.foot!);
     expect(count(out, DISCLAIMER)).toBe(1);
-    expect(out).not.toContain("ProgressBar");
+    expect(out).not.toContain("progressbar");
+    // read-only (another person's view, a shared thread): drawn the same, nothing opens
+    const readOnly = view(card, false);
+    expect(readOnly).not.toContain("<button");
+    expect(element(readOnly, "ivdeck-open").startsWith("<div")).toBe(true);
+    expect(element(readOnly, "ivdeck-open")).toContain('class="ivdeck-thumb"');
   });
 
-  test("the first slide: the server's raw path gets the session token (no cookie session: agent-runtime 0221); any other url is drawn as it came", () => {
+  test("the first slide: the server's /api/blobs/<deckId> gets the session token (no cookie session); any other url is drawn as it came", () => {
     setToken("qa-tok");
     try {
       const out = view(DECKS["deck-ready"]!);
-      expect(out).toContain('<img src="/api/attachments/att_thumb_1127/raw?token=qa-tok"');
+      expect(out).toContain('<img src="/api/blobs/dk_1127?token=qa-tok"');
       const other = view({ ...DECKS["deck-ready"]!, thumbUrl: "https://cdn.example.net/s1.png" } as Card);
       expect(other).toContain('<img src="https://cdn.example.net/s1.png"');
     } finally {
@@ -339,40 +349,94 @@ describe("invest_deck (DD 1935 §2-6, 0059 §3)", () => {
     }
   });
 
-  test("the deck's file (agent-runtime 0221) opens it even without attachmentId", () => {
-    const card = { ...DECKS["deck-ready"]!, attachmentId: undefined, file: { id: "att_deck_f", filename: "심층판.pdf", size: 812_000, createdAt: 1 } } as Card;
-    expect(element(view(card), "ivdeck-open").startsWith("<button")).toBe(true);
-    expect(element(view({ ...DECKS["deck-ready"]!, attachmentId: undefined } as Card), "ivdeck-open").startsWith("<div")).toBe(true);
+  test("the PDF deleted from 보관함: no slide box and nothing to open, the server's meta; the name, summary, foot and closing sentence stay", () => {
+    const card = DECKS["deck-deleted"]!;
+    const out = view(card);
+    // an empty box or the slide would look as if it opens (DD 0153 D)
+    expect(out).not.toContain("ivdeck-thumb");
+    expect(out).not.toContain("<img");
+    expect(out).not.toContain("<button");
+    const head = element(out, "ivdeck-open");
+    expect(head.startsWith("<div")).toBe(true);
+    expect(text(element(head, "ivdeck-name"))).toBe(card.name);
+    expect(text(element(head, "ivfoot"))).toBe("보관함에서 지웠어요");
+    expect(paras(element(out, "ivcard-notes"))).toBe(3);
+    expect(text(element(out, "ivcard-foot"))).toContain(card.foot!);
+    expect(count(out, DISCLAIMER)).toBe(1);
+    // the file alone gone (a card the server has not rewritten yet keeps its slide): drawn, nothing to open
+    const stale = view({ ...DECKS["deck-ready"]!, attachmentId: undefined } as Card);
+    expect(stale).toContain('class="ivdeck-thumb"');
+    expect(element(stale, "ivdeck-open").startsWith("<div")).toBe(true);
   });
 
-  test("making: 만드는 중 · n/m장 with its bar, a still empty box, nothing to open", () => {
+  test("making: 만드는 중 · n/m장 with its bar, a still empty box, nothing to open, no foot; the closing sentence the row holds (DD 0154 3)", () => {
     const card = DECKS["deck-making"]!;
     const out = view(card);
-    expect(text(out)).toContain("만드는 중 · 12/28장");
+    expect(text(out)).toContain("만드는 중 · 12/24장");
     // said once (DD 2225 N3): the name in the title only, the progress line once, and it names the bar
     expect(count(text(out), card.name)).toBe(1);
     expect(count(text(out), "만드는 중")).toBe(1);
-    expect(out).toMatch(/role="progressbar" aria-label="만드는 중 · 12\/28장"/);
+    expect(out).toMatch(/role="progressbar" aria-label="만드는 중 · 12\/24장"/);
     expect(element(out, "ivdeck-open").startsWith("<div")).toBe(true);
+    expect(out).toContain('class="ivdeck-thumb"');
     expect(out).not.toContain("<img");
     expect(out).not.toContain("ivcard-notes");
-    // the protocol lets any state carry the file and summary lines (no server builds deck cards yet): while it is made
-    // the deck still opens nothing and says nothing more (DD 1935 §2-6; lead 2235b M10, M12)
-    const early: InvestDeckCard = { ...card, attachmentId: "att_deck_early", file: { id: "att_deck_early", filename: "덱.pdf", size: 10, createdAt: 1 }, summary: ["아직 만드는 중인 요약"] } as InvestDeckCard;
+    expect(out).not.toContain('class="ivfoot');
+    expect(count(out, DISCLAIMER)).toBe(1);
+    // whatever else a making card carries, it opens nothing and says nothing more while it is made (DD 1935 §2-6)
+    const early: InvestDeckCard = { ...card, attachmentId: "f_deck_early", thumbUrl: "/api/blobs/dk_early", meta: "24장 · PDF", summary: ["아직 만드는 중인 요약"], foot: "기준" };
     const outEarly = view(early);
     expect(element(outEarly, "ivdeck-open").startsWith("<div")).toBe(true);
     expect(outEarly).not.toContain("<button");
+    expect(outEarly).not.toContain("<img");
     expect(outEarly).not.toContain("ivcard-notes");
     expect(outEarly).not.toContain("아직 만드는 중인 요약");
+    expect(outEarly).not.toContain('class="ivfoot');
   });
 
-  test("failed: 덱을 만들지 못했어요, the reason, 다시 만들기 (sends a line); not interactive: no button", () => {
-    const card = DECKS["deck-failed"]!;
-    const out = view(card);
-    expect(text(element(out, "ccard-title"))).toBe("덱을 만들지 못했어요");
-    expect(text(out)).toContain(card.failReason!);
-    expect(text(element(out, "ivdaily-actions"))).toBe("다시 만들기");
-    expect(view(card, false)).not.toContain("다시 만들기");
+  test("making from its first card: 0/N with the bar (no line that turns into a bar: DD 0153 C)", () => {
+    const out = view(DECKS["deck-making-0"]!);
+    expect(text(out)).toContain("만드는 중 · 0/24장");
+    expect(out).toMatch(/role="progressbar" aria-label="만드는 중 · 0\/24장"/);
+    expect(out).not.toContain('class="ivcard-sub"');
+  });
+
+  test("failed with retry: the name is the title (no second couldn't-make line), the server's reason, the summary, 다시 만들기, foot and the closing sentence, in that order", () => {
+    for (const card of [DECKS["deck-failed"]!, DECKS["deck-failed-soxl"]!]) {
+      const out = view(card);
+      expect(out).toContain('data-state="failed"');
+      expect(text(element(out, "ccard-title"))).toBe(card.name);
+      expect(count(text(out), "만들지 못했어요")).toBe(1);
+      expect(text(element(out, "ivcard-reason"))).toBe(card.failReason!);
+      expect(paras(element(out, "ivcard-notes"))).toBe(3);
+      expect(text(element(out, "ivdaily-actions"))).toBe("다시 만들기");
+      expect(text(element(out, "ivcard-foot"))).toContain(card.foot!);
+      const order = ["ccard-title", "ivcard-reason", "ivcard-notes", "ivdaily-actions", "ivcard-foot"].map((c) => out.indexOf(element(out, c)));
+      expect(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1]!))).toBe(true);
+      expect(out.indexOf(DISCLAIMER)).toBeGreaterThan(order[4]!);
+      expect(count(out, DISCLAIMER)).toBe(1);
+      expect(out).not.toContain("ivdeck-thumb");
+      expect(out).not.toContain("<img");
+      // read-only (another person's view, a shared thread): no button
+      expect(view(card, false)).not.toContain("다시 만들기");
+    }
+  });
+
+  test("failed without retry (CHECK_FAIL: the same spec fails the same way; a retried deck that failed again): the reason, no button", () => {
+    for (const card of [DECKS["deck-failed-check"]!, { ...DECKS["deck-failed"]!, retry: undefined } as InvestDeckCard]) {
+      const out = view(card);
+      expect(text(element(out, "ccard-title"))).toBe(card.name);
+      expect(text(element(out, "ivcard-reason"))).toBe(card.failReason!);
+      expect(out).not.toContain("다시 만들기");
+      expect(out).not.toContain("ivdaily-actions");
+      expect(paras(element(out, "ivcard-notes"))).toBe(3);
+      expect(count(out, DISCLAIMER)).toBe(1);
+    }
+  });
+
+  test("the word is 심층판 in every state (DD 0153 C): the app adds no 덱", () => {
+    for (const [name, card] of Object.entries(DECKS)) expect([name, text(view(card))]).not.toContainEqual(expect.stringContaining("덱"));
+    expect(Object.keys(DECKS).length).toBe(7);
   });
 
   test("덱 보기 on the report finds the deck card of the same message", () => {
@@ -380,5 +444,215 @@ describe("invest_deck (DD 1935 §2-6, 0059 §3)", () => {
     messagesStore.set({ t1: { items: [{ id: "m1", cards: [DAILIES["daily-danger"]!, deck] }], draft: null, streaming: false, loading: false, loaded: true } as never });
     const out = view(DAILIES["daily-danger"]!);
     expect(element(out, "ivdaily-actions")).not.toContain("disabled");
+  });
+});
+
+describe("다시 만들기: POST /api/invest/decks/:deckId/retry, no message (DD 0153 B; SERVER-CONTRACT › 심층판 › Again)", () => {
+  const realFetch = globalThis.fetch;
+  const calls: { method: string; url: string; body: unknown }[] = [];
+  let next: () => Response | Promise<Response> = () => new Response("{}", { status: 500 });
+  const json = (v: unknown, status: number) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json" } });
+  beforeAll(() => {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ method: init?.method ?? "GET", url: String(input), body: init?.body });
+      return next();
+    }) as unknown as typeof fetch;
+    setToken("qa-tok");
+  });
+  afterAll(() => {
+    globalThis.fetch = realFetch;
+    clearToken();
+  });
+
+  test("202: the server's card, back to making 0/N; one POST to the deck's route with no body, nothing sent to the thread", async () => {
+    calls.length = 0;
+    const making = DECKS["deck-making-0"]!;
+    next = () => json({ card: { ...making, deckId: "dk_1127c" } }, 202);
+    const card = await retryDeck("dk_1127c");
+    expect(card).toEqual({ ...making, deckId: "dk_1127c" });
+    expect(calls.length).toBe(1);
+    expect(calls[0]!.method).toBe("POST");
+    expect(new URL(calls[0]!.url, "http://x").pathname).toBe("/api/invest/decks/dk_1127c/retry");
+    expect(calls[0]!.body).toBeUndefined();
+    expect(sent).toEqual([]);
+  });
+
+  test("409 deck_making, 429 deck_day_cap and 404 come back with the server's sentence (what the card shows under its button)", async () => {
+    for (const [status, code, message] of [
+      [409, "deck_making", "지금 만들고 있는 심층판이 있어요. 다 되면 하나 더 만들 수 있어요."],
+      [429, "deck_day_cap", "심층판은 하루에 세 번까지 만들어요. 내일 다시 만들 수 있어요."],
+      [404, "not_found", "심층판을 찾을 수 없어요"],
+    ] as const) {
+      next = () => json({ error: code, message }, status);
+      const e = await retryDeck("dk_1127c").then(
+        () => null,
+        (x: unknown) => x,
+      );
+      expect(e).toBeInstanceOf(ApiError);
+      expect([(e as ApiError).status, (e as ApiError).message]).toEqual([status, message]);
+    }
+  });
+  test("askAgain: the press goes to the store — asking while the POST is out (an earlier sentence gone, the button loading), then the answer with asking off; 409 and 429 keep the button, 404 spends it", async () => {
+    const card = DECKS["deck-failed"]!;
+    const M409 = "지금 만들고 있는 심층판이 있어요. 다 되면 하나 더 만들 수 있어요.";
+    const M429 = "심층판은 하루에 세 번까지 만들어요. 내일 다시 만들 수 있어요.";
+    const M404 = "심층판을 찾을 수 없어요";
+    // an earlier refusal on the card, then a press whose answer waits
+    deckPresses.set({ [card.deckId]: { over: card, error: M409 } });
+    let answer!: (r: Response) => void;
+    next = () => new Promise<Response>((r) => (answer = r));
+    const pressing = askAgain(card);
+    expect(deckPresses.get()[card.deckId]).toEqual({ over: card, asking: true });
+    const asking = view(card);
+    expect(count(asking, "ccard-error")).toBe(0);
+    expect(element(asking, "ivdaily-actions")).toContain('data-state="loading"');
+    expect(element(asking, "ivdaily-actions")).toContain('aria-busy="true"');
+    // the message brings the card again meanwhile (a new object): still busy, the POST is out for this deck
+    expect(element(view({ ...card } as InvestDeckCard), "ivdaily-actions")).toContain('data-state="loading"');
+    answer(json({ error: "deck_making", message: M409 }, 409));
+    await pressing;
+    expect(deckPresses.get()[card.deckId]).toEqual({ over: card, error: M409 });
+    const refused = view(card);
+    expect(text(element(refused, "ccard-error"))).toBe(M409);
+    expect(element(refused, "ivdaily-actions")).toContain('data-state="idle"');
+    const rewritten = view({ ...card } as InvestDeckCard);
+    expect([count(rewritten, "ccard-error"), element(rewritten, "ivdaily-actions").includes('data-state="idle"')]).toEqual([0, true]);
+    // 429 the same; 404 spends the one retry (the button goes)
+    next = () => json({ error: "deck_day_cap", message: M429 }, 429);
+    await askAgain(card);
+    expect(deckPresses.get()[card.deckId]).toEqual({ over: card, error: M429 });
+    next = () => json({ error: "not_found", message: M404 }, 404);
+    await askAgain(card);
+    expect(deckPresses.get()[card.deckId]).toEqual({ over: card, error: M404, spent: true });
+    expect(view(card)).not.toContain("다시 만들기");
+    // 202: the server's card with the message's closing sentence, nothing asking
+    const making = { ...DECKS["deck-making-0"]!, disclaimer: undefined, deckId: card.deckId } as InvestDeckCard;
+    next = () => json({ card: making }, 202);
+    await askAgain(card);
+    expect(deckPresses.get()[card.deckId]).toEqual({ over: card, card: answeredCard(card, making) });
+    expect(view(card)).toContain('data-state="making"');
+    // a network failure: a sentence, the button kept
+    next = () => {
+      throw new TypeError("Failed to fetch");
+    };
+    await askAgain(card);
+    const lost = deckPresses.get()[card.deckId]!;
+    expect([lost.asking, lost.spent, lost.card, typeof lost.error]).toEqual([undefined, undefined, undefined, "string"]);
+    expect(view(card)).toContain("다시 만들기");
+  });
+
+  test("a press holds for the card it was pressed on: 202 draws the server's card; 409 and 429 the sentence under a kept button; 404 the sentence and no button", () => {
+    const card = DECKS["deck-failed"]!;
+    const making = { ...DECKS["deck-making-0"]!, deckId: card.deckId };
+    deckPresses.set({ [card.deckId]: { over: card, card: making } });
+    const after202 = view(card);
+    expect(after202).toContain('data-state="making"');
+    expect(after202).toMatch(/aria-label="만드는 중 · 0\/24장"/);
+    expect(after202).not.toContain("다시 만들기");
+    for (const [error, button] of [
+      ["지금 만들고 있는 심층판이 있어요. 다 되면 하나 더 만들 수 있어요.", true],
+      ["심층판은 하루에 세 번까지 만들어요. 내일 다시 만들 수 있어요.", true],
+      ["심층판을 찾을 수 없어요", false],
+    ] as const) {
+      deckPresses.set({ [card.deckId]: { over: card, error, ...(button ? {} : { spent: true as const }) } });
+      const out = view(card);
+      expect(text(element(out, "ccard-error"))).toBe(error);
+      // one flex item: .ccard-error is a flex row, and copy()'s sentences would each be an item of their own (side by side)
+      expect(element(out, "ccard-error").startsWith('<p class="ccard-error" role="alert"><span>')).toBe(true);
+      expect(out.includes("다시 만들기")).toBe(button);
+      // after a refusal the button keeps its own name, no ↻ 다시 시도하기 (the Button's error state) over "not now" (DD 1352)
+      if (button) expect([text(element(out, "ivdaily-actions")), element(out, "ivdaily-actions").includes("<svg")]).toEqual(["다시 만들기", false]);
+      expect(out).not.toContain("다시 시도하기");
+      // under the button, above the foot
+      expect(out.indexOf("ccard-error")).toBeGreaterThan(out.indexOf("ivcard-notes"));
+      expect(out.indexOf("ccard-error")).toBeLessThan(out.indexOf("ivcard-foot"));
+    }
+  });
+
+  test("the 202 card keeps the message's closing sentence, as the server's rewrite does (no A17 dropped and drawn again)", () => {
+    const making = { ...DECKS["deck-making-0"]!, disclaimer: undefined, deckId: "dk_1127c" } as InvestDeckCard;
+    const failed = DECKS["deck-failed"]!;
+    expect(answeredCard(failed, making)).toEqual({ ...making, disclaimer: true });
+    expect("disclaimer" in answeredCard({ ...failed, disclaimer: undefined }, { ...making, disclaimer: true })).toBe(false);
+    deckPresses.set({ [failed.deckId]: { over: failed, card: answeredCard(failed, making) } });
+    expect(count(view(failed), DISCLAIMER)).toBe(1);
+  });
+
+  test("the message brings the card again (another device retried, the retry failed too): the sentence and the hidden button go with the old card (DD 1317)", () => {
+    const card = DECKS["deck-failed"]!;
+    deckPresses.set({ [card.deckId]: { over: card, error: "심층판을 찾을 수 없어요", spent: true } });
+    // the server's rewrite: the same deck failed again, no retry (a new object in the message)
+    const again = { ...card, retry: undefined } as InvestDeckCard;
+    const out = view(again);
+    expect(count(out, "ccard-error")).toBe(0);
+    expect(out).not.toContain("다시 만들기");
+    expect(text(element(out, "ivcard-reason"))).toBe(card.failReason!);
+    // a 202 answer gives way to the message's own card as the job moves
+    deckPresses.set({ [card.deckId]: { over: card, card: { ...DECKS["deck-making-0"]!, deckId: card.deckId } } });
+    expect(view({ ...DECKS["deck-making"]!, deckId: card.deckId })).toMatch(/aria-label="만드는 중 · 12\/24장"/);
+    // another deck's press is not this card's
+    deckPresses.set({ dk_other: { over: card, error: "심층판을 찾을 수 없어요", spent: true } });
+    expect(count(view(card), "ccard-error")).toBe(0);
+    expect(view(card)).toContain("다시 만들기");
+  });
+
+});
+
+describe("the deck's PDF in the archive's sheet: its size and time from 보관함, none made up (DD 1317 ③)", () => {
+  const realFetch = globalThis.fetch;
+  let list: unknown[] = [];
+  let reads = 0;
+  const PDF_FILE = { id: "f_deck_1127", filename: "11월 27일 일일 심층판.pdf", mime: "application/pdf", size: 3_312_527, url: "/api/attachments/f_deck_1127/raw", threadId: "t1", createdAt: Date.now() - 46 * 60_000 };
+  const sheet = (a: MediaFile) => text(html(createElement(MediaView, { a, api: { close() {}, setBusy() {} } })));
+  beforeAll(() => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (new URL(String(input), "http://x").pathname === "/api/attachments") {
+        reads++;
+        return new Response(JSON.stringify(list), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response("{}", { status: 404, headers: { "Content-Type": "application/json" } });
+    }) as unknown as typeof fetch;
+    setToken("qa-tok");
+  });
+  afterEach(() => {
+    attachmentsRes.reset();
+    list = [];
+    reads = 0;
+  });
+  afterAll(() => {
+    globalThis.fetch = realFetch;
+    clearToken();
+  });
+
+  test("a file whose size and time are unknown: the kind, the preview, 새 창에서 열기 and 지우기; no 크기 / 올린 때 line, no 0B, no 1970", () => {
+    const out = sheet({ id: "f_old", filename: "11월 27일 일일 심층판.pdf", mime: "application/pdf", url: "/api/attachments/f_old/raw", threadId: null });
+    expect(out).toContain("종류PDF");
+    expect(out).toContain("새 창에서 열기");
+    expect(out).toContain("보관함에서 지우기");
+    for (const gone of ["크기", "올린 때", "0B", "1970"]) expect([gone, out.includes(gone)]).toEqual([gone, false]);
+  });
+
+  test("the archive's own file: both lines as before", () => {
+    const out = sheet(PDF_FILE);
+    expect(out).toContain("크기3.2MB");
+    expect(out).toContain("올린 때46분 전");
+  });
+
+  test("deckFile: the cached list's file as it is; not cached, the list read once; not in it, no size or time; no file, nothing", async () => {
+    const card = DECKS["deck-ready"]!;
+    attachmentsRes.set(() => [PDF_FILE as never]);
+    expect(await deckFile(card)).toEqual(PDF_FILE as never);
+    expect(reads).toBe(0);
+    attachmentsRes.reset();
+    list = [PDF_FILE];
+    expect(await deckFile(card)).toEqual(PDF_FILE as never);
+    expect(reads).toBe(1);
+    attachmentsRes.reset();
+    list = [{ ...PDF_FILE, id: "f_other" }];
+    const missing = (await deckFile(card))!;
+    expect(missing).toEqual({ id: "f_deck_1127", filename: "11월 27일 일일 심층판.pdf", mime: "application/pdf", url: "/api/attachments/f_deck_1127/raw", threadId: null });
+    const out = sheet(missing);
+    expect([out.includes("0B"), out.includes("1970"), out.includes("크기"), out.includes("올린 때")]).toEqual([false, false, false, false]);
+    expect(await deckFile(DECKS["deck-deleted"]!)).toBeNull();
   });
 });

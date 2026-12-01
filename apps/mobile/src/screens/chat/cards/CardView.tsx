@@ -82,7 +82,7 @@ export const CardView = memo(function CardView({
     case "invest_daily":
       return <InvestDailyCardView card={card} threadId={threadId} messageId={messageId} interactive={interactive} />;
     case "invest_deck":
-      return <InvestDeckCardView card={card} onSend={onSend} interactive={interactive} />;
+      return <InvestDeckCardView card={card} interactive={interactive} />;
     case "invest_event":
       return <InvestEventCardView card={card} />;
     default:

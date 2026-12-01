@@ -3,12 +3,15 @@
  *   - rule change and report: the server's own cards word for word (apps/server test/invest-proposals.test.ts and
  *     invest-report.test.ts at 4ba7be7). The server makes them inside a turn or the 08:00 job, out of a unit's reach.
  *   - D-1 events and the report's 일정 rows: the server's builders (invest/events.ts eventCard, report.ts eventLines).
- *   - deck: hand-made (board C has no server yet: DD 1935 §2-6, 0059 §3, agent-runtime 0221).
+ *   - deck: the server's own card for a job row (deck/job.ts cardOf, deck-3b), with the closing sentence settleInvestCards
+ *     gives the message's last invest card (DD 0154 3: in every state).
  * Shared by qa/invest-cards-2.test.ts and the invest capture stub.
  */
 import type { InvestDailyCard, InvestDeckCard, InvestEventCard, InvestRuleChangeCard } from "@pickle/protocol";
 import { eventCard, type EventRow } from "../../server/src/invest/events.ts";
 import { eventLines } from "../../server/src/invest/report.ts";
+import { BROWSER_START_FAIL, CHECK_FAIL } from "../../server/src/deck/build.ts";
+import { cardOf, JOB_FAIL, type DeckRow } from "../../server/src/deck/job.ts";
 
 const DAY = 86_400_000;
 /** 11-27 08:00 KST: the report's hour; the D-1 rows are the US session of 11-27 (KST 11-28 morning) */
@@ -195,34 +198,34 @@ export const DAILIES: Record<string, InvestDailyCard> = {
   },
 };
 
-const deckBase: InvestDeckCard = {
-  type: "invest_deck",
-  deckId: "deck_1127",
-  state: "ready",
-  name: "11월 27일 일일 심층판",
-  attachmentId: "att_deck_1127",
-  thumbUrl: "/api/attachments/att_thumb_1127/raw",
-  // the time once, in the foot (DD 2225 decision 2: meta 28장 · PDF)
-  meta: "28장 · PDF",
-  summary: [
-    "탈출 단계는 3단계 방어 준비예요.",
-    "하이일드 스프레드가 3.5%p 문턱을 넘었어요.",
-    "SOXL은 손절선 $25.80에서 26% 위에 있어요.",
-  ],
-  foot: "기준 11월 27일 08:00 · FRED · Yahoo(지연 시세)",
-  disclaimer: true,
-};
+/** a job row as cardOf reads it (the rest of the row is the job's own: spec, data, counts) */
+const deckRow = (o: Partial<DeckRow>): DeckRow =>
+  ({
+    id: "dk_1127",
+    name: "11월 27일 일일 심층판",
+    state: "ready",
+    slides: 24,
+    done: 24,
+    summary_json: JSON.stringify(["탈출 단계는 3단계 방어 준비예요.", "하이일드 스프레드가 3.5%p 문턱을 넘었어요.", "SOXL은 손절선 $25.80에서 26% 위에 있어요."]),
+    foot: "기준 11월 27일 08:00 · FRED · Yahoo(지연 시세)",
+    fail_reason: null,
+    retry: 0,
+    attachment_id: "f_deck_1127",
+    pdf_deleted: 0,
+    ...o,
+  }) as DeckRow;
+/** the card as the message holds it: the server's card and the closing sentence (the message's last invest card) */
+const deck = (o: Partial<DeckRow>): InvestDeckCard => ({ ...cardOf(deckRow(o)), disclaimer: true });
 
 export const DECKS: Record<string, InvestDeckCard> = {
-  "deck-ready": deckBase,
-  "deck-making": { ...deckBase, deckId: "deck_1127b", state: "making", progress: { done: 12, total: 28 }, attachmentId: undefined, meta: undefined, summary: undefined, disclaimer: undefined, foot: undefined },
-  "deck-failed": {
-    ...deckBase,
-    deckId: "deck_1127c",
-    state: "failed",
-    attachmentId: undefined,
-    meta: undefined,
-    summary: undefined,
-    failReason: "검수에서 걸린 곳을 고치지 못했어요.",
-  },
+  "deck-ready": deck({}),
+  "deck-making": deck({ id: "dk_1127b", state: "making", done: 12, attachment_id: null }),
+  // the first card of a job: 0/N from the start, so the bar is there before the first slide (DD 0153 C)
+  "deck-making-0": deck({ id: "dk_1127m", state: "making", done: 0, attachment_id: null }),
+  "deck-failed": deck({ id: "dk_1127c", state: "failed", done: 9, fail_reason: JOB_FAIL, retry: 1, attachment_id: null }),
+  // the same spec and data fail the same way: no retry (DD 0153 B)
+  "deck-failed-check": deck({ id: "dk_1127d", state: "failed", done: 24, fail_reason: CHECK_FAIL, attachment_id: null }),
+  "deck-failed-soxl": deck({ id: "dk_1130s", name: "11월 30일 SOXL 심층판", state: "failed", done: 0, fail_reason: BROWSER_START_FAIL, retry: 1, attachment_id: null, foot: "기준 11월 30일 종가 · Yahoo(지연 시세)" }),
+  // the PDF deleted from 보관함: the server rewrites the card without its file and slide (DD 0153 D)
+  "deck-deleted": deck({ id: "dk_1126", name: "11월 26일 일일 심층판", pdf_deleted: 1 }),
 };

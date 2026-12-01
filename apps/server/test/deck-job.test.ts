@@ -1500,6 +1500,8 @@ describe("deck-3c-4a: the summary's states against the values (team-lead 1928, 0
     expect(stateFaults("summary[0]", "VIX는 {vix}로 기준선을 넘었어요", F)).toEqual(['summary[0]: "넘었어요"는 맞지 않아요. VIX는 악화 신호 기준 아래예요(20.00 < 25)']);
     // past both: the nearer, the 심각 line
     expect(stateFaults("summary[0]", "VIX는 {vix}로 기준 아래예요", stateFigures({ ...REAL8, vix: 35 }))).toEqual(['summary[0]: "아래예요"는 맞지 않아요. VIX는 심각 신호 기준 위예요(35.00 > 30)']);
+    // a Hangul name with a final sound: 은 (deck-3c-4b's hasJong reads the syllable)
+    expect(stateFaults("summary[0]", "삼의 법칙은 {sahm}로 악화 신호 기준 아래예요", stateFigures({ sahm: 0.4, sahm_th: 0.3 }))).toEqual(['summary[0]: "아래예요"는 맞지 않아요. 삼의 법칙은 악화 신호 기준 위예요(0.40 > 0.3)']);
     // two lines before a state: the last named
     expect(stateFaults("summary[0]", "S&P500은 200일선을 지나 50일선 아래예요", F)).toEqual(['summary[0]: "아래예요"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)']);
     // one line, an above word and a below word: where it moved, not where it is (DD 1030-b F2)
@@ -1543,6 +1545,8 @@ describe("deck-3c-4a: the summary's states against the values (team-lead 1928, 0
     for (const line of [
       // F1: another figure's name with 은/는/이/가, or a sentence's end, between the reading and the line's words
       "S&P500과 달리 코스피는 50일선 아래예요",
+      // a comma after the subject's word leaves it a subject (DD 1612-b F1b)
+      "S&P500과 달리 코스피는, 50일선 아래예요",
       "S&P500은 200일선 위예요. SOXL은 50일선 아래예요",
       "S&P500은 200일선 위예요. 반도체 ETF 쪽만 50일선 아래예요",
       "S&P500은 강하지만 TQQQ는 50일선 아래예요",

@@ -62,6 +62,14 @@ describe("which turns get invest_report", () => {
     expect(props.slides!.items!.required).toEqual(["kind", "kicker", "headline"]);
     expect(t.title({ kind: "daily" })).toBe("일일 심층판 자료 확인");
     expect(t.title({ kind: "symbol", symbol: "soxl", slides: [] })).toBe("SOXL 심층판 만들기");
+    // deck-3c-4b (DD 0905 5-5, team-lead 0832): no words to the person before the menu
+    expect(t.description).toEndWith(" Make the first call before you write anything to the person: no preamble, no plan.");
+  });
+
+  test("deck-3c-4b: the menu's new words, as DD 0905 5 wrote them (a figure in one table, a stop on its level-chart, a level-chart's own note)", () => {
+    for (const s of ["Each figure goes in at most one table or appendix, and no table repeats a figure a numbers3 slide shows.", "A stop is drawn by its symbol's level-chart. Call it on another slide only when the stop is that slide's point, as an if-then on it."])
+      expect([s, DECK_MENU_NOTE.includes(s)]).toEqual([s, true]);
+    expect(DECK_SHAPES["level-chart"]).toEndWith("; the note says where this symbol stands, its distance to the stop and its place among the drawn lines, by the menu's ids; two level-charts never share a note");
   });
 });
 

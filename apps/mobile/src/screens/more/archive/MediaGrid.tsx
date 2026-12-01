@@ -59,7 +59,14 @@ function MediaTile({ a }: { a: Attachment }) {
   );
 }
 
-export function openMedia(a: Attachment, source: HTMLElement | null) {
+/**
+ * What the preview sheet opens: a file of the archive's. Its size and when it came may be unknown: a 심층판 card carries
+ * the attachment's id alone, and the archive's list (the server's newest 500) may not hold it. The sheet then draws
+ * neither line rather than a made-up 0B and 1970 (DD 1317 ③); the kind, the preview, 새 창에서 열기 and 지우기 stay.
+ */
+export type MediaFile = Omit<Attachment, "size" | "createdAt"> & { size?: number; createdAt?: number };
+
+export function openMedia(a: MediaFile, source: HTMLElement | null) {
   presentSheet({ source, title: a.filename, render: (api) => <MediaView a={a} api={api} /> });
 }
 
@@ -96,7 +103,7 @@ function TextPreview({ id }: { id: string }) {
  * PDF preview: the server forbids framing its responses (X-Frame-Options: DENY), so the file is fetched with the
  * bearer token and framed from a same-origin blob: URL (revoked on close).
  */
-function PdfPreview({ a }: { a: Attachment }) {
+function PdfPreview({ a }: { a: MediaFile }) {
   const [src, setSrc] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -126,7 +133,8 @@ function PdfPreview({ a }: { a: Attachment }) {
   return <iframe src={src} title={`${a.filename} 미리보기`} className="arc-media__pdf" />;
 }
 
-function MediaView({ a, api }: { a: Attachment; api: SheetApi }) {
+/** exported for its unit test (qa/invest-cards-2.test.ts: the lines it draws for a file whose size is unknown) */
+export function MediaView({ a, api }: { a: MediaFile; api: SheetApi }) {
   const [err, setErr] = useState<string | null>(null);
   const [broken, setBroken] = useState(false);
   const url = rawUrl(a.id);
@@ -163,14 +171,18 @@ function MediaView({ a, api }: { a: Attachment; api: SheetApi }) {
           <dt>종류</dt>
           <dd>{kindLabel(a.mime)}</dd>
         </div>
-        <div>
-          <dt>크기</dt>
-          <dd className="tnum">{bytesKo(a.size)}</dd>
-        </div>
-        <div>
-          <dt>올린 때</dt>
-          <dd className="tnum">{ago(a.createdAt)}</dd>
-        </div>
+        {a.size !== undefined && (
+          <div>
+            <dt>크기</dt>
+            <dd className="tnum">{bytesKo(a.size)}</dd>
+          </div>
+        )}
+        {a.createdAt !== undefined && (
+          <div>
+            <dt>올린 때</dt>
+            <dd className="tnum">{ago(a.createdAt)}</dd>
+          </div>
+        )}
       </dl>
       {(isPdf(a.mime) || isImage(a.mime)) && (
         <a className="arc-media__open" href={url} target="_blank" rel="noopener noreferrer">
