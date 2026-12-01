@@ -69,7 +69,13 @@ describe("which turns get invest_report", () => {
   test("deck-3c-4b: the menu's new words, as DD 0905 5 wrote them (a figure in one table, a stop on its level-chart, a level-chart's own note)", () => {
     for (const s of ["Each figure goes in at most one table or appendix, and no table repeats a figure a numbers3 slide shows.", "A stop is drawn by its symbol's level-chart. Call it on another slide only when the stop is that slide's point, as an if-then on it."])
       expect([s, DECK_MENU_NOTE.includes(s)]).toEqual([s, true]);
-    expect(DECK_SHAPES["level-chart"]).toEndWith("; the note says where this symbol stands, its distance to the stop and its place among the drawn lines, by the menu's ids; two level-charts never share a note");
+    // DD 1716-b: the menu has no ids for a symbol's own lines (20·50·200일, VWAP), so the note is not asked to place it among them
+    expect(DECK_SHAPES["level-chart"]).toEndWith("; the note says where this symbol stands and its distance to the stop, by the menu's ids; two level-charts never share a note");
+  });
+
+  test("deck-3c-5: a stop's distance prints with its side (DD 1716-b, 1728-b; real-9 16장 손절까지 25.0% 아래 남았어요), and a risk item's state is told with the summary's", () => {
+    expect(DECK_MENU_NOTE).toContain("A stop's distance (_stop_gap) prints with its side (25.0% below the close): use it to say where the stop line sits, never as an amount still left.");
+    expect(DECK_MENU_NOTE).toContain("A summary line or a risk item that says a reading is above or below a line says what the menu's values show now.");
   });
 });
 
@@ -488,7 +494,7 @@ const RULES_TOLD: Readonly<Record<string, readonly string[]>> = {
   "B2-source": ["never a source's name (the deck writes the sources)"],
   // deck-3c-1 (team-lead 1852, 1857; DD 1856)
   "B2-sections": ["Each section's slides come together, in the order of sections, and every section has a slide."],
-  "B2-relation": ["signalSide: the side of a line where its signal turns on", "A condition's words fit where its reading is now", "A summary line that says a reading is above or below a line says what the menu's values show now"],
+  "B2-relation": ["signalSide: the side of a line where its signal turns on", "A condition's words fit where its reading is now", "A summary line or a risk item that says a reading is above or below a line says what the menu's values show now"],
   "B2-server": ["No text mentions the server: to point to another slide, name it by its kicker."],
   "B2-then": ["then ends in 관찰 or 검토"],
   "B2-threshold": ["ref: a figure id some line of the menu is of", "thresholdRef: the id of a line whose of is this ref"],

@@ -125,7 +125,12 @@ const LINE_END = "(?:선)?(?:을|를|은|는|이|가|에|의|과|와|도|으로|
  * goes with the nearest line named before it; a state wrong against every line its words may mean goes back, with the
  * side it is on and the two values as the menu writes them. Not read (DD 1030-b, a miss costs less than a wrong catch):
  * a line by words with another subject between it and its reading (F1); a line with an above word and a below word
- * before the next line (F2, where it moved); a state said not to be (F3). The what quotes the state's words whole (F4)
+ * before the next line (F2, where it moved); a state said not to be (F3); a state in a condition, asked, granted or that
+ * may be (F5: 위에 있으면, 아래에 있을 때, 위에 있는지, 아래에 있어도, 아래에 있을 수도). The what quotes the state's words whole (F4).
+ * deck-3c-5b (DD 1811-b): F5 reads the state's clause — the words after it through the first that ends a said state —
+ * so 아래에서 이틀 연속 마감하면, 아래에서 거래될 때, 위에서 머무는 한, 있고 … 위면 and 위에 있어야 go unread, and 아래에 있어
+ * 흐름이 약해지면, 아래인데 반등하면 are read. 위에서 버텨야 goes unread too: a miss DD takes
+ * deck-3c-5 (agent-runtime 1653, team-lead 1658): a risk item's text is read too, as a summary line is (real-9 20장)
  */
 export function stateFaults(field: string, text: string, figures: Readonly<Record<string, DeckFigure>>, byWords = true): string[] {
   const t = String(text ?? "");
@@ -188,7 +193,20 @@ export function stateFaults(field: string, text: string, figures: Readonly<Recor
   const wordsAt = (at: number, end: number) => {
     const start = at - t.slice(0, at).match(/\S*$/)![0].length;
     const stop = end + t.slice(end).search(/\s|$/);
-    return { whole: t.slice(start, stop).replace(/^[("'“‘[]+/, "").replace(/[.,!?)\]"'”’·…:;]+$/, ""), before: t.slice(0, start).match(/(\S*)\s*$/)![1]!, next: t.slice(stop).match(/^\s*(\S*)/)![1]! };
+    const raw = t.slice(start, stop);
+    const whole = raw.replace(/^[("'“‘[]+/, "").replace(/[.,!?)\]"'”’·…:;]+$/, "");
+    // F5 (DD 1811-b): the state's clause — the words after it up to a comma or a point (not one inside a number: 1.5%,
+    // 2,600; agent-runtime 1840: 위에서 1.5% 밀리면 is a condition), through the
+    // first that ends a said state (있어, 있어서, 있지만, 아래인데, 해요; 에서 is a place, not 서, and 고 or 며 runs on:
+    // 있고 … 위면 is one condition). Empty when the state's own word ends one (위에 있어, 아래예요, 아래인데)
+    const END = /(?:[어아여요데]|지만|(?<!에)서)$/;
+    const after: string[] = [];
+    if (!/[,.!?;]["'”’)\]]*$/.test(raw) && !END.test(whole))
+      for (const x of t.slice(stop).split(/[,.!?;](?![0-9])/)[0]!.trim().split(/\s+/).filter(Boolean)) {
+        after.push(x);
+        if (END.test(x)) break;
+      }
+    return { whole, before: t.slice(0, start).match(/(\S*)\s*$/)![1]!, next: t.slice(stop).match(/^\s*(\S*)/)![1]!, after };
   };
   const states = STATE.flatMap(({ side, re }) => [...t.matchAll(re)].map((m) => ({ at: m.index!, end: m.index! + m[0].length, side }))).sort((a, b) => a.at - b.at);
   const out: string[] = [];
@@ -203,6 +221,12 @@ export function stateFaults(field: string, text: string, figures: Readonly<Recor
     // F3: a state said not to be (위에 있지 않아요; 못 넘었어요, 안 넘었어요)
     const w = wordsAt(s.at, s.end);
     if (/않|못|아니/.test(`${w.whole} ${w.next}`) || /^(?:못|안)$/.test(w.before)) continue;
+    // F5: a state in a condition (위에 있으면, 위에서 버티지 못하면, 아래에서 이틀 연속 마감하면; 위에 있어야): 면 or 야 ends its
+    // words or a word of its clause (반면 is no 면), or a clause word starts with 때 (not 때문), 경우 or 동안, or is 한, 수,
+    // 수도, 수는, 수가 (DD 1811-b). A risk item is a condition more often than not (DD 1030-b: a miss costs less than a
+    // wrong catch). Nor one asked (위에 있는지, 아래에 있을지) or granted (아래에 있어도, 넘었더라도): its own word only (VIX도)
+    if ([w.whole, ...w.after].some((x) => (/면$/.test(x) && x !== "반면") || /야$/.test(x)) || w.after.some((x) => /^(?:때(?!문)|경우|동안)/.test(x) || /^(?:한|수|수도|수는|수가)$/.test(x))) continue;
+    if (/[을는]지$|도$/.test(w.whole)) continue;
     // F1: by words, the readings named before the line with no other subject between
     const told = line.words ? line.ids.filter((id) => { const r = said.filter((x) => x.id === figures[id]!.of && x.at < line.at).at(-1); return !!r && oneSubject(r.end, line.at); }) : line.ids;
     if (!told.length) continue;
@@ -625,7 +649,7 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
         // deck-3c-4b (DD 0905 5-3): two symbols' level-charts — name both, and what only this symbol's may say
         const sym = kind === "level-chart" ? String((s as { symbol?: unknown }).symbol ?? "").trim() : "";
         if (first && sym && first.symbol)
-          at("B2-same", `${t.field}: ${first.n}장(${first.symbol}) note와 글자째 같아요. 이 장은 ${sym}${copula(sym)}. ${sym}에서만 볼 것을 써요(손절까지 거리, 선들 사이 자리).`);
+          at("B2-same", `${t.field}: ${first.n}장(${first.symbol}) note와 글자째 같아요. 이 장은 ${sym}${copula(sym)}. ${sym}에서만 볼 것을 써요(손절까지 거리).`);
         else if (first) at("B2-same", `${t.field}: ${first.n}장 note와 글자째 같아요. 이 장에서만 볼 것을 써요`);
         else noteAt.set(same, { n, ...(sym ? { symbol: sym } : {}) });
       }
@@ -759,11 +783,19 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
         // risk is not held to an S&P500 line); a figure no line is of is no risk item
         (s.items ?? []).forEach((it, k) => {
           const th = data.figures[it?.thresholdRef];
-          if (!th || !data.figures[it?.ref]) return;
-          if (th.role !== "threshold" && !th.of) at("B2-threshold", `items[${k}].thresholdRef {${it.thresholdRef}}는 기준선이 아니에요`);
-          else if (!Object.values(data.figures).some((f) => f.of === it.ref)) at("B2-threshold", `items[${k}].ref {${it.ref}}에는 기준선이 없어요`);
-          else if (th.of !== it.ref) at("B2-threshold", `items[${k}].thresholdRef {${it.thresholdRef}}는 {${it.ref}}의 기준이 아니에요`);
-          else for (const w of relationFaults(`items[${k}].text`, String(it.text ?? ""), it.ref, it.thresholdRef, data.figures, true)) at("B2-relation", w);
+          let rel = 0;
+          if (th && data.figures[it?.ref]) {
+            if (th.role !== "threshold" && !th.of) at("B2-threshold", `items[${k}].thresholdRef {${it.thresholdRef}}는 기준선이 아니에요`);
+            else if (!Object.values(data.figures).some((f) => f.of === it.ref)) at("B2-threshold", `items[${k}].ref {${it.ref}}에는 기준선이 없어요`);
+            else if (th.of !== it.ref) at("B2-threshold", `items[${k}].thresholdRef {${it.thresholdRef}}는 {${it.ref}}의 기준이 아니에요`);
+            else for (const w of relationFaults(`items[${k}].text`, String(it.text ?? ""), it.ref, it.thresholdRef, data.figures, true)) {
+              rel++;
+              at("B2-relation", w);
+            }
+          }
+          // deck-3c-5 (agent-runtime 1653, team-lead 1658): where the text says the reading is now, as a summary line (real-9
+          // 20장: S&P500이 50일선 아래에 있어, over it), unless its relation went back already (아래를 유지하고: one what)
+          if (!rel) for (const w of stateFaults(`items[${k}].text`, String(it?.text ?? ""), data.figures)) at("B2-relation", w);
         });
         break;
       case "if-then":

@@ -1485,22 +1485,22 @@ describe("deck-3c-3b: what a table's rows may hold, and a note said once (DD 220
       return validateDeck(sp, data).filter((f) => f.rule === "B2-same").map((f) => `${f.n} ${f.what}`);
     };
     const lcs = (sp: DeckSpec, k: number) => sp.slides[k] as { note: string; symbol: string };
-    expect(same((sp) => (lcs(sp, j).note = lcs(sp, i).note))).toEqual([`${j + 1} note: ${i + 1}장(SOXL) note와 글자째 같아요. 이 장은 KORU예요. KORU에서만 볼 것을 써요(손절까지 거리, 선들 사이 자리).`]);
+    expect(same((sp) => (lcs(sp, j).note = lcs(sp, i).note))).toEqual([`${j + 1} note: ${i + 1}장(SOXL) note와 글자째 같아요. 이 장은 KORU예요. KORU에서만 볼 것을 써요(손절까지 거리).`]);
     // 이에요 after a name that ends in a final sound (SOXL 엘)
     expect(same((sp) => {
       [lcs(sp, i).symbol, lcs(sp, j).symbol] = ["KORU", "SOXL"];
       lcs(sp, j).note = lcs(sp, i).note;
-    })).toEqual([`${j + 1} note: ${i + 1}장(KORU) note와 글자째 같아요. 이 장은 SOXL이에요. SOXL에서만 볼 것을 써요(손절까지 거리, 선들 사이 자리).`]);
+    })).toEqual([`${j + 1} note: ${i + 1}장(KORU) note와 글자째 같아요. 이 장은 SOXL이에요. SOXL에서만 볼 것을 써요(손절까지 거리).`]);
     // 예요 after a letter whose name ends in a vowel (TQQQ 큐; lead Y2)
     expect(same((sp) => {
       lcs(sp, j).symbol = "TQQQ";
       lcs(sp, j).note = lcs(sp, i).note;
-    })).toEqual([`${j + 1} note: ${i + 1}장(SOXL) note와 글자째 같아요. 이 장은 TQQQ예요. TQQQ에서만 볼 것을 써요(손절까지 거리, 선들 사이 자리).`]);
+    })).toEqual([`${j + 1} note: ${i + 1}장(SOXL) note와 글자째 같아요. 이 장은 TQQQ예요. TQQQ에서만 볼 것을 써요(손절까지 거리).`]);
     // 이에요 after M (엠) as after L (DD 1716-b C4)
     expect(same((sp) => {
       lcs(sp, j).symbol = "QQQM";
       lcs(sp, j).note = lcs(sp, i).note;
-    })).toEqual([`${j + 1} note: ${i + 1}장(SOXL) note와 글자째 같아요. 이 장은 QQQM이에요. QQQM에서만 볼 것을 써요(손절까지 거리, 선들 사이 자리).`]);
+    })).toEqual([`${j + 1} note: ${i + 1}장(SOXL) note와 글자째 같아요. 이 장은 QQQM이에요. QQQM에서만 볼 것을 써요(손절까지 거리).`]);
     const other = spec.slides.findIndex((x) => x?.kind !== "level-chart" && typeof (x as { note?: unknown }).note === "string");
     expect(other).toBeGreaterThanOrEqual(0);
     expect(same((sp) => (lcs(sp, j).note = (sp.slides[other] as { note: string }).note))).toEqual([`${j + 1} note: ${other + 1}장 note와 글자째 같아요. 이 장에서만 볼 것을 써요`]);

@@ -72,7 +72,7 @@ describe("the sentences, word for word (DD 0153 E, 1020, 1026)", () => {
     expect(RESTART_FAIL).toBe("서버가 다시 시작되어서 심층판을 만들지 못했어요.");
     expect(JOB_FAIL).toBe("문제가 생겨서 심층판을 만들지 못했어요.");
     expect(PDF_DELETED_META).toBe("보관함에서 지웠어요");
-    expect(DECK_NOT_FOUND).toBe("심층판을 찾을 수 없어요"); // the retry's 404 (DD 1237 S1)
+    expect(DECK_NOT_FOUND).toBe("이 심층판은 다시 만들 수 없어요. 채팅에서 말해 주면 새로 만들어요."); // the retry's 404 (DD 1237 S1, DD 1722)
     expect(NO_DATA_DAILY).toBe("시장 단계 판정이 없어서 심층판을 만들 수 없어요.");
     expect(noDataSymbol("SOXL")).toBe("SOXL 일봉이 없어서 심층판을 만들 수 없어요.");
   });
@@ -1520,6 +1520,69 @@ describe("deck-3c-4a: the summary's states against the values (team-lead 1928, 0
     const F = stateFigures(REAL8);
     for (const line of ["S&P500이 50일선 아래로 내려가면 줄여요", "VIX가 {vix_th}를 넘으면 조심해요", "코스피가 200일선 위로 오르면 다시 봐요", "S&P500은 50일선 근처지만 위험은 낮아요", "코스피는 200일선 부근이고 거래 순위는 상위예요"])
       expect([line, stateFaults("summary[0]", line, F)]).toEqual([line, []]);
+    // deck-3c-5 F5: a state in a condition — 면 or 야 in its words or its clause's, or 때, 경우, 동안, 한 in its clause
+    for (const line of [
+      "S&P500이 50일선 아래에 있으면 줄여요",
+      "코스피가 200일선 위에 있다면 다시 봐요",
+      "코스피가 200일선 위에서 버티지 못하면 줄여요",
+      "VIX가 기준 위에 있을 때는 줄여요",
+      "코스피가 200일선 위에 있는 경우 다시 봐요",
+      "코스피가 200일선 위에 있는 동안 조심해요",
+      "코스피가 200일선 위에 있는 한 버텨요",
+      // deck-3c-5b (DD 1811-b): past two words, after a verb, joined by 고, or with 야
+      "S&P500이 50일선 아래에서 이틀 연속 마감하면 줄여요",
+      "S&P500이 50일선 아래에서 사흘 넘게 머물면 줄여요",
+      "S&P500이 50일선 아래에서 거래될 때 줄여요",
+      "코스피가 200일선 위에서 마감할 경우 늘려요",
+      "코스피가 200일선 위에서 머무는 한 버텨요",
+      "S&P500이 50일선 아래에서 움직이는 동안 조심해요",
+      "S&P500이 50일선 아래에 있고 VIX가 기준 위면 줄여요",
+      "코스피가 200일선 위에 있어야 비중을 늘려요",
+      "코스피가 200일선을 넘어서 있어야 늘려요",
+      // a number's point or comma does not cut the clause (agent-runtime 1840)
+      "코스피가 200일선 위에서 1.5% 밀리면 줄여요",
+      "S&P500이 50일선 아래에서 2.5% 넘게 빠지면 줄여요",
+      "코스피가 200일선 위에서 2,600선을 넘으면 늘려요",
+      // asked, granted, or may be
+      "코스피가 200일선 위에 있는지 봐야 해요",
+      "코스피가 200일선 위에 있는지 봐요",
+      "코스피가 200일선 위에서 버틸 수가 있어요",
+      "S&P500이 50일선 아래에 있어도 괜찮아요",
+      "코스피가 200일선을 넘었더라도 다시 봐요",
+      "S&P500이 50일선 아래에 있을지 봐요",
+      "S&P500이 50일선 아래에 있을 수도 있어요",
+    ])
+      expect([line, stateFaults("items[0].text", line, F)]).toEqual([line, []]);
+    // a word that ends a said state ends its clause (아래에 있어, 아래인데: read whatever follows), so does a comma or a
+    // point (in the state's word, after the next); 때문 is no 때, 반면 no 면
+    const kospi = "코스피는 200일선 아래예요(2,500.00 < 2,550.38)";
+    for (const [line, what] of [
+      ["S&P500은 50일선 아래에 있어, 반등하면 다시 봐요", '"아래에 있어"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)'],
+      ["코스피는 200일선 위예요. 반등하면 늘려요", `"위예요"는 맞지 않아요. ${kospi}`],
+      ["코스피는 200일선 위에 있어 당분간, 오르면 다시 봐요", `"위에 있어"는 맞지 않아요. ${kospi}`],
+      ["코스피는 200일선 위에 있어 1.5% 오르면 늘려요", `"위에 있어"는 맞지 않아요. ${kospi}`],
+      ["코스피는 200일선 위에 있기 때문에 버텨요", `"위에 있기"는 맞지 않아요. ${kospi}`],
+      ["코스피는 200일선 위에 있는 반면 S&P500은 50일선 위예요", `"위에 있는"은 맞지 않아요. ${kospi}`],
+      ["S&P500이 50일선 아래에 있어 흐름이 약해지면 줄여요", '"아래에 있어"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)'],
+      ["S&P500은 50일선 아래인데 반등하면 늘려요", '"아래인데"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)'],
+      ["코스피는 200일선 위에 있지만 밀리면 줄여요", `"위에 있지만"은 맞지 않아요. ${kospi}`],
+      ["S&P500은 50일선 아래에 있어서 반등하면 늘려요", '"아래에 있어서"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)'],
+      ["코스피는 200일선 위이고, 반등하면 늘려요", `"위이고"는 맞지 않아요. ${kospi}`],
+      ["코스피는 200일선 위로 올라섰음. 반등하면 늘려요", `"올라섰음"은 맞지 않아요. ${kospi}`],
+      ["코스피는 200일선 위에서 거래되는 중, 밀리면 줄여요", `"위에서"는 맞지 않아요. ${kospi}`],
+      // a sentence's point cuts it, a number's does not (DD 1838)
+      ["S&P500은 50일선 아래예요. 1.5% 오르면 늘려요", '"아래예요"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)'],
+      ["S&P500은 50일선 아래에서 거래됨. 1.5% 오르면 늘려요", '"아래에서"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)'],
+      // a said end inside the clause stops it (team-lead 1933): 반등하면 is past 거래되지만
+      ["S&P500은 50일선 아래에서 거래되지만 반등하면 늘려요", '"아래에서"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)'],
+      // asked or granted is the state's own word only (DD 1811-b): VIX도 in the clause is no 도
+      ["S&P500은 50일선 아래에서 거래되고 VIX도 높아요", '"아래에서"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)'],
+      // 한 is read as a word, whole (lead Z11): 한동안 is no condition
+      ["코스피는 200일선 위에서 한동안 버텨요", `"위에서"는 맞지 않아요. ${kospi}`],
+    ] as const)
+      expect([line, stateFaults("items[0].text", line, F)]).toEqual([line, [`items[0].text: ${what}`]]);
+    // a miss DD takes (DD 1811-b): 버텨야 says the reading is above now, but 위에 있어야 늘려요 is a condition, and 야 is one
+    expect(stateFaults("items[0].text", "코스피가 200일선 위에서 버텨야 해요", F)).toEqual([]);
     expect(stateFaults("summary[0]", "S&P500은 200일선 위 {spx_dev200}지만 50일선 아래예요", F, false)).toEqual([]);
     expect(stateFaults("summary[0]", "{spx}가 {spx_ma50} 아래예요", F, false)).toEqual(['summary[0]: "아래예요"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)']);
     // a line in another unit than its reading is not judged (as relationFaults)
@@ -1591,6 +1654,28 @@ describe("deck-3c-4a: the summary's states against the values (team-lead 1928, 0
     expect(stateFaults("summary[0]", "S&P500은 50일선 아래, 코스피는 200일선 위예요", F)).toEqual([
       'summary[0]: "아래"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)',
       `summary[0]: "위예요"는 맞지 않아요. ${kospi200}`,
+    ]);
+  });
+
+  test("deck-3c-5 (agent-runtime 1653, team-lead 1658): a risk item that says where its reading is now is held to the values as a summary line is (real-9 20장); its relation sent back, its state is not said again", async () => {
+    const w = await world();
+    const a = await w.person("alice");
+    await judge(w);
+    const snap = await deckSnapshot(w.h.app.core, a.id, "daily", undefined, w.h.app.core.now());
+    if (!snap.ok) throw new Error("no snapshot");
+    const data = snap.snap.data;
+    for (const [id, v] of Object.entries(REAL8)) if (data.figures[id]) data.figures[id]!.value = v;
+    const spec = dailySpec();
+    const r = spec.slides.findIndex((x) => x.kind === "risks");
+    (spec.slides[r] as RisksSlide).items = [
+      { text: "S&P500이 200일선 위에서 버텨야 해요", ref: "spx", thresholdRef: "spx_ma200" },
+      { text: "S&P500이 50일선 아래에 있어 단기 흐름이 약해요", ref: "spx", thresholdRef: "spx_ma50" },
+      { text: "코스피가 200일선 아래에 있어 국내 흐름이 약해요", ref: "kospi", thresholdRef: "kospi_ma200" },
+      { text: "S&P500이 50일선 아래를 유지하고 있어요", ref: "spx", thresholdRef: "spx_ma50" },
+    ];
+    expect(validateDeck(spec, data).filter((f) => f.rule === "B2-relation").map((f) => `${f.n} ${f.what}`)).toEqual([
+      `${r + 1} items[1].text: "아래에 있어"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)`,
+      `${r + 1} items[3].text: {spx}는 지금 {spx_ma50} 아래가 아니라서 "아래를 유지"는 맞지 않아요. 내려오는 쪽으로 써요`,
     ]);
   });
 

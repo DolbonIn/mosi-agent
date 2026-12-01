@@ -45,7 +45,8 @@ export const RESTART_FAIL = "서버가 다시 시작되어서 심층판을 만�
 /** anything else thrown while building or storing (Chrome out of time, a page error, a file not written): DD 1026 */
 export const JOB_FAIL = "문제가 생겨서 심층판을 만들지 못했어요.";
 export const PDF_DELETED_META = "보관함에서 지웠어요";
-export const DECK_NOT_FOUND = "심층판을 찾을 수 없어요";
+/** the retry's 404 (DD 1237 S1): no retry left, or the deck is not failed. DD 1722: what it means and what asking does, as DECK_INVALID */
+export const DECK_NOT_FOUND = "이 심층판은 다시 만들 수 없어요. 채팅에서 말해 주면 새로 만들어요.";
 /** a progress rewrite at most this often; the move to ready or failed is written at once */
 export const PROGRESS_EVERY_MS = 2_000;
 /** the overview's list */
