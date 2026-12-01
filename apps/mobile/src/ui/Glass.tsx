@@ -296,7 +296,11 @@ export function BlurGroup({ children, className, style, ref, name }: { children:
     api.trackFor(400);
     return () => {
       window.removeEventListener("resize", onResize);
+      // and no frame left pending: `invalidate()` / `trackFor()` schedule only when `raf.current` is 0, so a cancelled id
+      // kept here would stop them for good (dev StrictMode runs this cleanup and the effect again: the topbar layer kept a
+      // capsule gone from it, DD 0821-b)
       cancelAnimationFrame(raf.current);
+      raf.current = 0;
     };
   }, [api]);
 
