@@ -30,7 +30,7 @@ import {
   RESTART_FAIL,
   type DeckMenu,
 } from "../src/deck/job.ts";
-import type { DeckData, DeckFigure, DeckSpec, IfThenSlide, RisksSlide, ScenariosSlide } from "../src/deck/types.ts";
+import type { DeckData, DeckFigure, DeckPages, DeckSpec, IfThenSlide, RisksSlide, ScenariosSlide } from "../src/deck/types.ts";
 import { lineTail, N3_NAME_MAX, relationFaults, rowTokens, stateFaults, validateDeck, voiceEnd } from "../src/deck/validate.ts";
 import { Db } from "../src/db/index.ts";
 import { MIGRATIONS } from "../src/db/schema.ts";
@@ -86,8 +86,9 @@ describe("deckData: what the model may name, or why there is no deck", () => {
     const m = (await w.decks.deckData(a.id, "daily")) as DeckMenu;
     expect(m.ok).toBe(true);
     expect(m.name).toBe("12월 1일 일일 심층판");
-    // no capture store, no valuation, no D8 inputs (1022, 1027); no stop to chart; no events
-    expect(m.kinds).toEqual(["hero", "numbers3", "signal-board", "table", "grid11", "gauges", "scenarios", "risks", "if-then", "appendix", "sources", "disclaimer"]);
+    // no capture store, no valuation, no D8 inputs (1022, 1027); no stop to chart; no events; deck-4a's three with the
+    // day's reading's data (DECK4A_DRAWN, on since 4a-3)
+    expect(m.kinds).toEqual(["hero", "numbers3", "signal-board", "table", "grid11", "gauges", "scenarios", "risks", "if-then", "appendix", "sources", "disclaimer", "stat-cards", "line-threshold", "market-table"]);
     const fig = (id: string) => m.figures.find((f) => f.id === id);
     expect(fig("hy")).toEqual({ id: "hy", name: "하이일드 스프레드", text: "3.60%p", asOf: "2026-11-30", source: "fred" });
     expect(fig("vix")).toEqual({ id: "vix", name: "VIX", text: "20.00", asOf: "2026-11-30", source: "fred" });
@@ -473,7 +474,7 @@ describe("failed decks and the one retry", () => {
     const before = deckRow(w, f.id);
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
-    const seen: { spec: DeckSpec; data: DeckData }[] = [];
+    const seen: { spec: DeckPages; data: DeckData }[] = [];
     w.build.next = async (spec, data) => {
       seen.push({ spec, data });
       await held;
@@ -676,7 +677,8 @@ describe("a symbol deck: the symbol screen's chart, nothing added or left out (D
     expect(data.charts!.SOXL!.input.bars.at(-1)!.t).toBe("2026-11-30");
     await w.decks.idle();
     expect(w.decks.deckCard(a.id, got.deckId)).toMatchObject({ state: "ready", name: "11월 30일 SOXL 심층판", foot: expect.stringMatching(/^기준 11월 30일 종가 · Yahoo\(지연 시세\)/) });
-    expect((await (await w.h.req("GET", "/api/invest", { token: a.token })).json() as InvestOverview).decks[0]!.meta).toBe("SOXL 심층판 · 24장 · 11월 30일");
+    // the PDF's pages: the 24 slides and the level chart's divider (deck-4a, DD 2152 4)
+    expect((await (await w.h.req("GET", "/api/invest", { token: a.token })).json() as InvestOverview).decks[0]!.meta).toBe("SOXL 심층판 · 25장 · 11월 30일");
   });
 
   test("no stop, or fewer than 30 bars: no level-chart in the kinds; a daily deck charts at most three stops", async () => {

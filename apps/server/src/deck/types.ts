@@ -35,10 +35,10 @@ export type DeckKind = (typeof DECK_KINDS)[number];
 export const DECK4A_KINDS: readonly DeckKind[] = ["stat-cards", "line-threshold", "market-table"];
 /**
  * deck-4a-2: whether the renderer draws deck-4a — its three kinds, the takeaway band, the dividers and the edition at the
- * head's right. Off until 4a-3 (MF) draws them, so a deck made before that never has a page left blank; the server's
- * deps.deck4a turns it on in tests
+ * head's right. On from deck-4a-3, which draws them (it was off until then, so no deck had a page left blank); the
+ * server's deps.deck4a sets it in tests
  */
-export const DECK4A_DRAWN = false;
+export const DECK4A_DRAWN = true;
 /** DD 1734 3, DD 1955 1: the kinds that may close on a takeaway band (flows' five lines leave it no room) */
 export const TAKEAWAY_KINDS: readonly DeckKind[] = ["stat-cards", "numbers3", "line-threshold", "table"];
 
@@ -232,6 +232,9 @@ export interface DeckSpec {
   summary: string[];
   slides: Slide[];
 }
+/** what the build and the renderer take: the spec with the server's dividers among its slides (deck/dividers.ts, after
+ *  the checks); a DeckSpec is one with none */
+export type DeckPages = Omit<DeckSpec, "slides"> & { slides: DeckPage[] };
 
 // ---- the server's data ----
 

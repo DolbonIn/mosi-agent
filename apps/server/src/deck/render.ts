@@ -25,14 +25,17 @@ import {
   textW,
   timelineSvg,
   TRI_WORD,
+  UNKNOWN_TEXT,
   type GaugeKind,
   type Signal,
   type Tri,
 } from "@pickle/quant";
+import { iconSrc } from "./icon-file";
+import { sparkSvg, thresholdChart } from "./linechart";
 import { deckCss, FA3 } from "./style";
 import { esc, figureParts, figureText, fill, narrowDots, REF_RE, unknownText } from "./text";
 import { APPENDIX_ROWS, presentCaptures } from "./validate";
-import type { DeckData, DeckFigure, DeckSpec, DeckStageHead, Slide, TableSlide } from "./types";
+import type { DeckData, DeckFigure, DeckPage, DeckPages, DeckStageHead, LineThresholdSlide, Slide, StatCardsSlide, TableSlide, Takeaway } from "./types";
 
 export const PAGE_W = 1280;
 export const PAGE_H = 720;
@@ -61,7 +64,7 @@ export const LOCAL_FONT_SRC = 'local("Noto Sans KR"), local("NotoSansKR-Regular"
 
 class Ctx {
   constructor(
-    readonly spec: DeckSpec,
+    readonly spec: DeckPages,
     readonly data: DeckData,
   ) {}
   readonly sources = new Set<string>();
@@ -285,10 +288,165 @@ function table(c: Ctx, s: TableSlide): string {
   return `<table class="tbl${apx ? " apx" : ""}"${w ? ` style="width:${w}px"` : ""}><thead><tr>${head}${srcCol ? "<th>출처</th>" : ""}</tr></thead><tbody>${rows.join("")}</tbody></table>${shared ? `<p class="apx-src">모든 행: ${esc(shared)}</p>` : ""}`;
 }
 
+// ---- deck-4a (DD 1734 2–5, DD 1814 B, C)
+
+/** DD 1734 3, DD 1955 1: the kinds that may close on a takeaway band, 1152 × 64 at the body's foot (the body is 80
+ * shorter); not flows (its five criteria fill the body) nor the market table */
+export const TAKEAWAY_KINDS = ["stat-cards", "numbers3", "line-threshold", "table"] as const;
+export const BODY_H = 416;
+export const TAKEAWAY_CUT = 80;
+const takeawayOf = (s: Slide): Takeaway | undefined => ((TAKEAWAY_KINDS as readonly string[]).includes(s.kind) ? (s as { takeaway?: Takeaway }).takeaway : undefined);
+const bodyH = (s: Slide) => (takeawayOf(s)?.text ? BODY_H - TAKEAWAY_CUT : BODY_H);
+
+/** the band: the text, its last piece (em) in blue 800 when the text ends with it (DD 1734 3) */
+function takeawayHtml(c: Ctx, t: Takeaway | undefined): string {
+  if (!t?.text) return "";
+  const em = t.em && t.text.endsWith(t.em) ? t.em : "";
+  return `<div class="tk" data-role="takeaway"><p>${c.t(t.text.slice(0, t.text.length - em.length))}${em ? `<em>${c.t(em)}</em>` : ""}</p></div>`;
+}
+
+/** an icon (DD 1734 4): the picture as a data URL, empty for an id with no file */
+function iconImg(id: string | null | undefined, size: number): string {
+  const src = iconSrc(id);
+  return src ? `<img class="icon" src="${src}" width="${size}" height="${size}" alt="" data-viz="icon" data-icon="${esc(id!)}">` : "";
+}
+
+/** a figure's main text cut into its number and the unit after it: 3.92%p → 3.92 · %p; 25.0% 아래 → 25.0 · % 아래 */
+export function splitUnit(main: string): [string, string] {
+  const m = /^([+\-−±]?[\d,.]+)(.*)$/.exec(main);
+  return m ? [m[1]!, m[2]!] : [main, ""];
+}
+
+/**
+ * A big card's bar as the data gave it (DD 1814 B2: data.ts decides whether there is one, its max and its ticks): the fill
+ * and each tick as a share of max, two ticks at most. None under a value below 0 — a bar from 0 would draw it falsely.
+ */
+export function barShares(f: DeckFigure): { fill: number; ticks: number[] } | null {
+  const b = f.bar;
+  const v = f.value;
+  if (!b || v == null || !Number.isFinite(v) || v < 0 || !(b.max > 0)) return null;
+  const pc = (x: number) => Math.max(0, Math.min(100, (x / b.max) * 100));
+  return { fill: pc(v), ticks: b.ticks.filter((t) => t >= 0 && t <= b.max).slice(0, 2).map(pc) };
+}
+
+function barHtml(b: NonNullable<ReturnType<typeof barShares>>): string {
+  return `<div class="bar" data-role="bar"><div class="fill" style="width:${b.fill.toFixed(1)}%"></div>${b.ticks.map((t) => `<i class="tick" style="left:${t.toFixed(1)}%"></i>`).join("")}</div>`;
+}
+
+/** a tick's value as the deck writes its line: the threshold figure's own text when one has that value, else in the figure's format */
+function lineText(d: DeckData, ref: string, f: DeckFigure, value: number): string {
+  const th = Object.values(d.figures).find((x) => x.of === ref && x.role === "threshold" && x.value === value);
+  return figureText(th ?? { ...f, value, estimate: undefined, conflict: undefined });
+}
+
+/** a stat card: the big one with its icon, or a small one (DD 1734 2). The number is ink, red only when its reading is a
+ * risk (never by its sign, principle 3) */
+function statCard(c: Ctx, card: { ref: string; line: string }, size: "big" | "small"): string {
+  const f = c.useFigure(card.ref);
+  const icon = size === "big" ? iconImg(f?.icon, 120) : "";
+  const p = f ? figureParts(f) : null;
+  const [n, unit] = p ? splitUnit(p.main) : ["", ""];
+  const num = `<div class="v${f?.risk ? " risk" : ""}">${p?.pre ? `<span class="u">${esc(p.pre.trim())}</span>` : ""}${esc(n)}${unit ? `<span class="u">${esc(unit)}</span>` : ""}${p?.post ? `<span class="u">${esc(p.post)}</span>` : ""}</div>`;
+  const bar = f ? barShares(f) : null;
+  const lines = bar && f?.bar ? f.bar.ticks.filter((t) => t >= 0 && t <= f.bar!.max).slice(0, 2).map((t) => lineText(c.data, card.ref, f, t)) : [];
+  const grey = [lines.length ? `임계 ${lines.join(" · ")}` : "", f ? c.figureBasis(f) : ""].filter(Boolean).join(" · ");
+  const side = `${bar ? barHtml(bar) : ""}<p class="g t-foot">${esc(grey)}</p>`;
+  return `<div class="stc-c ${size}${icon ? "" : " no-icon"}" data-ref="${esc(card.ref)}">${icon}<p class="q">${c.t(card.line)}</p>${num}<div class="side">${side}</div></div>`;
+}
+
+/** a chart's unit word, from the figure's format (FA4-8: the caption starts 단위 …) */
+function unitWord(f: DeckFigure | null): string {
+  if (!f) return "값";
+  return { usd: "달러", krw: "원", index: "포인트", rate: "%", pct: "%", pp: "%p", spread: "%p", count: f.unit ?? "건", multiple: "배", pm: "%", gap: "%" }[f.format];
+}
+
+/** 11월 27일 */
+const monthDay = (day: string) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8, 10))}일`;
+
+function seriesChart(c: Ctx, ref: string, width: number, height: number): { html: string; ok: boolean } {
+  const sr = c.data.series?.[ref];
+  if (!sr) return { html: "", ok: false };
+  c.sources.add(sr.source);
+  const f = c.useFigure(ref);
+  const step = (() => {
+    const vs = sr.points.map((p) => Math.abs(p[1]));
+    const m = Math.max(0, ...vs);
+    return m >= 100 ? 0 : m >= 10 ? 1 : 2;
+  })();
+  const ch = thresholdChart({
+    points: sr.points,
+    lines: sr.lines,
+    width,
+    height,
+    caption: `단위 ${unitWord(f)} · ${monthDay(sr.asOf.slice(0, 10))} 기준 · ${c.srcName(sr.source)}`,
+    endLabel: f ? figureText(f) : num(sr.points.at(-1)?.[1] ?? NaN, step),
+    digits: step,
+  });
+  return { html: `<div class="viz" data-viz="chart" data-issues="${ch.issues.length}" data-ref="${esc(ref)}">${ch.svg}</div>`, ok: true };
+}
+
+/** line-threshold (DD 1734 5, DD 1814 C2): one panel — the chart at the left 760, the number and note at the right 368;
+ * two — half each, the name over its chart and the note under it */
+function lineThreshold(c: Ctx, s: LineThresholdSlide, h: number): string {
+  if (s.panels.length > 1) {
+    const ph = h - 100;
+    return `<div class="lt2">${s.panels
+      .map((p) => {
+        const f = c.useFigure(p.ref);
+        return `<div class="ltp"><div class="tt">${esc(f?.name ?? "")}</div>${seriesChart(c, p.ref, span(6), ph).html}<p class="note t-body">${c.t(p.note)}</p></div>`;
+      })
+      .join("")}</div>`;
+  }
+  const p = s.panels[0]!;
+  const sr = c.data.series?.[p.ref];
+  const f = c.useFigure(p.ref);
+  return `<div class="lt-l">${seriesChart(c, p.ref, span(8), h).html}</div><div class="lt-r"><div class="cap">${esc(f?.name ?? "")}</div><div class="num${f?.risk ? " risk" : ""}">${bigFigure(f)}</div>${sr?.path ? `<p class="path">${esc(sr.path)}</p>` : ""}${sr?.gap ? `<p class="aux">${esc(sr.gap)}</p>` : ""}<p class="note t-body">${c.t(p.note)}</p></div>`;
+}
+
+/** market-table (DD 1734 5): two columns of five rows — 지표, 값, 전일 대비 (its sign as text, no colour), the 60-day line,
+ * 기준일·출처 */
+function marketTable(c: Ctx): string {
+  const rows = c.data.market?.rows ?? [];
+  for (const r of rows) if (r.source) c.sources.add(r.source);
+  const half = Math.ceil(rows.length / 2);
+  const col = (rs: typeof rows) =>
+    `<table class="mt"><colgroup><col style="width:118px"><col style="width:104px"><col style="width:86px"><col style="width:132px"><col></colgroup><thead><tr><th>지표</th><th class="r">값</th><th class="r">전일 대비</th><th>60거래일</th><th>기준일·출처</th></tr></thead><tbody>${rs
+      .map(
+        (r) =>
+          `<tr data-row="${esc(r.id)}"><td class="t-table nm">${esc(r.name)}</td><td class="t-table r v"><span class="fig">${esc(r.value ?? UNKNOWN_TEXT)}</span></td><td class="t-table r ch"><span class="fig">${esc(r.change ?? "—")}</span></td><td class="sp"><div class="viz" data-viz="spark">${sparkSvg(r.spark)}</div></td><td class="t-foot bs">${r.asOf ? `<span class="nw">${esc(shortDay(r.asOf.slice(0, 10)))}</span> ` : ""}<span class="nw">${esc(r.source ? c.srcName(r.source) : "—")}</span></td></tr>`,
+      )
+      .join("")}</tbody></table>`;
+  return `<div class="mtw">${col(rows.slice(0, half))}${col(rows.slice(half))}</div>`;
+}
+
+/** the hero's stage row (DD 1734 1, DD 1814 B4): 탈출, 회복 and, when code gave one, 시나리오 — two cells without it */
+function heroStages(c: Ctx): string {
+  const st = c.data.stages;
+  if (!st) return "";
+  st.sources.forEach((x) => c.sources.add(x));
+  // a value that would take two lines at 40 px (C 2023년 10월형 상승 전환) is drawn at 28 px, so the row keeps one line
+  const cell = (label: string, which: string, h: DeckStageHead) => {
+    const one = textW(h.text, 40) + (h.name ? textW(` ${h.name}`, 24) : 0) <= span(4);
+    return `<div class="hs-c" data-stage="${which}"><div class="hs-l">${label}</div><div class="hs-v${one ? "" : " sm"}">${esc(h.text)}${h.name ? ` <span class="hs-n">${esc(h.name)}</span>` : ""}</div>${h.pending ? `<p class="hs-p t-foot">${esc(h.pending)}</p>` : ""}</div>`;
+  };
+  const cells = [cell("탈출 단계", "escape", st.escape.head), cell("회복 단계", "recovery", st.recovery.head), st.scenario ? cell("시나리오", "scenario", { text: st.scenario }) : ""];
+  return `<div class="hs">${cells.join("")}</div>`;
+}
+
 /** each kind's body (DD 1935 §5-2) */
-function body(c: Ctx, s: Slide, n: number): string {
+function body(c: Ctx, s: DeckPage, n: number): string {
   const d = c.data;
   switch (s.kind) {
+    case "stat-cards": {
+      const [big, ...small] = (s as StatCardsSlide).cards;
+      return `<div class="stc">${big ? statCard(c, big, "big") : ""}<div class="stc-r">${small.map((x) => statCard(c, x, "small")).join("")}</div></div>`;
+    }
+    case "line-threshold":
+      return lineThreshold(c, s, bodyH(s));
+    case "market-table":
+      return marketTable(c);
+    case "divider":
+      return "";
     case "hero":
       return "";
     case "numbers3":
@@ -434,18 +592,18 @@ function body(c: Ctx, s: Slide, n: number): string {
 }
 
 /** every source the deck's pages use, in first-use order (the sources page lists them by grade) */
-export function usedSources(spec: DeckSpec, data: DeckData): string[] {
+export function usedSources(spec: DeckPages, data: DeckData): string[] {
   return used(spec, data).filter((x) => !x.startsWith("capture:"));
 }
 
 /** every source and capture ("capture:<id>") the deck's pages draw on, in the order they first appear */
-function used(spec: DeckSpec, data: DeckData): string[] {
+function used(spec: DeckPages, data: DeckData): string[] {
   const seen = new Set<string>();
   for (const s of spec.slides) {
     if (s.kind === "sources" || s.kind === "disclaimer") continue;
     const c = new Ctx(spec, data);
     body(c, s, 0);
-    renderTexts(c, s);
+    if (s.kind !== "divider") renderTexts(c, s);
     for (const x of c.sources) if (x.startsWith("capture:") ? data.captures[x.slice(8)] : data.sources[x]) seen.add(x);
   }
   return [...seen];
@@ -504,31 +662,39 @@ export function vizIssues(html: string): { grid11: number; timeline: number; cha
   return n;
 }
 
-export function renderSlide(spec: DeckSpec, data: DeckData, s: Slide, n: number, total: number): string {
+export function renderSlide(spec: DeckPages, data: DeckData, s: DeckPage, n: number, total: number): string {
   const c = new Ctx(spec, data);
   const tabs =
     s.kind === "hero" || s.kind === "disclaimer" ? "" : `<nav class="tabs">${spec.sections.map((x) => `<span${x === s.section ? ' class="on"' : ""}>${esc(x)}</span>`).join("")}</nav>`;
+  // DD 1734 0-5, DD 1814 B5: the edition at the head's right, the server's words
+  const board = data.edition ? `<div class="board" data-role="board-name">${esc(data.edition)}</div>` : "";
   let main: string;
   if (s.kind === "hero") {
     const k = c.t(s.kicker);
     const h = withHighlight(c.t(s.headline), s.headline.includes(s.highlight ?? "\u0000") ? s.highlight : undefined, !!s.mark);
     const l = withHighlight(c.t(s.lead), !s.headline.includes(s.highlight ?? "\u0000") ? s.highlight : undefined, !!s.mark);
-    main = `<div class="hero"><div class="k">${k}</div><h1>${h}</h1><p class="lead">${l}</p></div>`;
+    // DD 1734 4: an icon at the lead's right (200 px), the lead 900 wide beside it
+    const icon = iconImg(data.heroIcon, 200);
+    main = `<div class="hero"><div class="k">${k}</div><h1>${h}</h1>${icon ? `<div class="lr"><p class="lead">${l}</p>${icon}</div>` : `<p class="lead">${l}</p>`}</div>${heroStages(c)}`;
+  } else if (s.kind === "divider") {
+    // DD 1734 5, DD 1814 B3: navy, the number in marker yellow, the title in paper, one line; its icon at the right
+    main = `<div class="dv-box"><div class="dv-no">${esc(s.no)}</div><h2 class="dv-t">${esc(s.title)}</h2><p class="dv-l">${esc(s.line)}</p></div>${iconImg(s.icon, 240)}`;
   } else if (s.kind === "disclaimer") {
     const t = renderTexts(c, s);
     main = `<div class="kicker">${t.kicker}</div><h2 class="headline">${t.headline}</h2><div class="dc"><p data-role="disclaimer">${esc(DISCLAIMER)}</p>${s.playbook ? `<p data-role="disclaimer-playbook">${esc(DISCLAIMER_PLAYBOOK)}</p>` : ""}<p class="when">생성 ${esc(kstStamp(data.generatedAt))} · ${STAMP_WORD} ${esc(kstStamp(data.asOf))}</p></div>`;
   } else {
     const t = renderTexts(c, s);
-    main = `<div class="kicker">${t.kicker}</div><h2 class="headline">${t.headline}</h2><div class="body">${body(c, s, n)}</div>`;
+    const tk = takeawayHtml(c, takeawayOf(s));
+    main = `<div class="kicker">${t.kicker}</div><h2 class="headline">${t.headline}</h2><div class="body"${tk ? ` style="height:${bodyH(s)}px"` : ""}>${body(c, s, n)}</div>${tk}`;
   }
   // a capture is named by its outlet; two captures from one outlet name it once
   const names = [...new Set([...c.sources].map((x) => (x.startsWith("capture:") ? (data.captures[x.slice(8)]?.outlet ?? x.slice(8)) : c.srcName(x))))];
   const left = s.kind === "disclaimer" ? FONT_LICENCE : footLeft(c, [...new Set(names)]);
   const foot = `<footer class="foot"><span class="l" data-role="foot-left">${esc(left)}</span><span class="r" data-role="page-no">${n} / ${total}</span></footer>`;
-  return narrowDots(`<section class="page" data-n="${n}" data-kind="${s.kind}">${tabs}${main}${foot}</section>`);
+  return narrowDots(`<section class="page" data-n="${n}" data-kind="${s.kind}">${tabs}${board}${main}${foot}</section>`);
 }
 
-export function renderDeck(spec: DeckSpec, data: DeckData, opts: RenderOptions = {}): string {
+export function renderDeck(spec: DeckPages, data: DeckData, opts: RenderOptions = {}): string {
   const total = spec.slides.length;
   const pages = spec.slides.map((s, i) => renderSlide(spec, data, s, i + 1, total)).join("\n");
   return `<!DOCTYPE html>

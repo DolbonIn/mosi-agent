@@ -452,7 +452,8 @@ describe("the F-A pages (DD 1935 §5-1, §5-2)", () => {
     expect(p1).toContain('<span class="ring" data-viz="hand-mark"><mark class="hl">경계가 이어지고</mark></span>');
     // DD 1509 4: no second basis line above the footer
     expect(textOf(p1).split("2026-11-27 08:00 KST").length - 1).toBe(1);
-    expect(footLeft(p1)).toBe("출처: FRED · 판정 2026-11-27 08:00 KST");
+    // deck-4a: the cover draws the stage row, so its footer names the stages' sources after the lead's figure's
+    expect(footLeft(p1)).toBe("출처: FRED, CBOE, BLS, KRX, 판정 규칙 · 판정 2026-11-27 08:00 KST");
     // the particle after the highlight stays on its line
     const c = deckFixture("c");
     expect(pages(renderDeck(c.spec, c.data))[0]!.html).toContain('<span class="tie"><span class="ring" data-viz="hand-mark"><mark class="hl">방어 준비 단계</mark></span>예요</span>');

@@ -3,7 +3,7 @@
  * laid-out pages. `pageCheck` runs inside the page (it is sent as its own source text, so it uses nothing from outside
  * itself); `PAGE_CHECK` is the expression to evaluate. Rule names are DD's: FA4-2, FA4-3, FA4-4, FA4-8, FA4-11 and
  * B2-hero64, B2-captures, B2-overlap, B2-clip, B2-levels, B2-disclaimer, B2-ofl; B2-value and B2-dot are DD 1704's,
- * B2-next DD 1719's.
+ * B2-next DD 1719's, B2-icon and B2-takeaway DD 1734's (deck-4a).
  */
 
 export interface DomFail {
@@ -268,12 +268,36 @@ export function pageCheck(o: PageCheckOptions): DomReport {
     for (const w of page.querySelectorAll(".nw")) if (lines(w) > 1) fail("B2-dot", `단어 안 구분점에서 줄이 바뀌어요: "${(w.textContent ?? "").trim()}"`, w);
     // ---- B2-next: a next line breaks only between its clauses, after ": " and ", " (DD 1719 1)
     for (const t of page.querySelectorAll(".next .tie")) if (lines(t) > 1) fail("B2-next", `다음 단계 줄이 조각 안에서 바뀌어요: "${(t.textContent ?? "").trim()}"`, t);
-    // ---- FA4-3: pictures only as charts, captures, signal chips
+    // ---- FA4-3: pictures only as charts, captures, signal chips, and the deck-4 icons (DD 1734 4)
     for (const el of page.querySelectorAll("svg, img")) {
       if (el.parentElement?.closest("svg")) continue;
       const viz = el.closest("[data-viz]")?.getAttribute("data-viz");
-      const ok = el.tagName === "IMG" ? el.getAttribute("data-viz") === "capture" : viz != null && viz !== "capture" && viz !== "hand-mark";
+      const ok = el.tagName === "IMG" ? /^(capture|icon)$/.test(el.getAttribute("data-viz") ?? "") : viz != null && viz !== "capture" && viz !== "hand-mark" && viz !== "icon";
       if (!ok) fail("FA4-3", `차트·캡처·신호 칩이 아닌 ${el.tagName.toLowerCase()}`, el);
+    }
+    // ---- B2-icon (DD 1734 4, 7): icons only on the cover, the stat cards, the dividers (and today5), three a page at most,
+    // each one loaded, none under a text
+    const icons = [...page.querySelectorAll('img[data-viz="icon"]')] as HTMLImageElement[];
+    if (icons.length && !/^(hero|stat-cards|divider|today5)$/.test(kinds[pi] ?? "")) fail("B2-icon", `아이콘은 표지·큰 수 카드·구분 장에만 둬요(${kinds[pi]})`, icons[0]);
+    if (icons.length > 3) fail("B2-icon", `한 장에 아이콘이 ${icons.length}개예요(셋까지)`, icons[3]);
+    for (const img of icons) {
+      if (!img.complete || img.naturalWidth === 0) fail("B2-icon", "아이콘 그림을 읽지 못했어요", img);
+      const r = img.getBoundingClientRect();
+      const hit = boxes.find((x) => Math.min(r.right, x.r) - Math.max(r.left, x.l) > 1 && Math.min(r.bottom, x.el2.b) - Math.max(r.top, x.el2.t) > 1);
+      if (hit) fail("B2-icon", `아이콘이 글자와 겹쳐요: "${(hit.el.textContent ?? "").trim().slice(0, 16)}"`, img);
+      // nor on the cover's stage row (its rule is not a text)
+      for (const st of page.querySelectorAll(".hs-c")) {
+        const b = st.getBoundingClientRect();
+        if (Math.min(r.right, b.right) - Math.max(r.left, b.left) > 1 && Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top) > 1) fail("B2-icon", "아이콘이 표지 단계 줄에 겹쳐요", img);
+      }
+    }
+    // ---- B2-takeaway (DD 1734 3): nothing of the body reaches the band
+    const tk = page.querySelector(".tk");
+    if (tk) {
+      const top = tk.getBoundingClientRect().top;
+      const over = boxes.find((x) => !x.el.closest(".tk") && !x.el.closest(".foot") && x.el2.b > top + 0.5);
+      if (over) fail("B2-takeaway", `본문 글자가 결론 띠에 닿아요: "${(over.el.textContent ?? "").trim().slice(0, 16)}"`, over.el);
+      for (const v of page.querySelectorAll(".body [data-viz]")) if (v.getBoundingClientRect().bottom > top + 0.5) fail("B2-takeaway", "본문 그림이 결론 띠에 닿아요", v);
     }
     // ---- FA4-4: gradients, glass, heavy shadows, colours outside FA3
     for (const el of page.querySelectorAll("*")) {
@@ -322,7 +346,7 @@ export function pageCheck(o: PageCheckOptions): DomReport {
     }
     const footL = page.querySelector(".foot .l")?.textContent ?? "";
     const isLast = n === pages.length;
-    if (!isLast && (page.querySelector(".fig") || page.querySelector('[data-viz]:not([data-viz="chip"]):not([data-viz="hand-mark"])')) && !footL.startsWith("출처: ")) {
+    if (!isLast && (page.querySelector(".fig") || page.querySelector('[data-viz]:not([data-viz="chip"]):not([data-viz="hand-mark"]):not([data-viz="icon"])')) && !footL.startsWith("출처: ")) {
       fail("FA4-8", "숫자나 차트가 있는데 푸터에 출처가 없어요", page.querySelector(".foot") ?? page);
     }
     // ---- FA4-11, B2-captures: every capture loaded, with caption, source, time and grade

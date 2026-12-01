@@ -366,7 +366,10 @@ describe("deck-4a-1: the symbol deck and the menu", () => {
     // the reading's risk on the symbol deck's figures too: A1 met, 하이일드 3.6 past 3.5 (team-lead 2022 H2)
     expect([d.figures.hy?.risk, d.figures.vix?.risk]).toEqual([true, undefined]);
     const { menuOf } = await import("../src/deck/job.ts");
-    const menu = JSON.stringify(menuOf("symbol", got.snap));
+    const m = menuOf("symbol", got.snap);
+    // deck-4a drawn (on since 4a-3): the menu names the series by id (deck-4a-2), and nothing else of it
+    expect(m.series).toEqual(Object.keys(d.series!));
+    const menu = JSON.stringify({ ...m, series: undefined });
     for (const k of ['"series"', '"market"', '"bar"', '"icon"', '"risk"', '"edition"', '"heroIcon"', '"path"']) expect([k, menu.includes(k)]).toEqual([k, false]);
   });
 });

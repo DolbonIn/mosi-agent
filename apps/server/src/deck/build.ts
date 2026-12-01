@@ -12,7 +12,7 @@ import { ChromeMissing, ChromeStartFailed, withChrome, type Page } from "./chrom
 import { fontFileSrc, NO_FONT_FAIL, type DeckFont } from "./font";
 import { FONT_LICENCE, PAGE_H, PAGE_W, renderDeck } from "./render";
 import { FA3 } from "./style";
-import type { DeckData, DeckSpec } from "./types";
+import type { DeckData, DeckPages } from "./types";
 import { DECK_MAX, DECK_MIN, validateDeck } from "./validate";
 
 /** the 보관함's cap on one file (archive.ts MAX_ATTACHMENT_BYTES): the PDF and the archived HTML each fit under it */
@@ -35,7 +35,10 @@ export interface SlideCheck {
 /** deck-check.json (DD 0059 §6-1) */
 export interface DeckCheck {
   deck: string;
+  /** the PDF's pages: the model's slides and the server's dividers */
   slides: number;
+  /** the dividers among them (deck/dividers.ts): never counted in 24–30 (FA4-7) */
+  dividers: number;
   pdfPages: number;
   perSlide: SlideCheck[];
   /** fails that belong to no one slide (the font, the slide count, the file sizes) */
@@ -78,9 +81,11 @@ const progressOf =
     }
   };
 
-/** DD 0059 §6-2: a deck goes out only with no fails, as many PDF pages as slides, 24–30 slides, the disclaimer word for word */
-export function accepted(c: { slides: number; pdfPages: number; fails: number; disclaimerOk: boolean }): boolean {
-  return c.fails === 0 && c.pdfPages === c.slides && c.slides >= DECK_MIN && c.slides <= DECK_MAX && c.disclaimerOk;
+/** DD 0059 §6-2: a deck goes out only with no fails, as many PDF pages as pages drawn, 24–30 slides of the model's (the
+ *  server's dividers are pages, not slides: FA4-7), the disclaimer word for word */
+export function accepted(c: { slides: number; pdfPages: number; fails: number; disclaimerOk: boolean; dividers?: number }): boolean {
+  const n = c.slides - (c.dividers ?? 0);
+  return c.fails === 0 && c.pdfPages === c.slides && n >= DECK_MIN && n <= DECK_MAX && c.disclaimerOk;
 }
 
 /** the PDF's page count: its page objects, else the page tree's largest /Count */
@@ -139,7 +144,7 @@ async function shoot(page: Page, x: number, y: number, width: number, height: nu
  * copy, the one a person keeps, names the font by local() only, so the file's path and bytes never reach it. Tests hold
  * this with no font and no browser on the machine (lead 1655 D1).
  */
-export function deckPages(spec: DeckSpec, data: DeckData, o: { font: { path: string } }): { html: string; archived: string } {
+export function deckPages(spec: DeckPages, data: DeckData, o: { font: { path: string } }): { html: string; archived: string } {
   const html = renderDeck(spec, data, { fontSrc: fontFileSrc(o.font.path) });
   const archived = renderDeck(spec, data);
   return { html, archived };
@@ -151,13 +156,15 @@ export function deckPages(spec: DeckSpec, data: DeckData, o: { font: { path: str
  * browser that did not start (the same spec, data, font and Chrome fail a check the same way; deck-3b contract). Chrome
  * out of time or a page error is thrown; the job makes it a failed deck (deck/job.ts).
  */
-export async function buildDeck(spec: DeckSpec, data: DeckData, o: BuildOptions): Promise<DeckBuild> {
+export async function buildDeck(spec: DeckPages, data: DeckData, o: BuildOptions): Promise<DeckBuild> {
   const tell = progressOf(o);
   if (!o.font.ok) return { ok: false, reason: "font", sentence: NO_FONT_FAIL, retry: false };
   const N = spec.slides.length;
   const perSlide: SlideCheck[] = spec.slides.map((s, i) => ({ n: i + 1, kind: s.kind, fails: [] }));
   const deckFails: { rule: string; what: string }[] = [];
-  const base = { deck: o.name, slides: N, generatedAt: o.generatedAt, dataAsOf: new Date(data.asOf).toISOString() };
+  // the model's slides and where each one is drawn: the dividers among the pages are the server's (deck/dividers.ts)
+  const model = spec.slides.flatMap((s, i) => (s.kind === "divider" ? [] : [{ s, page: i }]));
+  const base = { deck: o.name, slides: N, dividers: N - model.length, generatedAt: o.generatedAt, dataAsOf: new Date(data.asOf).toISOString() };
   const finish = (pdfPages: number, dom: DomReport | null): DeckCheck => {
     const fails = perSlide.reduce((a, s) => a + s.fails.length, 0) + deckFails.length;
     const disclaimerOk = !perSlide.some((s) => s.fails.some((f) => f.rule === "B2-disclaimer"));
@@ -168,13 +175,14 @@ export async function buildDeck(spec: DeckSpec, data: DeckData, o: BuildOptions)
       deckFails,
       totals: { fails, minFontPx: dom?.minFontPx ?? 0, overlaps: dom?.overlaps ?? 0, clipped: dom?.clipped ?? 0, levelLinesOutside: dom?.levelLinesOutside ?? 0, captures: dom?.captures ?? 0 },
       fonts: dom?.fonts ?? [],
-      accepted: accepted({ slides: N, pdfPages, fails, disclaimerOk }),
+      accepted: accepted({ ...base, pdfPages, fails, disclaimerOk }),
     };
   };
 
-  // 1. the JSON: a deck the check refuses is never drawn
-  for (const f of validateDeck(spec, data)) {
-    const s = f.n != null ? perSlide[f.n - 1] : undefined;
+  // 1. the JSON: a deck the check refuses is never drawn. The check reads the model's slides (a divider is the server's,
+  //    put in after the job's own check); a fail's slide is the page it is drawn on
+  for (const f of validateDeck({ ...spec, slides: model.map((x) => x.s) }, data)) {
+    const s = f.n != null ? perSlide[model[f.n - 1]!.page] : undefined;
     if (s) s.fails.push({ rule: f.rule, what: f.what });
     else deckFails.push({ rule: f.rule, what: f.what });
   }

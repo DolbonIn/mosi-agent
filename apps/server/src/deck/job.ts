@@ -28,7 +28,7 @@ import { deck4aOn } from "./series";
 import { NO_FONT_ROW } from "./font";
 import { vizIssues } from "./render";
 import { fill } from "./text";
-import type { DeckFail, DeckKind, DeckSpec } from "./types";
+import type { DeckFail, DeckKind, DeckPages, DeckSpec } from "./types";
 import { DECK_MAX, DECK_MIN, validateDeck } from "./validate";
 
 /** decks per person and KST day (the user's 11-26 guard; team-lead 0147 ④) */
@@ -281,9 +281,8 @@ export class DeckJobs {
     let out: DeckBuild;
     try {
       const spec = JSON.parse(r.spec_json) as DeckSpec;
-      // deck-4a-2 (DD 1814 B3): the dividers go in after the checks, on the way to the renderer; 4a-3 (MF) widens the
-      // build's slides to DeckPage[], and this cast goes
-      const pages = deck4aOn(this.core) ? ({ ...spec, slides: withDividers(spec.slides) } as unknown as DeckSpec) : spec;
+      // deck-4a-2 (DD 1814 B3): the dividers go in after the checks, on the way to the renderer (the build takes pages)
+      const pages: DeckPages = deck4aOn(this.core) ? { ...spec, slides: withDividers(spec.slides) } : spec;
       out = await env.build(pages, JSON.parse(r.data_json), {
         name: `${r.kind === "symbol" ? r.symbol : "daily"}-${r.as_of_day}`,
         font: env.font,

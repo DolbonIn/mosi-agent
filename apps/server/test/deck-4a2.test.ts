@@ -11,7 +11,7 @@ import { withDividers } from "../src/deck/dividers.ts";
 import { DIVIDER_ICONS, DIVIDER_ISSUE, DIVIDER_LEVEL_LINE, FIGURE_ICONS } from "../src/deck/icons.ts";
 import type { DeckMenu } from "../src/deck/job.ts";
 import { deck4aKinds, gapWords } from "../src/deck/series.ts";
-import { DECK4A_DRAWN, DECK4A_KINDS, DECK_KINDS, TAKEAWAY_KINDS, type DeckData, type DeckPage, type DeckSpec, type DividerSlide, type Slide } from "../src/deck/types.ts";
+import { DECK4A_DRAWN, DECK4A_KINDS, DECK_KINDS, TAKEAWAY_KINDS, type DeckData, type DeckPage, type DeckPages, type DeckSpec, type DividerSlide, type Slide } from "../src/deck/types.ts";
 import { BOARD_GAP, BOARD_PX, CARD_LINE_BIG, CARD_LINE_SMALL, modelTexts, PANEL_NOTE_ONE, PANEL_NOTE_TWO, TABS_W, TAKEAWAY_EM, TAKEAWAY_TEXT, validateDeck } from "../src/deck/validate.ts";
 import * as idb from "../src/invest/db.ts";
 import { DECK_MENU_NOTE, DECK_MENU_NOTE_4A, DECK_SHAPES, DECK_SLIDE_BASE, DECK_TAKEAWAY, investTools } from "../src/invest/tools.ts";
@@ -312,9 +312,9 @@ describe("deck-4a-2: the dividers (DD 1814 B3, MF 1938 5)", () => {
   });
 });
 
-describe("deck-4a-2: behind DECK4A_DRAWN (off until 4a-3 draws deck-4a)", () => {
+describe("deck-4a-2: behind DECK4A_DRAWN (on since 4a-3 draws deck-4a; deps.deck4a sets it in tests)", () => {
   test("off: no deck-4a kind offered, no series, no takeaway line, the 45-character note, the tool's kinds without them", async () => {
-    expect(DECK4A_DRAWN).toBe(false);
+    expect(DECK4A_DRAWN).toBe(true);
     const { w, a, snap } = await daily(false);
     for (const k of DECK4A_KINDS) expect(snap.kinds).not.toContain(k);
     // a symbol deck's too
@@ -372,7 +372,7 @@ describe("deck-4a-2: behind DECK4A_DRAWN (off until 4a-3 draws deck-4a)", () => 
     await judge(w);
     idb.addWatch(w.h.db, { user_id: a.id, symbol: "SOXL", market: "US", name: "SOXL", added_at: EIGHT });
     idb.insertRule(w.h.db, { id: "r_stop", user_id: a.id, symbol: "SOXL", kind: "stop", direction: "below", level: null, price: 27, lo: null, hi: null, action: "notify", once: 0, buffer_pct: null, conditions_json: null, until_day: null, state: "armed", hit_at: null, hit_seq: 0, cleared_at: null, paused_at: null, seen_slot: null, real_confirmed_at: null, rev: 1, created_by: "person", created_at: EIGHT, updated_at: EIGHT } as never);
-    const seen: DeckSpec[] = [];
+    const seen: DeckPages[] = [];
     const base = drawn();
     w.build.next = (spec, data, b) => {
       seen.push(spec);
@@ -387,7 +387,7 @@ describe("deck-4a-2: behind DECK4A_DRAWN (off until 4a-3 draws deck-4a)", () => 
     if (isRefusal(got)) throw new Error(JSON.stringify(got.fails));
     expect(w.decks.deckCard(a.id, got.deckId)).toMatchObject({ state: "making", progress: { done: 0, total: 25 } });
     await w.decks.idle();
-    const pages = seen[0]!.slides as DeckPage[];
+    const pages: DeckPage[] = seen[0]!.slides;
     expect(pages.length).toBe(25);
     expect(pages[9]).toEqual({ kind: "divider", no: "01", section: "금리", title: "SOXL", line: DIVIDER_LEVEL_LINE, icon: "candles" });
     expect(pages.filter((p) => p.kind !== "divider")).toEqual(spec.slides);

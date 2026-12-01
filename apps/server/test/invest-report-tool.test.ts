@@ -12,7 +12,7 @@ import { modelTexts } from "../src/deck/validate.ts";
 import { DECK4A_KINDS, DECK_KINDS, type DeckKind, type Slide } from "../src/deck/types.ts";
 import { compactDeckCalls, DECK_MENU_REPLAY } from "../src/history.ts";
 import * as idb from "../src/invest/db.ts";
-import { deckFixNote, DECK_MENU_NOTE, DECK_RELAY_NOTE, DECK_SHAPES, DECK_SLIDE_BASE, DECK_STARTED_NOTE, DECK_TAKEAWAY, investTools } from "../src/invest/tools.ts";
+import { deckFixNote, DECK_MENU_NOTE, DECK_MENU_NOTE_4A, DECK_RELAY_NOTE, DECK_SHAPES, DECK_SLIDE_BASE, DECK_STARTED_NOTE, DECK_TAKEAWAY, investTools } from "../src/invest/tools.ts";
 import { buildTools, executeTurn } from "../src/turns.ts";
 import { deckFixture } from "./deck-fixtures.ts";
 import { cardsOf, closeWorlds, dailySpec, EIGHT, FONT_PATH, judge, world, type World } from "./deck-world.ts";
@@ -58,8 +58,8 @@ describe("which turns get invest_report", () => {
       expect(t.description).toContain(s);
     const props = (t.parameters as { properties: Record<string, { items?: { properties?: Record<string, { enum?: string[] }>; required?: string[] } }> }).properties;
     expect(Object.keys(props)).toEqual(["kind", "symbol", "sections", "summary", "slides"]);
-    // deck-4a-2: its kinds only once the deck draws them (deck-4a2.test holds the enum with them)
-    expect(props.slides!.items!.properties!.kind!.enum).toEqual(DECK_KINDS.filter((k) => !DECK4A_KINDS.includes(k)));
+    // deck-4a-2: its kinds only once the deck draws them — on since 4a-3 (DECK4A_DRAWN; deck-4a2.test holds the enum without)
+    expect(props.slides!.items!.properties!.kind!.enum).toEqual([...DECK_KINDS]);
     expect(props.slides!.items!.required).toEqual(["kind", "kicker", "headline"]);
     expect(t.title({ kind: "daily" })).toBe("일일 심층판 자료 확인");
     expect(t.title({ kind: "symbol", symbol: "soxl", slides: [] })).toBe("SOXL 심층판 만들기");
@@ -93,7 +93,8 @@ describe("the menu, then the deck", () => {
     expect(d.menu).toEqual((await w.decks.deckData(a.id, "daily")) as DeckMenu);
     expect(Object.keys(d.shapes)).toEqual(d.menu.kinds);
     for (const k of d.menu.kinds) expect(d.shapes[k]).toBe(DECK_SHAPES[k]!);
-    expect([d.slide, d.note]).toEqual([DECK_SLIDE_BASE, DECK_MENU_NOTE]);
+    // deck-4a drawn (on since 4a-3): the 4a note (deck-4a2.test holds the one without)
+    expect([d.slide, d.note]).toEqual([DECK_SLIDE_BASE, DECK_MENU_NOTE_4A]);
     expect(new TextEncoder().encode(JSON.stringify(menu.data)).length).toBeLessThanOrEqual(t.maxResultBytes!);
     // nothing started by the menu
     expect(w.h.db.sql.query("SELECT COUNT(*) AS n FROM invest_decks").get()).toEqual({ n: 0 });

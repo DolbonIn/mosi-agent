@@ -194,6 +194,80 @@ mark.hl{background:${c.marker};color:inherit;padding:0 .08em;-webkit-box-decorat
 .src-g h2{font-size:15px;font-weight:800;color:${c.mute};letter-spacing:.4px;margin:0 0 6px}
 .src-g ol{list-style:none;margin:0 0 14px;padding:0}
 .src-g li{font-size:15px;line-height:1.4;color:${c.ink2};padding:3px 0;letter-spacing:-.2px}
+/* deck-4a (DD 1734 2–5, DD 1814): the board name at the head's right, on the tab row */
+.board{position:absolute;right:64px;top:48px;font-size:15px;font-weight:600;line-height:24px;letter-spacing:-.1px;color:${c.mute};white-space:nowrap}
+/* the takeaway band: 1152 × 64 at the body's foot (the body is 80 shorter), its last piece in blue 800 */
+.tk{position:absolute;left:64px;top:592px;width:1152px;height:64px;padding:0 28px;display:flex;align-items:center;background:${c.cardBlue};border-radius:14px}
+.tk p{font-size:22px;font-weight:600;line-height:1.3;letter-spacing:-.4px;color:${c.ink}}
+.tk em{font-style:normal;font-weight:800;color:${c.blue}}
+/* stat cards: the big card 560 wide, two small ones 576 × half, 16 apart; cardBlue, radius 20, no shadow */
+.stc{display:grid;grid-template-columns:560px 576px;column-gap:16px;height:100%}
+.stc-r{display:grid;grid-template-rows:1fr 1fr;row-gap:16px;min-height:0}
+.stc-c{position:relative;background:${c.cardBlue};border-radius:20px;padding:28px;min-height:0}
+.stc-c.big{display:flex;flex-direction:column}
+.stc-c.big .icon{display:block;flex:none;width:120px;height:120px;margin:-10px 0 4px -10px}
+.page:has(>.tk) .stc-c.big .icon{width:64px;height:64px;margin:-6px 0 2px -6px}
+.stc-c .q{font-size:22px;font-weight:600;line-height:1.3;letter-spacing:-.4px;color:${c.ink2}}
+.stc-c .v{margin-top:8px;font-size:96px;font-weight:900;letter-spacing:-4px;line-height:1;color:${c.ink};white-space:nowrap}
+.stc-c .v .u{font-size:40px;font-weight:800;letter-spacing:-1px;margin-left:4px}
+.stc-c .v.risk{color:${c.red}}
+.stc-c.big .side{margin-top:auto;padding-top:16px}
+.stc-c .bar{position:relative;height:12px;border-radius:6px;background:${c.rule2}}
+.stc-c .bar .fill{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:${c.ink}}
+.stc-c .bar .tick{position:absolute;top:-5px;bottom:-5px;width:0;margin-left:-1px;border-left:2px dashed ${c.red}}
+.stc-c .g{margin-top:10px;font-size:17px;line-height:1.35;letter-spacing:-.2px;color:${c.mute}}
+.stc-c.small{padding:22px 28px;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto 1fr;column-gap:28px}
+.stc-c.small .q{grid-column:1/3;font-size:20px}
+.stc-c.small .v{grid-column:1;align-self:end;margin-top:0;font-size:56px;letter-spacing:-2.4px}
+.stc-c.small .v .u{font-size:26px;letter-spacing:-.6px}
+.stc-c.small .side{grid-column:2;align-self:end;padding-bottom:6px}
+.stc-c.small .g{margin-top:8px;font-size:15px}
+/* hero: the icon at the lead's right, the stage row on the floor of the body */
+.hero .lr{display:flex;align-items:flex-start;column-gap:52px;margin-top:28px}
+.hero .lr .lead{margin-top:0;width:900px}
+.hero .lr .icon{display:block;flex:none;width:200px;height:200px}
+.hs{position:absolute;left:64px;bottom:64px;width:1152px;display:grid;grid-template-columns:repeat(3,368px);column-gap:24px;align-items:start}
+.hs-c{border-top:2px solid ${c.ink};padding-top:14px}
+.hs-l{font-size:15px;font-weight:800;letter-spacing:.4px;color:${c.mute}}
+.hs-v{margin-top:6px;font-size:40px;font-weight:900;letter-spacing:-1.8px;line-height:1.15;color:${c.ink}}
+.hs-n{font-size:24px;font-weight:700;letter-spacing:-.6px;color:${c.ink2}}
+.hs-v.sm{font-size:28px;letter-spacing:-1px;line-height:1.3}
+.hs-v.sm .hs-n{font-size:20px}
+.hs-p{margin-top:6px;font-size:15px;color:${c.ink3}}
+/* market table: two columns of five rows */
+.mtw{display:grid;grid-template-columns:564px 564px;column-gap:24px}
+.mt{width:564px;border-collapse:collapse;table-layout:fixed;color:${c.table}}
+.mt th{font-size:15px;font-weight:800;color:${c.mute};text-align:left;padding:0 6px 10px;border-bottom:1.5px solid ${c.ink};white-space:nowrap;letter-spacing:.2px}
+.mt td{height:62px;padding:0 6px;border-bottom:1px solid ${c.rule2};vertical-align:middle}
+.mt .r{text-align:right}
+.mt .nm{font-size:17px;font-weight:700;color:${c.ink};letter-spacing:-.3px}
+.mt .v{font-size:17px;font-weight:600;letter-spacing:-.2px}
+.mt .ch{font-size:15px;color:${c.ink2}}
+.mt .bs{font-size:14px;line-height:1.3;color:${c.foot}}
+.mt .bs .nw{display:block}
+/* line-threshold: one panel (chart 760, the number and note 368) or two halves */
+.lt-l{position:absolute;left:0;top:0;width:760px}
+.lt-r{position:absolute;left:784px;top:0;width:368px;padding-top:36px}
+.lt-r .cap{font-size:15px;font-weight:800;letter-spacing:.4px;color:${c.mute}}
+.lt-r .num{margin-top:10px;font-size:66px;font-weight:900;letter-spacing:-3.4px;line-height:1;color:${c.ink};white-space:nowrap}
+.lt-r .num.risk{color:${c.red}}
+.lt-r .num .pre,.lt-r .num .post{font-size:25px;font-weight:600;letter-spacing:-.6px;color:${c.ink3}}
+.lt-r .path{margin-top:12px;font-size:22px;font-weight:700;letter-spacing:-.4px;color:${c.ink}}
+.lt-r .aux{margin-top:6px;font-size:17px;font-weight:600;letter-spacing:-.2px;color:${c.ink3}}
+.lt-r .note{margin-top:18px;font-weight:500;color:${c.ink2}}
+.lt2{display:grid;grid-template-columns:564px 564px;column-gap:24px}
+.ltp .tt{font-size:17px;font-weight:800;line-height:20px;margin-bottom:8px;color:${c.ink}}
+.ltp .note{margin-top:10px;font-weight:500;color:${c.ink2}}
+/* divider: navy, the number in marker yellow, the title in paper, one line, the icon at the right (no tile under it) */
+.page[data-kind="divider"]{background:${c.ink};background-image:none}
+[data-kind="divider"] .tabs{color:${c.mute}}
+[data-kind="divider"] .tabs .on{color:${c.paper}}
+[data-kind="divider"] .foot{border-top-color:${c.ink3}}
+.dv-box{position:absolute;left:64px;top:160px;width:860px}
+.dv-no{font-size:200px;font-weight:900;line-height:1;letter-spacing:-8px;color:${c.marker}}
+.dv-t{margin-top:28px;font-size:64px;font-weight:900;line-height:1.15;letter-spacing:-2.6px;color:${c.paper}}
+.dv-l{margin-top:22px;font-size:22px;font-weight:500;line-height:1.45;letter-spacing:-.4px;color:${c.rule2}}
+[data-kind="divider"] .icon{position:absolute;right:64px;top:240px;width:240px;height:240px}
 /* disclaimer */
 .dc{position:absolute;left:64px;top:240px;width:1000px}
 .dc p{font-size:25px;font-weight:500;letter-spacing:-.6px;line-height:1.6;color:${c.ink}}

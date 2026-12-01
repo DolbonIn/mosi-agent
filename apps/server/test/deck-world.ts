@@ -8,7 +8,7 @@ import type { Card, InvestDeckCard } from "@pickle/protocol";
 import type { BuildOptions, DeckBuild } from "../src/deck/build.ts";
 import type { DeckFont } from "../src/deck/font.ts";
 import type { DeckJobs, DeckRefusal } from "../src/deck/job.ts";
-import type { DeckData, DeckSpec, Slide } from "../src/deck/types.ts";
+import type { DeckData, DeckPages, DeckSpec, Slide } from "../src/deck/types.ts";
 import * as idb from "../src/invest/db.ts";
 import { settleInvestCards } from "../src/invest/proposals.ts";
 import { judgeDay } from "../src/invest/stages.ts";
@@ -80,7 +80,7 @@ export function calm(): Map<string, string> {
   return fred;
 }
 
-export type Build = (spec: DeckSpec, data: DeckData, o: BuildOptions) => Promise<DeckBuild>;
+export type Build = (spec: DeckPages, data: DeckData, o: BuildOptions) => Promise<DeckBuild>;
 
 /** a build that draws nothing: each slide's progress, then the PDF and slide 1's picture */
 export const drawn =
