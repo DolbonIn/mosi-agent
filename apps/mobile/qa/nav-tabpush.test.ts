@@ -3,6 +3,9 @@
 //      (screens-chat 2140), and the tab's entrance is the one motion (DD 2142)
 //   2. nav: while setTab waits for a lazy root, push / current / popToRoot act on the tab it waits for (DD 2131 §2;
 //      DD's probes P2 and P2b, moved here), and the switch also waits for what is pushed onto it meanwhile
+//   3. push.ts openTarget (lead's openTarget board after screens-chat 2044): setTab pops to the root only on the tab on
+//      screen; from another tab, or once a waiting switch is dropped, the tab's stack is kept and its "already on top"
+//      checks (the same thread on 채팅, 투자 on 나의 모시) decide whether anything is pushed
 import { afterEach, describe, expect, test } from "bun:test";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -21,8 +24,9 @@ function held() {
   return { screen: lazyScreen(() => gate.then(() => Dummy)), release };
 }
 const was = navStore.get();
-const roots0 = { profile: getTabRoot("profile"), archive: getTabRoot("archive") };
+const roots0 = { profile: getTabRoot("profile"), archive: getTabRoot("archive"), chat: getTabRoot("chat") };
 const invest0 = getScreen("invest");
+const thread0 = getScreen("thread");
 /** chat on screen; each tab's stack as given (screen names) */
 function fresh(stacks: Partial<Record<TabId, string[]>> = {}) {
   const mk = (t: TabId) => (stacks[t] ?? []).map((screen, i) => ({ key: `${screen}#${t}${i}`, screen }));
@@ -36,7 +40,7 @@ afterEach(() => {
   expect(pendingTab()).toBe(null);
   // the registry as this file found it: a registration that was not there is forgotten, not left as Dummy (DD 2359:
   // invest-cards.test, run after this file, starts from "invest is not registered")
-  for (const tab of ["profile", "archive"] as const) {
+  for (const tab of ["profile", "archive", "chat"] as const) {
     const r = roots0[tab];
     if (r) registerTabRoot(tab, r);
     else unregisterTabRoot(tab);
@@ -45,6 +49,9 @@ afterEach(() => {
   if (invest0) registerScreen("invest", invest0);
   else unregisterScreen("invest");
   expect(getScreen("invest")).toBe(invest0);
+  if (thread0) registerScreen("thread", thread0);
+  else unregisterScreen("thread");
+  expect(getScreen("thread")).toBe(thread0);
   navStore.set(was);
 });
 
@@ -105,9 +112,11 @@ describe("a tab switch that waits for its root's chunk (DD 2131 §2)", () => {
     root.release();
     await tick();
     expect([navStore.get().tab, names("chat"), names("profile")]).toEqual(["profile", ["thread"], ["invest"]]);
-    // a second tap with 투자 on top: nothing more is pushed
+    // a second tap, 나의 모시 now on screen: setTab pops to its root first, and 투자 is pushed again (one 투자, a new route)
+    const first = navStore.get().stacks.profile[0]!.key;
     openTarget({ invest: true });
     expect(names("profile")).toEqual(["invest"]);
+    expect(navStore.get().stacks.profile[0]!.key).not.toBe(first);
   });
 
   test("the switch waits for the pushed screen's chunk too, in either order: the tab arrives with it on top", async () => {
@@ -268,5 +277,112 @@ describe("a stack that mounts already pushed shows only its top (screens-chat 21
     const first = paint();
     expect(first.layers).toEqual([[1, "visible"]]);
     clear("archive");
+  });
+});
+
+// push.ts openTarget (lead's openTarget board after screens-chat 2044): `nav.setTab` takes a tab back to its root only
+// when it is the tab on screen. From another tab the target tab's stack is kept, and so it is once a switch still waiting
+// for its chunk is dropped; there the "already on top" checks decide whether anything is pushed
+describe("push.ts openTarget: back to the tab's root only when it is the tab on screen", () => {
+  /** `on` on screen, the drawer as given; each tab's stack as [screen, params?] */
+  function at(on: TabId, stacks: Partial<Record<TabId, [string, Record<string, unknown>?][]>>, drawer = false) {
+    const mk = (t: TabId) => (stacks[t] ?? []).map(([screen, params], i) => ({ key: `${screen}#${t}${i}`, screen, ...(params ? { params } : {}) }));
+    navStore.set({ ...was, tab: on, drawer, stacks: { chat: mk("chat"), explore: mk("explore"), archive: mk("archive"), profile: mk("profile") } } as NavState);
+  }
+  const keys = (t: TabId) => navStore.get().stacks[t].map((r) => r.key);
+  const top = (t: TabId) => navStore.get().stacks[t].at(-1);
+
+  test("the tab on screen, drawer open or not: setTab pops to its root, so the same thread is pushed again with its message (push-land lands it), and so is 투자", () => {
+    registerTabRoot("chat", Dummy);
+    registerScreen("thread", Dummy);
+    registerTabRoot("profile", Dummy);
+    registerScreen("invest", Dummy);
+    for (const drawer of [false, true]) {
+      at("chat", { chat: [["thread", { threadId: "t1" }]] }, drawer);
+      openTarget({ threadId: "t1", messageId: "m9" });
+      expect([drawer, navStore.get().tab, navStore.get().drawer, names("chat")]).toEqual([drawer, "chat", false, ["thread"]]);
+      expect(keys("chat")).not.toEqual(["thread#chat0"]);
+      expect(top("chat")!.params).toStrictEqual({ threadId: "t1", messageId: "m9" });
+      at("profile", { profile: [["invest"]] }, drawer);
+      openTarget({ invest: true });
+      expect([drawer, navStore.get().tab, navStore.get().drawer, names("profile"), top("profile")!.title]).toEqual([drawer, "profile", false, ["invest"], "투자"]);
+      expect(keys("profile")).not.toEqual(["invest#profile0"]);
+    }
+  });
+
+  test("another tab on screen, drawer open or not: 채팅's stack is kept and the same thread on its top is shown as it is — nothing pushed, its params as they were (no message), the drawer closed by the switch", () => {
+    registerTabRoot("chat", Dummy);
+    registerScreen("thread", Dummy);
+    for (const drawer of [false, true]) {
+      at("profile", { chat: [["thread", { threadId: "t1" }]] }, drawer);
+      openTarget({ threadId: "t1", messageId: "m9" });
+      expect([drawer, navStore.get().tab, pendingTab(), navStore.get().drawer, keys("chat")]).toEqual([drawer, "chat", null, false, ["thread#chat0"]]);
+      expect(top("chat")!.params).toStrictEqual({ threadId: "t1" });
+    }
+  });
+
+  test("another tab: anything else on 채팅's top gets the thread pushed onto it — another thread, or a call in the same thread", () => {
+    registerTabRoot("chat", Dummy);
+    registerScreen("thread", Dummy);
+    for (const [screen, id] of [["thread", "t2"], ["call", "t1"]] as const) {
+      at("explore", { chat: [[screen, { threadId: id }]] });
+      openTarget({ threadId: "t1" });
+      expect([screen, navStore.get().tab, names("chat")]).toEqual([screen, "chat", [screen, "thread"]]);
+      expect(top("chat")!.params).toStrictEqual({ threadId: "t1" });
+    }
+  });
+
+  test("채팅's chunk not in yet: the check reads 채팅's stack (the tab the switch waits for), the thread on top stays, and the switch shows it", async () => {
+    const root = held();
+    registerTabRoot("chat", root.screen);
+    registerScreen("thread", Dummy);
+    at("archive", { chat: [["thread", { threadId: "t1" }]] });
+    openTarget({ threadId: "t1" });
+    expect([pendingTab(), navStore.get().tab, keys("chat")]).toEqual(["chat", "archive", ["thread#chat0"]]);
+    root.release();
+    await tick();
+    expect([pendingTab(), navStore.get().tab, keys("chat")]).toEqual([null, "chat", ["thread#chat0"]]);
+  });
+
+  test("a switch away still waiting for its chunk: the tap drops it and stays on 채팅 with no pop — the same thread on top is kept, another one is pushed", async () => {
+    registerTabRoot("chat", Dummy);
+    registerScreen("thread", Dummy);
+    for (const id of ["t1", "t2"]) {
+      const root = held();
+      registerTabRoot("profile", root.screen);
+      at("chat", { chat: [["thread", { threadId: "t1" }]] });
+      nav.setTab("profile");
+      expect(pendingTab()).toBe("profile");
+      openTarget({ threadId: id });
+      expect([id, pendingTab(), navStore.get().tab, names("chat"), keys("chat")[0]]).toEqual([id, null, "chat", id === "t1" ? ["thread"] : ["thread", "thread"], "thread#chat0"]);
+      root.release();
+      await tick();
+      expect([id, navStore.get().tab]).toEqual([id, "chat"]); // the dropped switch never lands
+    }
+  });
+
+  test("투자 from another tab: on 나의 모시's top it is shown as it is (so too once a waiting switch is dropped); anything else there gets 투자 pushed, titled; with no 투자 screen only the tab switches", async () => {
+    registerTabRoot("profile", Dummy);
+    registerScreen("invest", Dummy);
+    at("chat", { profile: [["invest"]] });
+    openTarget({ invest: true });
+    expect([navStore.get().tab, keys("profile")]).toEqual(["profile", ["invest#profile0"]]);
+    const chat = held();
+    registerTabRoot("chat", chat.screen);
+    at("profile", { profile: [["invest"]] });
+    nav.setTab("chat");
+    expect(pendingTab()).toBe("chat");
+    openTarget({ invest: true });
+    expect([pendingTab(), navStore.get().tab, keys("profile")]).toEqual([null, "profile", ["invest#profile0"]]);
+    chat.release();
+    await tick();
+    expect(navStore.get().tab).toBe("profile");
+    at("chat", { profile: [["schedules"]] });
+    openTarget({ invest: true });
+    expect([navStore.get().tab, names("profile"), top("profile")!.title]).toEqual(["profile", ["schedules", "invest"], "투자"]);
+    unregisterScreen("invest");
+    at("explore", {});
+    openTarget({ invest: true });
+    expect([navStore.get().tab, names("profile")]).toEqual(["profile", []]);
   });
 });

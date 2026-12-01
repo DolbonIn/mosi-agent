@@ -167,7 +167,11 @@ export function messageTarget(data: unknown): PushTarget | null {
   return d.invest === true ? { invest: true } : null;
 }
 
-/** the thread on the chat tab (not pushed again when it is already on top); the investment screen on 나의 모시 */
+/**
+ * The thread on the chat tab; the investment screen on 나의 모시. setTab takes a tab back to its root only when it is the
+ * tab on screen, so there the thread (or 투자) is pushed again. From another tab (or once a switch still waiting is
+ * dropped) the tab's stack is kept, and the same thread (or 투자) already on its top is shown as it is, not pushed again.
+ */
 export function openTarget(t: PushTarget): void {
   if ("threadId" in t) {
     nav.setTab("chat");
