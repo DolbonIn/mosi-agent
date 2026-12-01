@@ -151,15 +151,19 @@ export const CHECKER_CASES = [
   ["paren-thirteen", "가나다(라마 바사<br>아자차)", []],
   ["paren-long-name", "하이엔소아청소년과의원<br>(달빛어린이병원)에 가요.", []],
   ["paren-open-only", "기준은 Yahoo(지연 <br>시세 그대로예요.", []],
-  // the piece's tail after the ")": to a space, a "(" or a "·" (taken), 16 in all (DD 0612 1: "절상률(엔캐리) / 가" and
-  // "Yahoo(지연 시세) / 에서" are cut; "KRX(지연)· / B+" not), and its start after the last "·" ("FRED· / KRX(지연)" is no
-  // cut)
+  // the piece's tail after the ")": to a space, a "(" or a "·" or "/" (taken), 16 in all (DD 0612 1: "절상률(엔캐리) / 가"
+  // and "Yahoo(지연 시세) / 에서" are cut; "KRX(지연)· / B+" not; DD 0857 3: "8,000엔(내원)/ / 온라인" not,
+  // "8,000엔(내원) / /온라인" is), a "/" inside it its own ("환율(원/ / 달러)이" is a cut), and its start after the last
+  // "·" ("FRED· / KRX(지연)" is no cut)
   ["paren-tail-break", "오늘은 엔화 절상률(엔캐리)<br>가 올랐어요.", ["paren"]],
   ["paren-tail-after-dot", "기준 11월 26일 · KRX(지연)·<br>B+", []],
   ["paren-start-after-dot", "기준 11월 26일 · FRED·<br>KRX(지연) · B+", []],
   ["paren-tail-long", "가나다(라마)바사아자차<br>카타파하거 끝", []],
   ["paren-tail-sixteen", "기준은 Yahoo(지연 시세)<br>에서 받아요.", ["paren"]],
   ["paren-tail-seventeen", "가나다(라마 바사아자)<br>이었습니다", []],
+  ["paren-tail-slash", "처방 8,000엔(내원)/<br>온라인 9,980엔", []],
+  ["paren-tail-before-slash", "처방 8,000엔(내원)<br>/온라인 9,980엔", ["paren"]],
+  ["paren-slash-inside", "오늘은 환율(원/<br>달러)이 올라요.", ["paren"]],
   // a group after a space from its "(" (DD 0612 2), the break at that space kept, and at the block's start; "((" from
   // the first (the inner "(" starts none); its start back over a nbsp (a rider's: "3만&nbsp;원(약 22달러)" is 12 to its
   // ")", "35만&nbsp;원(약 22달러)" 13); one wider than the block may break anywhere

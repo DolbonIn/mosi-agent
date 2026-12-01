@@ -23,7 +23,8 @@
 //   paren           a short group cut inside or before its "(": "Yahoo(지연 / 시세)", "절상률 / (엔캐리)", "(지연 /
 //                   시세)" (DD 0319 1, DD 0816 1, DD 0612 1–2), from its word's start (back over a nbsp: a rider's) or
 //                   its last "·", or its "(" after a space, to the ")", 12 characters at most (GROUP_MAX), and on to a
-//                   "·" (taken), a "(" or a space, 16 in all (TAIL_MAX after the 12), while it fits the block;
+//                   "·" or "/" (taken; DD 0857 3: "8,000엔(내원)/ / 온라인" is no cut), a "(" or a space, 16 in all
+//                   (TAIL_MAX after the 12), while it fits the block;
 //                   ui/Text.tsx ties or glues it (a longer one is cut before its "(")
 //   det             a one-syllable determiner standing alone at a line's end, its word opening the next: "한 / 번",
 //                   "새 / 메시지" (ui/Text.tsx ties them forward; the same lists, kept in step by a unit test)
@@ -443,7 +444,7 @@ export function linesInPage(opts = {}) {
           if (all[i] === "(") depth++;
           else if (all[i] === ")" && --depth === 0) {
             end = i + 1;
-            while (end < all.length && end - start <= GROUP_MAX + TAIL_MAX && !/[\s(]/.test(all[end]) && all[end - 1] !== "·") end++;
+            while (end < all.length && end - start <= GROUP_MAX + TAIL_MAX && !/[\s(]/.test(all[end]) && !/[·/]/.test(all[end - 1])) end++;
             break;
           }
         }
