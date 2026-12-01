@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ScreenProps } from "../../../app/nav";
 import { Screen } from "../../../app/Screen";
-import { EXIT, t } from "../../../motion/springs";
+import { EXIT, SWAP_ENTER_DELAY, t } from "../../../motion/springs";
 import { useTierValue } from "../../../motion/tier";
 import { Button } from "../../../ui/Button";
 import { LargeTitle } from "../../../ui/LargeTitle";
@@ -117,10 +117,22 @@ function useDevice(): [DeviceState, () => void, boolean] {
   return [device, ask, busy];
 }
 
-/** The device first: ask (one primary action), or say why nothing arrives while the app is closed. */
+/**
+ * The device first: ask (one primary action), or say why nothing arrives while the app is closed. Coming once the screen
+ * is open (the key answered late), it fades in only after what follows has moved out of its way (DD 1635), as 투자's
+ * paper; one there when the screen opens is simply there, and so is any under reduced motion.
+ */
 function DeviceCard({ copy, ask, busy, reduce }: { copy: DeviceCopy; ask: () => void; busy: boolean; reduce: boolean }) {
   return (
-    <motion.section className="settings-device paper" aria-labelledby="settings-device-h" role={copy.result ? "status" : undefined} exit={reduce ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.96, transition: EXIT }}>
+    <motion.section
+      className="settings-device paper"
+      aria-labelledby="settings-device-h"
+      role={copy.result ? "status" : undefined}
+      initial={reduce ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={t("fade", { delay: SWAP_ENTER_DELAY })}
+      exit={reduce ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.96, transition: EXIT }}
+    >
       <h2 className="settings-device__title" id="settings-device-h">
         {copy.title}
       </h2>

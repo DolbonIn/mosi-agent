@@ -1,5 +1,8 @@
+import { motion } from "framer-motion";
 import { nav, type ScreenProps } from "../../../app/nav";
 import { Screen } from "../../../app/Screen";
+import { t } from "../../../motion/springs";
+import { useTierValue } from "../../../motion/tier";
 import { LargeTitle } from "../../../ui/LargeTitle";
 import { IvDisclaimer, IvStages, stageEmptyLine } from "../../../ui/Invest";
 import { ListRow, ListSection } from "../../../ui/List";
@@ -8,7 +11,7 @@ import { InlineError, Placeholder, Stack, useAgentName, useRouteVisible } from "
 import { presentAddSymbol } from "./AddSymbolSheet";
 import { useModeCapsule } from "./mode";
 import { NoticeRow } from "./NoticeRow";
-import { PushAskPaper } from "./pushAsk";
+import { PushAskPaper, usePushAsk } from "./pushAsk";
 import { EmptySection, routeClass, RuleGroup, rulesFootNode, WatchRow } from "./rows";
 import { phoneNotice, ruleGroups, STAGES_TITLE, watchNotice } from "./rules";
 import type { InvestOverview, InvestStages } from "@pickle/protocol";
@@ -27,7 +30,8 @@ import "./invest.css";
  *
  * A watched symbol's row opens its screen (InvestSymbolScreen: the same route with `{ symbol }`, DD 0914). ①'s row
  * under the board opens `11지표와 단계 조건` (InvestStagesScreen, DD 0059 §1-3/§1-4). While there is a rule and push
- * can be asked, a paper under ③ asks about the lock screen (pushAsk.tsx, DD 2330 §2, DD 0344).
+ * can be asked, a paper under ③ asks about the lock screen (pushAsk.tsx, DD 2330 §2, DD 0344); as it comes and goes,
+ * what sits below it moves with it, as on 알림 설정 (DD 0821-b §4).
  *
  * Not here yet (next part): ⑤ 덱. The real-order sheet is ⑥ 투자 설정's (RealSheet).
  */
@@ -36,6 +40,10 @@ export function InvestScreen({ route }: ScreenProps) {
   const res = useResource(investRes, visible);
   const d = res.data;
   useModeCapsule(() => nav.push("invest-settings", { focus: "mode" }, { title: "투자 설정" }));
+  const reduce = useTierValue("reduceMotion");
+  const ask = usePushAsk(d?.rules.length ?? 0, visible);
+  // the paper comes and goes; what sits below moves with it (§3 Morph, transform only), as under 알림 설정's device card
+  const moves = { layout: reduce ? false : ("position" as const), layoutDependency: ask.paper, transition: { layout: t("morph") } };
 
   return (
     <Screen routeKey={route.key} className={`invest ${routeClass(route.key)}`}>
@@ -52,14 +60,18 @@ export function InvestScreen({ route }: ScreenProps) {
             <StageSection stages={d.stages} />
             <WatchSection d={d} />
             <RulesSection d={d} scope={routeClass(route.key)} />
-            <PushAskPaper rules={d.rules.length} visible={visible} />
-            <ReportsSection reports={d.reports} />
-            <ListSection className="iv-settings-link">
-              <ListRow title="투자 설정" layoutId="iv-settings-row" onClick={() => nav.push("invest-settings", undefined, { title: "투자 설정", titleLayoutId: "iv-settings-row" })} />
-            </ListSection>
-            <div className="iv-disclaimer">
+            <PushAskPaper ask={ask} />
+            <motion.div {...moves}>
+              <ReportsSection reports={d.reports} />
+            </motion.div>
+            <motion.div {...moves}>
+              <ListSection className="iv-settings-link">
+                <ListRow title="투자 설정" layoutId="iv-settings-row" onClick={() => nav.push("invest-settings", undefined, { title: "투자 설정", titleLayoutId: "iv-settings-row" })} />
+              </ListSection>
+            </motion.div>
+            <motion.div className="iv-disclaimer" {...moves}>
               <IvDisclaimer />
-            </div>
+            </motion.div>
           </>
         ) : null}
       </Stack>

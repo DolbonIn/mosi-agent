@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { pushAskable, syncPush, type PushState } from "../../../app/push";
-import { EXIT } from "../../../motion/springs";
+import { EXIT, SWAP_ENTER_DELAY, t } from "../../../motion/springs";
 import { useTierValue } from "../../../motion/tier";
 import { Button } from "../../../ui/Button";
 import { copy } from "../../../ui/Text";
@@ -98,23 +98,29 @@ export async function allowPush(deps: PushAskDeps = browserAsk): Promise<PushPap
   return paperAfterAllow(perm, perm === "granted" ? await deps.sync() : null);
 }
 
-/** the paper under ③'s last group (DD 0344 §3): title, body, 알림 허용하기 (the screen's one accent) · 나중에 under it */
-export function PushAskPaper({ rules, visible, deps = browserAsk }: { rules: number; visible: boolean; deps?: PushAskDeps }) {
-  const reduce = useTierValue("reduceMotion");
+/** the paper's state for one visit of 투자, kept by the screen so what sits below can move with the paper (DD 0821-b §4) */
+export interface PushAsk {
+  paper: PushPaper;
+  busy: boolean;
+  allow(): void;
+  later(): void;
+}
+
+/** the paper's state: the key once a visit while there is a rule, 나중에, an answer given elsewhere, a press's result */
+export function usePushAsk(rules: number, visible: boolean, deps: PushAskDeps = browserAsk): PushAsk {
   const [askable, setAskable] = useState<boolean | null>(null);
   const [later, setLater] = useState(() => deps.laterSaid());
   const [result, setResult] = useState<PushPaper | null>(null);
   const [busy, setBusy] = useState(false);
   const has = rules > 0;
-  // the key is asked once a visit, when there is a rule to ask about
+  const asked = useRef(false);
+  // the key is asked once a visit, when there is a rule to ask about; its answer is kept even if the rules are gone by
+  // the time it comes (the overview read again while it was asked), so a rule made later does not ask again
   useEffect(() => {
-    if (!has || askable !== null) return;
-    let live = true;
-    void deps.askable().then((a) => live && setAskable(a));
-    return () => {
-      live = false;
-    };
-  }, [has, askable, deps]);
+    if (!has || asked.current) return;
+    asked.current = true;
+    void deps.askable().then(setAskable);
+  }, [has, deps]);
   // answered elsewhere while 투자 stayed under another screen (알림 설정's card) or the app was away (the device's or
   // the browser's settings): the question goes when 투자 is seen again
   useEffect(() => {
@@ -125,22 +131,43 @@ export function PushAskPaper({ rules, visible, deps = browserAsk }: { rules: num
     document.addEventListener("visibilitychange", on);
     return () => document.removeEventListener("visibilitychange", on);
   }, [askable, visible, deps]);
-  const paper = paperOf({ rules, askable, later, result });
-  const allow = () => {
-    setBusy(true);
-    void allowPush(deps)
-      .then(setResult)
-      .finally(() => setBusy(false));
+  return {
+    paper: paperOf({ rules, askable, later, result }),
+    busy,
+    allow: () => {
+      setBusy(true);
+      void allowPush(deps)
+        .then(setResult)
+        .finally(() => setBusy(false));
+    },
+    later: () => {
+      deps.sayLater();
+      setLater(true);
+    },
   };
+}
+
+/**
+ * the paper under ③'s last group (DD 0344 §3): title, body, 알림 허용하기 (the screen's one accent) · 나중에 under it.
+ * Leaving, it is taken out of the flow at once (popLayout) while it fades, so what follows moves up as it goes, as the
+ * device card on 알림 설정 (§3 Morph). Coming once the screen is open, it fades in only after what follows has moved
+ * out of its way (DD 1635): one already there when the screen opens is simply there, and so is any under reduced motion
+ */
+export function PushAskPaper({ ask }: { ask: PushAsk }) {
+  const reduce = useTierValue("reduceMotion");
+  const { paper, busy } = ask;
   const line = paper === "invalid" ? PUSH_ASK_INVALID : paper === "error" ? PUSH_ASK_ERROR : null;
   return (
-    <AnimatePresence initial={false}>
+    <AnimatePresence initial={false} mode="popLayout">
       {paper !== "hidden" && (
         <motion.section
           key="iv-push"
           className="iv-push paper"
           aria-labelledby={line ? "iv-push-line" : "iv-push-h"}
           data-paper={paper}
+          initial={reduce ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={t("fade", { delay: SWAP_ENTER_DELAY })}
           exit={reduce ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.96, transition: EXIT }}
         >
           {line ? (
@@ -154,21 +181,10 @@ export function PushAskPaper({ rules, visible, deps = browserAsk }: { rules: num
               </h2>
               <p className="iv-push-body t-copy">{copy(PUSH_ASK_BODY)}</p>
               <div className="iv-push-actions">
-                <Button tone="primary" size="lg" fullWidth state={busy ? "loading" : "idle"} onClick={allow} className="iv-push-allow">
+                <Button tone="primary" size="lg" fullWidth state={busy ? "loading" : "idle"} onClick={ask.allow} className="iv-push-allow">
                   {PUSH_ASK_ALLOW}
                 </Button>
-                <Button
-                  variant="plain"
-                  tone="neutral"
-                  size="md"
-                  fullWidth
-                  disabled={busy}
-                  onClick={() => {
-                    deps.sayLater();
-                    setLater(true);
-                  }}
-                  className="iv-push-later"
-                >
+                <Button variant="plain" tone="neutral" size="md" fullWidth disabled={busy} onClick={ask.later} className="iv-push-later">
                   {PUSH_ASK_LATER}
                 </Button>
               </div>
