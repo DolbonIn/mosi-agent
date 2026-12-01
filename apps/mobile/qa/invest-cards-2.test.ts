@@ -8,13 +8,15 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Card, InvestDeckCard } from "@pickle/protocol";
 import { DISCLAIMER } from "@pickle/quant";
-import { ApiError, clearToken, setToken } from "../src/api/client";
+import { ApiError, clearToken, setToken, toApiError } from "../src/api/client";
 import { messagesStore } from "../src/api/store";
 import { registerScreen } from "../src/app/nav";
 import { CardView } from "../src/screens/chat/cards/CardView";
-import { answeredCard, askAgain, deckFile, deckPresses, retryDeck } from "../src/screens/chat/cards/InvestReport";
+import { answeredCard, askAgain, deckFile, deckPresses, deckSheet, openDailyDeck, openDeck, retryDeck } from "../src/screens/chat/cards/InvestReport";
 import { MediaView, type MediaFile } from "../src/screens/more/archive/MediaGrid";
 import { attachmentsRes } from "../src/screens/more/data";
+// the refusals in the server's own words (its constants: 3c-5 rewords the 404, and these follow)
+import { DECK_DAY_CAP_SENTENCE, DECK_MAKING, DECK_NOT_FOUND } from "../../server/src/deck/job.ts";
 import { DAILIES, DECKS, EVENTS, RULE_CHANGES } from "./invest-fixtures";
 
 const html = (el: ReactElement) => renderToStaticMarkup(el);
@@ -479,9 +481,9 @@ describe("다시 만들기: POST /api/invest/decks/:deckId/retry, no message (DD
 
   test("409 deck_making, 429 deck_day_cap and 404 come back with the server's sentence (what the card shows under its button)", async () => {
     for (const [status, code, message] of [
-      [409, "deck_making", "지금 만들고 있는 심층판이 있어요. 다 되면 하나 더 만들 수 있어요."],
-      [429, "deck_day_cap", "심층판은 하루에 세 번까지 만들어요. 내일 다시 만들 수 있어요."],
-      [404, "not_found", "심층판을 찾을 수 없어요"],
+      [409, "deck_making", DECK_MAKING],
+      [429, "deck_day_cap", DECK_DAY_CAP_SENTENCE],
+      [404, "not_found", DECK_NOT_FOUND],
     ] as const) {
       next = () => json({ error: code, message }, status);
       const e = await retryDeck("dk_1127c").then(
@@ -494,9 +496,7 @@ describe("다시 만들기: POST /api/invest/decks/:deckId/retry, no message (DD
   });
   test("askAgain: the press goes to the store — asking while the POST is out (an earlier sentence gone, the button loading), then the answer with asking off; 409 and 429 keep the button, 404 spends it", async () => {
     const card = DECKS["deck-failed"]!;
-    const M409 = "지금 만들고 있는 심층판이 있어요. 다 되면 하나 더 만들 수 있어요.";
-    const M429 = "심층판은 하루에 세 번까지 만들어요. 내일 다시 만들 수 있어요.";
-    const M404 = "심층판을 찾을 수 없어요";
+    const [M409, M429, M404] = [DECK_MAKING, DECK_DAY_CAP_SENTENCE, DECK_NOT_FOUND];
     // an earlier refusal on the card, then a press whose answer waits
     deckPresses.set({ [card.deckId]: { over: card, error: M409 } });
     let answer!: (r: Response) => void;
@@ -531,14 +531,18 @@ describe("다시 만들기: POST /api/invest/decks/:deckId/retry, no message (DD
     await askAgain(card);
     expect(deckPresses.get()[card.deckId]).toEqual({ over: card, card: answeredCard(card, making) });
     expect(view(card)).toContain('data-state="making"');
-    // a network failure: a sentence, the button kept
+    // a network failure: the client's sentence, the button kept
     next = () => {
       throw new TypeError("Failed to fetch");
     };
     await askAgain(card);
-    const lost = deckPresses.get()[card.deckId]!;
-    expect([lost.asking, lost.spent, lost.card, typeof lost.error]).toEqual([undefined, undefined, undefined, "string"]);
+    expect(deckPresses.get()[card.deckId]).toEqual({ over: card, error: toApiError(new TypeError("Failed to fetch")).message });
     expect(view(card)).toContain("다시 만들기");
+    // a 202 without its card: the card's own sentence with its full stop, never the engine's English (DD 1722 ②)
+    next = () => json({}, 202);
+    await askAgain(card);
+    expect(deckPresses.get()[card.deckId]).toEqual({ over: card, error: "지금은 다시 만들 수 없어요." });
+    expect(text(element(view(card), "ccard-error"))).toBe("지금은 다시 만들 수 없어요.");
   });
 
   test("a press holds for the card it was pressed on: 202 draws the server's card; 409 and 429 the sentence under a kept button; 404 the sentence and no button", () => {
@@ -550,15 +554,17 @@ describe("다시 만들기: POST /api/invest/decks/:deckId/retry, no message (DD
     expect(after202).toMatch(/aria-label="만드는 중 · 0\/24장"/);
     expect(after202).not.toContain("다시 만들기");
     for (const [error, button] of [
-      ["지금 만들고 있는 심층판이 있어요. 다 되면 하나 더 만들 수 있어요.", true],
-      ["심층판은 하루에 세 번까지 만들어요. 내일 다시 만들 수 있어요.", true],
-      ["심층판을 찾을 수 없어요", false],
+      [DECK_MAKING, true],
+      [DECK_DAY_CAP_SENTENCE, true],
+      [DECK_NOT_FOUND, false],
     ] as const) {
       deckPresses.set({ [card.deckId]: { over: card, error, ...(button ? {} : { spent: true as const }) } });
       const out = view(card);
       expect(text(element(out, "ccard-error"))).toBe(error);
       // one flex item: .ccard-error is a flex row, and copy()'s sentences would each be an item of their own (side by side)
       expect(element(out, "ccard-error").startsWith('<p class="ccard-error" role="alert"><span>')).toBe(true);
+      // through copy(): a two-sentence refusal is two sentence runs, so no line breaks inside a sentence's end
+      expect(count(element(out, "ccard-error"), 'class="t-s"')).toBe(error.includes(". ") ? 2 : 0);
       expect(out.includes("다시 만들기")).toBe(button);
       // after a refusal the button keeps its own name, no ↻ 다시 시도하기 (the Button's error state) over "not now" (DD 1352)
       if (button) expect([text(element(out, "ivdaily-actions")), element(out, "ivdaily-actions").includes("<svg")]).toEqual(["다시 만들기", false]);
@@ -580,7 +586,7 @@ describe("다시 만들기: POST /api/invest/decks/:deckId/retry, no message (DD
 
   test("the message brings the card again (another device retried, the retry failed too): the sentence and the hidden button go with the old card (DD 1317)", () => {
     const card = DECKS["deck-failed"]!;
-    deckPresses.set({ [card.deckId]: { over: card, error: "심층판을 찾을 수 없어요", spent: true } });
+    deckPresses.set({ [card.deckId]: { over: card, error: DECK_NOT_FOUND, spent: true } });
     // the server's rewrite: the same deck failed again, no retry (a new object in the message)
     const again = { ...card, retry: undefined } as InvestDeckCard;
     const out = view(again);
@@ -591,7 +597,7 @@ describe("다시 만들기: POST /api/invest/decks/:deckId/retry, no message (DD
     deckPresses.set({ [card.deckId]: { over: card, card: { ...DECKS["deck-making-0"]!, deckId: card.deckId } } });
     expect(view({ ...DECKS["deck-making"]!, deckId: card.deckId })).toMatch(/aria-label="만드는 중 · 12\/24장"/);
     // another deck's press is not this card's
-    deckPresses.set({ dk_other: { over: card, error: "심층판을 찾을 수 없어요", spent: true } });
+    deckPresses.set({ dk_other: { over: card, error: DECK_NOT_FOUND, spent: true } });
     expect(count(view(card), "ccard-error")).toBe(0);
     expect(view(card)).toContain("다시 만들기");
   });
@@ -602,12 +608,15 @@ describe("the deck's PDF in the archive's sheet: its size and time from 보관�
   const realFetch = globalThis.fetch;
   let list: unknown[] = [];
   let reads = 0;
+  // a slow list: the answer waits until the test lets it go
+  let hold: Promise<void> | null = null;
   const PDF_FILE = { id: "f_deck_1127", filename: "11월 27일 일일 심층판.pdf", mime: "application/pdf", size: 3_312_527, url: "/api/attachments/f_deck_1127/raw", threadId: "t1", createdAt: Date.now() - 46 * 60_000 };
   const sheet = (a: MediaFile) => text(html(createElement(MediaView, { a, api: { close() {}, setBusy() {} } })));
   beforeAll(() => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       if (new URL(String(input), "http://x").pathname === "/api/attachments") {
         reads++;
+        if (hold) await hold;
         return new Response(JSON.stringify(list), { status: 200, headers: { "Content-Type": "application/json" } });
       }
       return new Response("{}", { status: 404, headers: { "Content-Type": "application/json" } });
@@ -618,6 +627,7 @@ describe("the deck's PDF in the archive's sheet: its size and time from 보관�
     attachmentsRes.reset();
     list = [];
     reads = 0;
+    hold = null;
   });
   afterAll(() => {
     globalThis.fetch = realFetch;
@@ -638,21 +648,72 @@ describe("the deck's PDF in the archive's sheet: its size and time from 보관�
     expect(out).toContain("올린 때46분 전");
   });
 
-  test("deckFile: the cached list's file as it is; not cached, the list read once; not in it, no size or time; no file, nothing", async () => {
+  test("deckFile, at once (DD 1722 ①): the cached list's file as it is; not in it, what the card knows (name, kind, raw url, no size or time) while the list is read behind it, once; the next open has the list's file; no file, nothing", async () => {
     const card = DECKS["deck-ready"]!;
+    const known = { id: "f_deck_1127", filename: "11월 27일 일일 심층판.pdf", mime: "application/pdf", url: "/api/attachments/f_deck_1127/raw", threadId: null };
     attachmentsRes.set(() => [PDF_FILE as never]);
-    expect(await deckFile(card)).toEqual(PDF_FILE as never);
+    expect(deckFile(card)).toEqual(PDF_FILE as never);
     expect(reads).toBe(0);
+    // not read yet, and the list's answer is slow: the card's file at once (not a promise), one read started
     attachmentsRes.reset();
     list = [PDF_FILE];
-    expect(await deckFile(card)).toEqual(PDF_FILE as never);
+    let release!: () => void;
+    hold = new Promise<void>((r) => (release = r));
+    const first = deckFile(card);
+    expect(first).not.toBeInstanceOf(Promise);
+    expect(first).toEqual(known);
+    expect(sheet(first!)).not.toMatch(/크기|올린 때|0B|1970/);
     expect(reads).toBe(1);
-    attachmentsRes.reset();
-    list = [{ ...PDF_FILE, id: "f_other" }];
-    const missing = (await deckFile(card))!;
-    expect(missing).toEqual({ id: "f_deck_1127", filename: "11월 27일 일일 심층판.pdf", mime: "application/pdf", url: "/api/attachments/f_deck_1127/raw", threadId: null });
-    const out = sheet(missing);
-    expect([out.includes("0B"), out.includes("1970"), out.includes("크기"), out.includes("올린 때")]).toEqual([false, false, false, false]);
-    expect(await deckFile(DECKS["deck-deleted"]!)).toBeNull();
+    // the sheet's own call: it opens the card's file at once and returns nothing to wait on; the read in flight is not
+    // asked twice
+    const opened: unknown[][] = [];
+    const sheetOpen = deckSheet.open;
+    deckSheet.open = (...args) => void opened.push(args);
+    try {
+      expect(openDeck(card, null) as unknown).toBeUndefined();
+    } finally {
+      deckSheet.open = sheetOpen;
+    }
+    expect(opened).toEqual([[known, null]]);
+    expect(reads).toBe(1);
+    release();
+    await attachmentsRes.load();
+    hold = null;
+    expect(deckFile(card)).toEqual(PDF_FILE as never);
+    expect(reads).toBe(1);
+    // a list read before the deck was made: not in it, so the card's file again, and the list read again for next time
+    attachmentsRes.set(() => [{ ...PDF_FILE, id: "f_other" } as never]);
+    expect(deckFile(card)).toEqual(known);
+    expect(reads).toBe(2);
+    await attachmentsRes.load();
+    expect(deckFile(card)).toEqual(PDF_FILE as never);
+    expect(deckFile(DECKS["deck-deleted"]!)).toBeNull();
+    expect(reads).toBe(2);
+  });
+
+  test("심층판 보기 on a daily card: the deck card of the same message, its PDF in the sheet, once; another message or deck, nothing", () => {
+    const daily = DAILIES["daily-danger"]!;
+    const deckId = daily.deck.deckId!;
+    const deck = { ...DECKS["deck-ready"]!, deckId } as InvestDeckCard;
+    messagesStore.set({ t9: { items: [{ id: "m9", cards: [daily, deck] }, { id: "m8", cards: [daily] }], draft: null, streaming: false, loading: false, loaded: true } as never });
+    attachmentsRes.set(() => [PDF_FILE as never]);
+    const opened: unknown[][] = [];
+    const sheetOpen = deckSheet.open;
+    deckSheet.open = (...args) => void opened.push(args);
+    try {
+      const source = { tagName: "BUTTON" } as unknown as HTMLElement;
+      openDailyDeck("t9", "m9", deckId, source);
+      expect(opened).toEqual([[PDF_FILE, source]]);
+      // its deck card is not in this message, or the id is another deck's, or there is none: nothing opens
+      openDailyDeck("t9", "m8", deckId, null);
+      openDailyDeck("t9", "m9", "dk_other", null);
+      openDailyDeck("t9", "m9", undefined, null);
+      openDailyDeck("t_other", "m9", deckId, null);
+      expect(opened.length).toBe(1);
+    } finally {
+      deckSheet.open = sheetOpen;
+      messagesStore.set({});
+    }
+    expect(reads).toBe(0);
   });
 });

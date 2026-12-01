@@ -37,23 +37,36 @@ function deckOf(threadId: ID, messageId: ID, deckId: ID | undefined): InvestDeck
 }
 
 /**
- * The deck's PDF as the archive's preview sheet opens it (DD 0059 §3: no new viewer). The card carries the attachment's
- * id alone (SERVER-CONTRACT › 심층판); the file's size and when it came are the archive list's (the cached copy, else read
- * once). A file the list does not hold (its newest 500, or gone meanwhile) opens with the name the server gives it
- * (`<name>.pdf`) and no size or time: the sheet draws neither line rather than a made-up 0B and 1970 (DD 1317 ③); a file
- * truly gone, its preview says so.
+ * The deck's PDF as the archive's preview sheet opens it (DD 0059 §3: no new viewer), at once: no moment after the press
+ * where nothing happens, on a slow network too (DD 1722 ①). The card carries the attachment's id alone (SERVER-CONTRACT ›
+ * 심층판); the file's size and when it came are the archive list's cached copy. A file the list does not hold (not read
+ * yet, made after it was read, past its newest 500, or gone) opens with what the card knows: the name the server gives it
+ * (`<name>.pdf`), the kind and the raw url, no size or time (the sheet draws neither line rather than a made-up 0B and
+ * 1970: DD 1317 ③), and the list is read behind it (not awaited), so the next open has both. A file truly gone, its
+ * preview says so.
  */
-export async function deckFile(deck: InvestDeckCard): Promise<MediaFile | null> {
+export function deckFile(deck: InvestDeckCard): MediaFile | null {
   const id = deck.attachmentId;
   if (!id) return null;
-  const find = () => attachmentsRes.store.get().data.find((a) => a.id === id);
-  if (!find()) await attachmentsRes.load();
-  return find() ?? { id, filename: `${deck.name}.pdf`, mime: "application/pdf", url: `/api/attachments/${encodeURIComponent(id)}/raw`, threadId: null };
+  const listed = attachmentsRes.store.get().data.find((a) => a.id === id);
+  if (listed) return listed;
+  void attachmentsRes.load();
+  return { id, filename: `${deck.name}.pdf`, mime: "application/pdf", url: `/api/attachments/${encodeURIComponent(id)}/raw`, threadId: null };
 }
 
-export async function openDeck(deck: InvestDeckCard, source: HTMLElement | null): Promise<void> {
-  const file = await deckFile(deck);
-  if (file) openMedia(file, source);
+/** the sheet a deck's PDF opens in: the archive's (openMedia). An object, so a unit test can see what it was given (SSR has
+ *  no sheet host to look at) */
+export const deckSheet = { open: openMedia };
+
+export function openDeck(deck: InvestDeckCard, source: HTMLElement | null): void {
+  const file = deckFile(deck);
+  if (file) deckSheet.open(file, source);
+}
+
+/** 심층판 보기 on a daily card: the deck card of the same message (deckOf), its PDF in the sheet; no such card, nothing */
+export function openDailyDeck(threadId: ID, messageId: ID, deckId: ID | undefined, source: HTMLElement | null): void {
+  const deck = deckOf(threadId, messageId, deckId);
+  if (deck) openDeck(deck, source);
 }
 
 /** POST /api/invest/decks/:deckId/retry → 202 { card }: the same card back to making (409 deck_making, 429 deck_day_cap
@@ -95,7 +108,9 @@ export async function askAgain(over: InvestDeckCard): Promise<void> {
   try {
     press(over.deckId, { over, card: answeredCard(over, await retryDeck(over.deckId)) });
   } catch (e) {
-    press(over.deckId, { over, error: e instanceof Error ? e.message : "지금은 다시 만들 수 없어요", ...(e instanceof ApiError && e.status === 404 ? { spent: true as const } : {}) });
+    // an ApiError is the server's sentence (or the client's, for a network failure); anything else (a 202 without its
+    // card) says so in the card's own words, never an engine's English. Each ends with its full stop (DD 1722 ②)
+    press(over.deckId, { over, error: e instanceof ApiError ? e.message : "지금은 다시 만들 수 없어요.", ...(e instanceof ApiError && e.status === 404 ? { spent: true as const } : {}) });
   }
 }
 
@@ -262,10 +277,7 @@ export function InvestDailyCardView({ card, threadId, messageId, interactive = t
             tone="neutral"
             size="md"
             disabled={!interactive || card.deck.state === "making"}
-            onClick={(e) => {
-              const deck = deckOf(threadId, messageId, card.deck.deckId);
-              if (deck) void openDeck(deck, e.currentTarget);
-            }}
+            onClick={(e) => openDailyDeck(threadId, messageId, card.deck.deckId, e.currentTarget)}
           >
             {card.deck.state === "making" ? "심층판 만드는 중" : "심층판 보기"}
           </Button>
@@ -357,7 +369,7 @@ export function InvestDeckCardView({ card: given, interactive = true }: { card: 
   return (
     <section className="ccard ivcard" aria-label={card.name} data-card="invest_deck" data-state={card.state}>
       {interactive && !making && card.attachmentId ? (
-        <button type="button" className="ivdeck-open" onClick={(e) => void openDeck(card, e.currentTarget)}>
+        <button type="button" className="ivdeck-open" onClick={(e) => openDeck(card, e.currentTarget)}>
           {body}
         </button>
       ) : (
