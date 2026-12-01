@@ -12,7 +12,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import type { Card, InvestDeckCard } from "@pickle/protocol";
+import type { Card, InvestDeckCard, InvestOverview } from "@pickle/protocol";
 import { attachmentPath } from "../archive.ts";
 import { publishMessage, publishThread, type Core } from "../core.ts";
 import type { MessageRow } from "../db/index.ts";
@@ -411,17 +411,23 @@ export class DeckJobs {
   }
 
   /** InvestOverview.decks: the last ready decks whose PDF is still in 보관함, newest first */
-  overview(userId: string, now: number): { id: string; headline: string; meta: string; attachmentId: string; thumbUrl: string }[] {
+  overview(userId: string, now: number): InvestOverview["decks"] {
     const rows = this.core.db.sql
       .query("SELECT * FROM invest_decks WHERE user_id = $u AND state = 'ready' AND pdf_deleted = 0 AND attachment_id IS NOT NULL ORDER BY ready_at DESC, id LIMIT $l")
       .all({ u: userId, l: OVERVIEW_DECKS }) as DeckRow[];
     return rows.map((r) => ({
       id: r.id,
+      name: r.name,
       headline: r.headline,
       meta: `${r.kind === "symbol" ? `${r.symbol} 심층판` : "일일 심층판"} · ${r.slides}장 · ${dayWords(r.as_of_day, now)}`,
       attachmentId: r.attachment_id!,
       thumbUrl: `/api/blobs/${r.id}`,
     }));
+  }
+
+  /** InvestOverview.decksNote (DD 0103-b E): the no-font sentence while this server cannot make a deck, else null */
+  decksNote(): string | null {
+    return this.env.font.ok ? null : NO_FONT_ROW;
   }
 
   /** the thumbnail's file: built from the row's owner and id, never from what a URL says */

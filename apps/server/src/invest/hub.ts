@@ -478,6 +478,7 @@ export class InvestHub {
       rules: rs.map((r) => this.ruleRow(r, s.mode)),
       reports: recentReports(this.core, userId, now),
       decks: this.decks.overview(userId, now),
+      decksNote: this.decks.decksNote(),
       settings: await this.settingsView(userId),
       quotesFoot,
       watch,

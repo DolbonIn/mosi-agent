@@ -132,6 +132,9 @@ describe("deckData: what the model may name, or why there is no deck", () => {
     const f = await nofont.person("fern");
     await judge(nofont);
     expect(await nofont.decks.deckData(f.id, "daily")).toEqual({ ok: false, code: "deck_font_off", sentence: NO_FONT_ROW });
+    // ⑤ says so in its place (DD 0103-b E, screens-more 1938 1); a server with Chrome missing makes none either, but its
+    // sentence is the failed card's, not ⑤'s
+    expect(((await (await nofont.h.req("GET", "/api/invest", { token: f.token })).json()) as InvestOverview).decksNote).toBe(NO_FONT_ROW);
     const nochrome = await world({ chrome: join("/nowhere", "chrome") });
     const c = await nochrome.person("cass");
     await judge(nochrome);
@@ -596,7 +599,14 @@ describe("the overview and a deleted PDF", () => {
     const ov = async () => ((await (await w.h.req("GET", "/api/invest", { token: a.token })).json()) as InvestOverview).decks;
     const list = await ov();
     expect(list.map((d) => d.id)).toEqual(ids.slice(1).reverse());
-    expect(list[0]).toEqual({ id: ids[5], headline: "신용 경계가 이어지는 아침이에요", meta: "일일 심층판 · 24장 · 12월 1일", attachmentId: expect.stringMatching(/^f_/), thumbUrl: `/api/blobs/${ids[5]}` });
+    // name: the card's, the PDF's file name without .pdf (screens-more 1938 2)
+    expect(list[0]).toEqual({ id: ids[5], name: "12월 1일 일일 심층판", headline: "신용 경계가 이어지는 아침이에요", meta: "일일 심층판 · 24장 · 12월 1일", attachmentId: expect.stringMatching(/^f_/), thumbUrl: `/api/blobs/${ids[5]}` });
+    // one reading (12월 1일's) under all five
+    expect(list.map((d) => d.name)).toEqual(Array(5).fill("12월 1일 일일 심층판"));
+    const att = w.h.db.sql.query("SELECT filename FROM attachments WHERE id = $id").get({ id: list[0]!.attachmentId }) as { filename: string };
+    expect(att.filename).toBe(`${list[0]!.name}.pdf`);
+    // a server with its font: no note under ⑤ (DD 0103-b E)
+    expect(((await (await w.h.req("GET", "/api/invest", { token: a.token })).json()) as InvestOverview).decksNote).toBeNull();
     // the PDF deleted from 보관함
     w.events.set(a.id, []);
     const del = await w.h.req("DELETE", `/api/attachments/${list[0]!.attachmentId}`, { token: a.token });

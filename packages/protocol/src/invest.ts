@@ -225,8 +225,16 @@ export interface InvestOverview {
    * GET /api/invest/reports/:id (DD 0059 §2-4).
    */
   reports: { id: ID; title: string; line: string; threadId: ID; messageId: ID }[];
-  /** C */
-  decks: { id: ID; headline: string; meta: string; attachmentId: ID; thumbUrl: string }[];
+  /**
+   * C: the last 5 ready decks still in 보관함, newest first. name is the card's (11월 27일 일일 심층판; the PDF is
+   * `<name>.pdf`), for the preview sheet when 보관함's list does not hold the file (screens-more 1938 2)
+   */
+  decks: { id: ID; name: string; headline: string; meta: string; attachmentId: ID; thumbUrl: string }[];
+  /**
+   * ⑤'s row when this server makes no deck (DD 0103-b E, screens-more 1938 1): 이 서버에는 글꼴 파일이 없어서 심층판을
+   * 만들지 않아요. — the server's sentence, shown as written; null when it has its font. Decks made before stay in decks
+   */
+  decksNote: string | null;
   settings: InvestSettingsView;
   /** "시세 00:45 기준 · 토스증권. 가격 규칙은 개장 15분 뒤부터 마감까지 5분마다 확인해요."; null while `watch` is off (nothing is checked, DD 0454-b) */
   quotesFoot: string | null;
