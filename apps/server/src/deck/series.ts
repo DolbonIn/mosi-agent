@@ -13,7 +13,7 @@ import { cachedFredSeries, cachedIndexBars, type FredId } from "../invest/macro.
 import { MARKET } from "../invest/report.ts";
 import { figureIcon, heroIcon } from "./icons";
 import { figureText } from "./text";
-import type { DeckData, DeckFigure, DeckMarketRow, DeckSeries } from "./types";
+import { DECK4A_DRAWN, type DeckData, type DeckFigure, type DeckKind, type DeckMarketRow, type DeckSeries } from "./types";
 
 /** the readings line-threshold may draw, each with its FRED series (core CPI as its month-on-month change, as A4 reads it) */
 export const SERIES_FEEDS: Readonly<Record<string, { fred: FredId; cadence: DeckSeries["cadence"]; mom?: true }>> = {
@@ -32,10 +32,13 @@ export const SERIES_WINDOW: Readonly<Record<DeckSeries["cadence"], string>> = { 
 
 /**
  * a panel's right column (MF 1900 B3, DD 2013 2): a series of its full length says its window (6개월 3.00%p → 3.60%p),
- * a shorter one the day it starts (8월 1일부터 3.00%p → 3.60%p; 2025년 8월 1일부터 in another year than the reading's)
+ * a shorter one the day it starts (8월 1일부터 3.00%p → 3.60%p; 2025년 8월 1일부터 in another year than the reading's).
+ * A month's point is the month, not its 1st (DD 2106): 3월부터, 2024년 1월부터
  */
 export function pathWords(cadence: DeckSeries["cadence"], points: readonly [string, number][], from: string, to: string, at: number): string {
-  const when = points.length >= SERIES_LENGTH[cadence] ? SERIES_WINDOW[cadence] : `${dayWords(points[0]![0], at)}부터`;
+  const first = points[0]![0];
+  const month = () => (first.slice(0, 4) === kstDay(at).slice(0, 4) ? `${Number(first.slice(5, 7))}월` : `${Number(first.slice(0, 4))}년 ${Number(first.slice(5, 7))}월`);
+  const when = points.length >= SERIES_LENGTH[cadence] ? SERIES_WINDOW[cadence] : `${cadence === "monthly" ? month() : dayWords(first, at)}부터`;
   return `${when} ${from} → ${to}`;
 }
 
@@ -70,6 +73,21 @@ function ruleLines(id: string, figures: Readonly<Record<string, DeckFigure>>): [
     .sort((a, b) => a[1].value - b[1].value);
 }
 
+/**
+ * a panel's second line on the right (DD 2013 1, DD 2152 5): how far the reading is from its nearest line, with no word
+ * for above or below and no sign — 3.5%p(A1)에서 0.10%p. A tie goes to the lower line, then to the first drawn. The
+ * distance is in the figure's own form at its digits, but a rate, a percentage or a change of one is a difference of
+ * percents, so %p (5.0%(A5)에서 0.50%p); none at those digits: 3.5%p(A1)에 닿음
+ */
+export function gapWords(f: DeckFigure & { value: number }, lines: DeckSeries["lines"]): string {
+  const near = [...lines].sort((a, b) => Math.abs(a.value - f.value) - Math.abs(b.value - f.value) || a.value - b.value)[0]!;
+  const d = Math.abs(f.value - near.value);
+  const far = PERCENT_FORMATS.has(f.format) ? `${num(d, f.digits ?? 2)}%p` : figureText({ ...f, value: d });
+  return /[1-9]/.test(far) ? `${near.label}에서 ${far}` : `${near.label}에 닿음`;
+}
+/** the forms whose distance is %p (DD 2152 5) */
+const PERCENT_FORMATS: ReadonlySet<DeckFigure["format"]> = new Set(["rate", "pct", "pp"]);
+
 /** the series the day's reading read for each drawable figure, ending at the figure's own day and value, with its lines */
 export function seriesFor(core: Core, figures: Readonly<Record<string, DeckFigure>>, at: number, fredKey: (day: string) => string): Record<string, DeckSeries> {
   const out: Record<string, DeckSeries> = {};
@@ -89,7 +107,7 @@ export function seriesFor(core: Core, figures: Readonly<Record<string, DeckFigur
     if (!lines.length) continue;
     const points = pts.slice(-SERIES_LENGTH[feed.cadence]);
     const drawn = points.map((p): [string, number] => [p.t, p.v]);
-    out[id] = { points: drawn, cadence: feed.cadence, lines, asOf: last.t, source: fredKey(last.t), path: pathWords(feed.cadence, drawn, figureText({ ...f, value: points[0]!.v }), figureText(f), at) };
+    out[id] = { points: drawn, cadence: feed.cadence, lines, asOf: last.t, source: fredKey(last.t), path: pathWords(feed.cadence, drawn, figureText({ ...f, value: points[0]!.v }), figureText(f), at), gap: gapWords({ ...f, value: last.v }, lines) };
   }
   return out;
 }
@@ -216,6 +234,26 @@ export function editionLabel(at: number, now: number, edition?: "morning" | "pre
   const day = dayWords(kstDay(at), now);
   if (edition) return `${day} ${edition === "morning" ? "아침판" : "미장 전판"}`;
   return `${day} ${new Date(at + 9 * 3_600_000).toISOString().slice(11, 16)} 기준`;
+}
+
+/** deck-4a-2: whether deck-4a is drawn (DECK4A_DRAWN; deps.deck4a in tests) */
+export function deck4aOn(core: Core): boolean {
+  return core.deps.deck4a ?? DECK4A_DRAWN;
+}
+
+/** the readings a big card may take (agent-runtime 1800 5): a number of its own, not a line */
+const cardable = (f: DeckFigure) => typeof f.value === "number" && f.role !== "threshold" && !f.of;
+
+/**
+ * deck-4a-2 (agent-runtime 1800 5): deck-4a's kinds this data can fill — stat-cards with three readings or more,
+ * line-threshold with a series (each has a rule line), market-table with its rows (six or more: marketFor)
+ */
+export function deck4aKinds(figures: Readonly<Record<string, DeckFigure>>, four: Pick<DeckData, "series" | "market">): DeckKind[] {
+  return [
+    ...(Object.values(figures).filter(cardable).length >= 3 ? (["stat-cards"] as const) : []),
+    ...(Object.keys(four.series ?? {}).length ? (["line-threshold"] as const) : []),
+    ...(four.market?.rows.length ? (["market-table"] as const) : []),
+  ];
 }
 
 /** deck-4a's part of a deck's data: series, market rows and hero's icon when the day's reading is there; the edition always */

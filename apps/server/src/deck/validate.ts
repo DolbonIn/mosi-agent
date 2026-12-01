@@ -6,7 +6,7 @@
  */
 import { textW, type LevelKind } from "@pickle/quant";
 import { chars, figureText, fill, isSentence, josa, lintModelText, REF_RE } from "./text";
-import { DECK_KINDS, GRADES, type DeckData, type DeckFail, type DeckFigure, type DeckSpec, type Slide, type TableSlide } from "./types";
+import { DECK_KINDS, GRADES, TAKEAWAY_KINDS, type DeckData, type DeckFail, type DeckFigure, type DeckSpec, type Slide, type TableSlide } from "./types";
 
 /**
  * deck-3c (team-lead 1852 I, 1857; DD 1856): the words of a condition against where its reading is now. A phrase that
@@ -270,6 +270,17 @@ export const TABLE_ROWS = 6;
 /** FA7 allows 14 rows; at 17 px with 7.5 px padding a row is 35 px, and the body (416) holds a header and ten */
 export const APPENDIX_ROWS = 10;
 export const TIMELINE_EVENTS = 8;
+/** deck-4a (DD 1734 2, 3; DD 1814 C2): the cards' lines, the panels' notes, the band's text and its blue end */
+export const CARD_LINE_BIG = 24;
+export const CARD_LINE_SMALL = 28;
+export const PANEL_NOTE_ONE = 60;
+export const PANEL_NOTE_TWO = 40;
+export const TAKEAWAY_TEXT = 40;
+export const TAKEAWAY_EM = 16;
+/** the head (MF 1938 3): the tab row is 1152 wide at most, less the edition at the right (15 px, 600) and this gap */
+export const TABS_W = 1152;
+export const BOARD_GAP = 48;
+export const BOARD_PX = 15;
 /** B-2: the level chart shows every one of these (kept for the board that brings a support level; not checked in 3b) */
 export const LEVELS_NEEDED: readonly LevelKind[] = ["support", "resistance", "buyZone", "target1", "stop"];
 /**
@@ -396,9 +407,22 @@ export function modelTexts(s: Slide): ModelText[] {
         add(`rows[${i}].basis`, r.basis, 30);
       });
       break;
+    // deck-4a (DD 1734 2, agent-runtime 1800 2): the big card's line ≤24, a small card's question ≤28
+    case "stat-cards":
+      (s.cards ?? []).forEach((c, i) => add(`cards[${i}].line`, c?.line, i === 0 ? CARD_LINE_BIG : CARD_LINE_SMALL));
+      break;
+    // DD 1814 C2: a note ≤60 beside one panel, ≤40 each beside two (half of 1120, two lines)
+    case "line-threshold": {
+      const two = (s.panels ?? []).length > 1;
+      (s.panels ?? []).forEach((p, i) => add(`panels[${i}].note`, p?.note, two ? PANEL_NOTE_TWO : PANEL_NOTE_ONE));
+      break;
+    }
     default:
       break;
   }
+  // DD 1734 3: the band's text ≤40 on the kinds that may close on one (its shape and em are validateDeck's)
+  const tk = (s as { takeaway?: { text?: unknown } }).takeaway;
+  if (tk && typeof tk === "object" && !Array.isArray(tk) && TAKEAWAY_KINDS.includes(s.kind)) add("takeaway.text", tk.text, TAKEAWAY_TEXT);
   return out;
 }
 
@@ -417,6 +441,10 @@ function slideRefs(s: Slide): { field: string; id: string }[] {
         { field: `items[${i}].ref`, id: it.ref },
         { field: `items[${i}].thresholdRef`, id: it.thresholdRef },
       ]);
+    case "stat-cards":
+      return (s.cards ?? []).map((c, i) => ({ field: `cards[${i}].ref`, id: c?.ref }));
+    case "line-threshold":
+      return (s.panels ?? []).map((p, i) => ({ field: `panels[${i}].ref`, id: p?.ref }));
     default:
       return [];
   }
@@ -432,7 +460,10 @@ export function presentCaptures(s: Slide, data: DeckData): { assetId: string; ca
   return s.kind === "issue+capture" ? (s.captures ?? []).filter((c) => data.captures[c.assetId]) : [];
 }
 
-export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: readonly string[] } = {}): DeckFail[] {
+/**
+ * `board`: the edition the head draws at its right (deck-4a: DECK4A_DRAWN), whose room the tab row leaves (MF 1938 3)
+ */
+export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: readonly string[]; board?: string; kinds?: readonly string[] } = {}): DeckFail[] {
   const fails: DeckFail[] = [];
   const fail = (rule: string, what: string, n?: number, kind?: string) => fails.push({ ...(n ? { n } : {}), ...(kind ? { kind } : {}), rule, what });
   if (!spec || !Array.isArray(spec.slides) || !Array.isArray(spec.sections) || !Array.isArray(spec.summary)) {
@@ -488,7 +519,8 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
     }
   });
   const tabsW = spec.sections.reduce((w, x) => w + textW(String(x ?? ""), 19), 0) + 28 * Math.max(0, spec.sections.length - 1);
-  if (tabsW > 1152) fail("limit", "탭 줄이 1152px보다 넓어요(섹션 이름을 줄여요)");
+  const tabsRoom = o.board ? Math.floor(TABS_W - textW(o.board, BOARD_PX) - BOARD_GAP) : TABS_W;
+  if (tabsW > tabsRoom) fail("limit", o.board ? `탭 줄이 ${tabsRoom}px보다 넓어요(오른쪽에 판 이름이 있어요. 섹션 이름을 줄여요)` : "탭 줄이 1152px보다 넓어요(섹션 이름을 줄여요)");
   if (!count(spec.summary, 3, 5)) fail("schema", `summary는 3–5줄이에요(지금 ${spec.summary.length}줄)`);
   spec.summary.forEach((line, i) => {
     const f = fill(String(line ?? ""), data.figures, words);
@@ -606,7 +638,8 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
   slides.forEach((s, i) => {
     for (const id of DRAWN_IDS[String(s?.kind)] ?? []) if (!drawnAt.has(id)) drawnAt.set(id, i + 1);
   });
-  const n3Used = new Map<string, number>();
+  // deck-4a (DD 1814 B1): a big number once — numbers3 and stat-cards together
+  const n3Used = new Map<string, { n: number; kind: string }>();
   // deck-3c-3b K1 (DD 2208): a note said twice says nothing new on its second slide; the first slide that wrote each
   const noteAt = new Map<string, { n: number; symbol?: string }>();
   slides.forEach((s, i) => {
@@ -617,6 +650,11 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
       return;
     }
     const at = (rule: string, what: string) => fail(rule, what, n, kind);
+    const bigOnce = (field: string, ref: unknown) => {
+      const used = n3Used.get(String(ref));
+      if (used) at("B2-once", `${field} {${String(ref)}}는 ${used.n}장 ${used.kind}에서 이미 썼어요`);
+      else if (typeof ref === "string") n3Used.set(ref, { n, kind });
+    };
     const tabbed = kind !== "hero" && kind !== "disclaimer";
     if (tabbed && !spec.sections.includes(s.section ?? "")) at("schema", `section "${s.section ?? ""}"이 sections에 없어요`);
     if (!tabbed && s.section) at("schema", `${kind} 장에는 section이 없어요(탭 없음)`);
@@ -643,7 +681,7 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
       if (named(t.text)) at("B2-person", `${t.field}: 사람 이름은 쓰지 않아요`);
       for (const x of doubled(t.text)) at("B2-word", `${t.field}: ${x}`);
       for (const id of refsOf(t.text)) if ((DRAWN_IDS[kind] ?? []).includes(id)) at("B2-said", `${t.field}: {${id}}는 그림이 이미 보여요(빼요)`);
-      if (t.field === "note" || /^notes\[\d+\]$/.test(t.field)) {
+      if (t.field === "note" || /^notes\[\d+\]$/.test(t.field) || /^panels\[\d+\]\.note$/.test(t.field)) {
         const same = t.text.replace(/\s+/g, " ").trim();
         const first = noteAt.get(same);
         // deck-3c-4b (DD 0905 5-3): two symbols' level-charts — name both, and what only this symbol's may say
@@ -655,6 +693,25 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
       }
     }
     if (long >= 3) at("FA4-1", `40자가 넘는 문장이 ${long}개예요(2개까지)`);
+    // deck-4a (DD 1734 3, DD 1955 1): the band only where it may close the slide; em the text's end, no number in blue
+    const tk = (s as { takeaway?: unknown }).takeaway;
+    if (tk !== undefined) {
+      if (!TAKEAWAY_KINDS.includes(kind)) at("schema", `takeaway는 ${TAKEAWAY_KINDS.join(", ")} 장에만 둬요`);
+      else if (!tk || typeof tk !== "object" || Array.isArray(tk)) at("schema", "takeaway는 {text, em?}이에요");
+      else {
+        const { text, em } = tk as { text?: unknown; em?: unknown };
+        if (em !== undefined) {
+          if (typeof em !== "string" || !em.trim()) at("schema", "takeaway.em은 글로 써요(없으면 빼요)");
+          else {
+            if (chars(em) > TAKEAWAY_EM) at("limit", `takeaway.em은 ${TAKEAWAY_EM}자까지예요(지금 ${chars(em)}자)`);
+            if (/[0-9０-９{}]/.test(em)) at("B2-takeaway", "takeaway.em에는 숫자도 {id}도 넣지 않아요");
+            if (typeof text === "string" && !text.trimEnd().endsWith(em.trim())) at("B2-takeaway", "takeaway.em은 text의 끝 조각이에요(text가 em과 같은 글자로 끝나요)");
+          }
+        }
+        // DD 1734 3: where it says a reading is now, as a summary line
+        if (typeof text === "string") for (const w of stateFaults("takeaway.text", text, data.figures)) at("B2-relation", w);
+      }
+    }
     for (const r of slideRefs(s)) if (!data.figures[r.id]) at("schema", `${r.field}: 없는 데이터 id {${r.id}}`);
 
     // each kind's own shape, and the data it needs
@@ -673,9 +730,7 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
           if (label.trim() && named(label)) at("B2-person", `items[${k}].label: 사람 이름은 쓰지 않아요`);
           const by = drawnAt.get(String(it?.ref));
           if (by) at("B2-said", `items[${k}].ref {${it.ref}}는 ${by}장 그림이 이미 보여요`);
-          const used = n3Used.get(String(it?.ref));
-          if (used) at("B2-once", `items[${k}].ref {${it.ref}}는 ${used}장 numbers3에서 이미 썼어요`);
-          else if (typeof it?.ref === "string") n3Used.set(it.ref, n);
+          bigOnce(`items[${k}].ref`, it?.ref);
           if (f?.name) {
             if (label.trim() && label !== f.name) at("B2-label", `items[${k}].label은 비우거나 메뉴 이름 그대로 써요`);
             if (chars(f.name) > N3_NAME_MAX) at("B2-label", `items[${k}].ref {${it.ref}}는 이름이 ${N3_NAME_MAX}자를 넘어 numbers3에 못 써요(표에 써요)`);
@@ -821,6 +876,33 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
       case "disclaimer":
         if (typeof s.playbook !== "boolean") at("schema", "playbook은 true나 false예요");
         break;
+      // deck-4a (agent-runtime 1800 2, DD 1734 2): three cards, each a figure whose value is a number; a big number once
+      case "stat-cards":
+        if (!count(s.cards, 3, 3)) at("B2-cards", "cards는 꼭 3개예요(큰 카드 하나, 작은 카드 둘)");
+        (s.cards ?? []).forEach((c, k) => {
+          const f = data.figures[c?.ref];
+          if (!f) return;
+          if (typeof f.value !== "number") at("B2-cards", `cards[${k}].ref {${c.ref}}는 값이 수가 아니에요. 카드에는 값이 수인 지표만 써요`);
+          const by = drawnAt.get(String(c.ref));
+          if (by) at("B2-said", `cards[${k}].ref {${c.ref}}는 ${by}장 그림이 이미 보여요`);
+          bigOnce(`cards[${k}].ref`, c.ref);
+        });
+        break;
+      // one or two panels, each a reading the deck has a series of (with its rule lines: deck/series.ts); the notes as a
+      // summary line (where a reading is now)
+      case "line-threshold": {
+        if (!count(s.panels, 1, 2)) at("schema", "panels는 1–2개예요");
+        const have = Object.keys(data.series ?? {}).map((x) => `{${x}}`);
+        (s.panels ?? []).forEach((p, k) => {
+          if (!data.figures[p?.ref]) return;
+          if (!data.series?.[p.ref]) at("B2-series", `panels[${k}].ref {${p.ref}}는 그릴 시계열이 없어요${have.length ? `(시계열: ${have.join("·")})` : ""}`);
+          for (const w of stateFaults(`panels[${k}].note`, String(p?.note ?? ""), data.figures)) at("B2-relation", w);
+        });
+        break;
+      }
+      case "market-table":
+        if (!data.market?.rows.length) at("schema", "시장 표 데이터가 없어요");
+        break;
       default:
         break;
     }
@@ -850,7 +932,8 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
     if (slides.filter((s) => s?.kind === "disclaimer").length !== 1) fail("B2-disclaimer", "disclaimer는 마지막 장 하나뿐이에요");
     if (slides.filter((s) => s?.kind === "hero").length !== 1) fail("B2-order", "hero는 첫 장 하나뿐이에요");
     const first3 = slides.slice(0, 3).map((s) => s?.kind);
-    if (!first3.includes("numbers3")) fail("FA4-12", "numbers3가 첫 3장 안에 있어야 해요");
+    // DD 2152 3: stat-cards fills the place too (both lead with big numbers); named only to a deck that may use it
+    if (!first3.includes("numbers3") && !first3.includes("stat-cards")) fail("FA4-12", o.kinds?.includes("stat-cards") ? "numbers3나 stat-cards가 첫 3장 안에 있어야 해요" : "numbers3가 첫 3장 안에 있어야 해요");
     for (let i = 2; i < N; i++) {
       const k = slides[i]?.kind;
       if (k !== "appendix" && k === slides[i - 1]?.kind && k === slides[i - 2]?.kind) fail("FA4-7", `같은 kind ${k}가 3장 연속이에요(2장까지). 가운데 장을 다른 kind로 바꾸거나 옮겨요`, i + 1, k);
@@ -886,13 +969,26 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
     const placed = slides.every((s) => !s || s.kind === "hero" || s.kind === "disclaimer" || spec.sections.includes(s.section ?? ""));
     if (placed) for (const x of spec.sections) if (!order.includes(x)) fail("B2-sections", `${sec(x)}에 장이 없어요. sections에서 빼거나 장을 둬요`);
     // DD 1309-b 2 (team-lead 1309): a slide the server draws comes once; drawn twice it says the same thing twice
+    // deck-4a: market-table once (its ten rows are the server's), a series once in the deck (two panels of one slide too)
     const drawn = new Map<string, number>();
     slides.forEach((s, i) => {
-      const key = !s ? null : s.kind === "signal-board" || s.kind === "grid11" || s.kind === "sources" ? s.kind : s.kind === "gauges" ? `gauges(${String(s.focus)})` : s.kind === "level-chart" ? `level-chart(${String(s.symbol)})` : null;
-      if (!key) return;
-      const first = drawn.get(key);
-      if (first) fail("B2-repeat", `${key}는 한 장만 써요(${first}장과 같은 그림)`, i + 1, s!.kind);
-      else drawn.set(key, i + 1);
+      const keys = !s
+        ? []
+        : s.kind === "signal-board" || s.kind === "grid11" || s.kind === "sources" || s.kind === "market-table"
+          ? [s.kind]
+          : s.kind === "gauges"
+            ? [`gauges(${String(s.focus)})`]
+            : s.kind === "level-chart"
+              ? [`level-chart(${String(s.symbol)})`]
+              : s.kind === "line-threshold"
+                ? (Array.isArray(s.panels) ? s.panels : []).map((p) => `line-threshold(${String(p?.ref)})`)
+                : [];
+      for (const key of keys) {
+        const first = drawn.get(key);
+        if (first === i + 1) fail("B2-repeat", `${key}: 두 판이 같은 시계열이에요. 다른 시계열을 그려요`, i + 1, s!.kind);
+        else if (first) fail("B2-repeat", `${key}는 한 장만 써요(${first}장과 같은 그림)`, i + 1, s!.kind);
+        else drawn.set(key, i + 1);
+      }
     });
     // deck-3b (team-lead 1022 1): three captures only when the deck has a capture store to draw from; 3b has none
     if (Object.keys(data.captures ?? {}).length && captures < 3) fail("B2-captures", `실제 캡처가 ${captures}장이에요(3장 이상)`);

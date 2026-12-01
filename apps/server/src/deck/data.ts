@@ -21,7 +21,7 @@ import { SOURCE_TABLE, type SourceKey } from "../invest/sources.ts";
 import { conditionFigureText, core11ValueText, judgmentBefore, latestJudgment, NEEDS, type InputKey, type Judged } from "../invest/stages.ts";
 import { CHART_MIN_BARS, chartAria, chartLevels } from "../invest/symbol.ts";
 import { shortDay } from "./render";
-import { deck4aData, withBarsAndIcons } from "./series";
+import { deck4aData, deck4aKinds, deck4aOn, withBarsAndIcons } from "./series";
 import { deckStages, headPhrase } from "./stages";
 import type { DeckData, DeckEvent, DeckFigure, DeckKind, DeckSource, Grade } from "./types";
 import { TIMELINE_EVENTS } from "./validate";
@@ -458,6 +458,7 @@ export async function deckSnapshot(core: Core, userId: string, kind: DeckRequest
     // deck-4a-1 (agent-runtime 1800, DD 1814): the bars and icons, series and market rows from the reading's own reads
     const figures = withBarsAndIcons({ ...(m?.figures ?? {}), ...s.figures }, [symbolPrefix(w.symbol)], m?.met ?? []);
     const four = deck4aData(core, { figures, reading: m ? { at: m.at, day: m.day, escape: m.escape } : null, generatedAt: now, now, keyOf: (k, day) => src.public(k, day) });
+    if (deck4aOn(core)) for (const k of deck4aKinds(figures, four)) kinds.add(k);
     const data: DeckData = {
       title: name,
       asOf: s.asOf,
@@ -495,6 +496,7 @@ export async function deckSnapshot(core: Core, userId: string, kind: DeckRequest
   const name = `${dayWords(m.day, now)} 일일 심층판`;
   const drawn = withBarsAndIcons(figures, Object.keys(charts).map(symbolPrefix), m.met);
   const four = deck4aData(core, { figures: drawn, reading: { at: m.at, day: m.day, escape: m.escape }, generatedAt: now, now, keyOf: (k, day) => src.public(k, day) });
+  if (deck4aOn(core)) for (const k of deck4aKinds(drawn, four)) kinds.add(k);
   const data: DeckData = {
     title: name,
     asOf: m.asOf,
@@ -513,5 +515,5 @@ export async function deckSnapshot(core: Core, userId: string, kind: DeckRequest
 }
 
 /** the kinds in the schema's order (DECK_KINDS) */
-const KIND_ORDER: readonly DeckKind[] = ["hero", "numbers3", "signal-board", "issue+capture", "table", "grid11", "gauges", "roe-pbr", "flows", "level-chart", "scenarios", "timeline", "risks", "if-then", "appendix", "sources", "disclaimer"];
+const KIND_ORDER: readonly DeckKind[] = ["hero", "numbers3", "signal-board", "issue+capture", "table", "grid11", "gauges", "roe-pbr", "flows", "level-chart", "scenarios", "timeline", "risks", "if-then", "appendix", "sources", "disclaimer", "stat-cards", "line-threshold", "market-table"];
 const ordered = (s: Set<DeckKind>) => KIND_ORDER.filter((k) => s.has(k));

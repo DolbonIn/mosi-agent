@@ -20,7 +20,8 @@ import { unsourced, writeLedger } from "./ledger.ts";
 import { createProposal, type ProposalArgs } from "./proposals.ts";
 import { DECK_INVALID, DECK_STARTED, type DeckMenu, type DeckRefusal } from "../deck/job.ts";
 import type { DeckRequestKind } from "../deck/data.ts";
-import { DECK_KINDS, type DeckKind } from "../deck/types.ts";
+import { deck4aOn } from "../deck/series.ts";
+import { DECK4A_KINDS, DECK_KINDS, type DeckKind } from "../deck/types.ts";
 import { DECK_MAX, DECK_MIN } from "../deck/validate.ts";
 import { money } from "./rules.ts";
 import { STAGES_OFF_AGAIN, stagesDetail } from "./stages.ts";
@@ -126,7 +127,17 @@ export const DECK_SHAPES: Readonly<Partial<Record<DeckKind, string>>> = {
   appendix: "as table, but columns 2 to 5 and rows 1 to 10",
   sources: "one in the deck; nothing more (the deck lists the sources)",
   disclaimer: "the last slide, no section: playbook: false",
+  // deck-4a (agent-runtime 1800 2, DD 1734 2, DD 1814 B1/C2): offered only once the deck draws them
+  "stat-cards":
+    "cards: exactly 3 of {ref: a figure id whose value is a number, line}: the first card is the big one (line ≤24: what its number says), the other two are small (line ≤28 each: a question its number answers); a figure on a card is in no numbers3 and on no other card, and none a drawn slide of the deck shows (the deck draws each number, its bar and its basis)",
+  "line-threshold":
+    "panels: 1 or 2 of {ref: one of series, note}: note ≤60 with one panel, ≤40 each with two; a series is drawn once in the deck; a note that says a reading is above or below a line says what the menu's values show now (the deck draws the reading over time, its rule lines and its number)",
+  "market-table": "one in the deck; nothing more (the deck draws its ten rows)",
 };
+
+/** deck-4a (DD 1734 3, DD 1955 1): the band a slide may close on, sent with the menu once the deck draws it */
+export const DECK_TAKEAWAY =
+  "takeaway? only on stat-cards, numbers3, line-threshold and table, never another kind: {text ≤40: what the slide comes to; em? ≤16: the end of text, letter for letter, drawn in blue, with no digits and no figure id}; a takeaway that says a reading is above or below a line says what the menu's values show now";
 
 /** every slide's own fields (DECK_SHAPES has the rest) */
 export const DECK_SLIDE_BASE = "every slide: kind; section (one of sections; hero and disclaimer have none); kicker ≤16; headline ≤30; every field its shape names is required and none is empty, except a field marked ?, a numbers3 label and a table cell";
@@ -140,6 +151,8 @@ export const DECK_SLIDE_BASE = "every slide: kind; section (one of sections; her
  * 그린 ×7); signalSide and the relation words (real-6: 넘으면 and 닿으면 for lines already past)
  */
 export const DECK_MENU_NOTE = `Write the deck from this menu alone: ${DECK_MIN} to ${DECK_MAX} slides (count them before you call), hero first and disclaimer last, sections and summary within their limits, only the kinds listed with their fields. No kind is more than a quarter of the slides (6 of 24, 7 of 28), nor are appendix and sources together; no three slides in a row are one kind (appendix aside); the deck uses at least 8 kinds, puts a numbers3 among its first three slides and has a risks slide. Tab names are distinct, each at most 8 characters and all of them at most 45 together. Each section's slides come together, in the order of sections, and every section has a slide. Every text is in the polite style whose sentences end in -yo, never one that ends in -da; a slide has at most two sentences over 40 characters; no emoji, no exclamation mark, no intensifying adverb or hype word, and no advice to buy or sell. Never write a value in digits, in any field: not a reading, a change, a stage, a count or a level. A value is a figure id in braces, a stage is a word from words in braces, and a count with no figure id is left out (boards, gauges and charts show their own numbers). A word in braces begins with its own first word: never write that word just before it. Call a figure by its name in the menu, written exactly as it is there, digits and all, and never by a name of your own; a ticker and a period word (a tenor, a window, a moving average) are written as they are too. No person's name anywhere in the deck. Say each thing once: no text names what a drawn slide of the deck draws (a slide whose board, chart or list the deck draws from the data: signal-board, grid11, gauges, level-chart, timeline, sources), no table or appendix cell names a figure a drawn slide of the deck shows, no two slides have the same note, and a figure is a numbers3 number at most once. Each figure goes in at most one table or appendix, and no table repeats a figure a numbers3 slide shows. A stop is drawn by its symbol's level-chart. Call it on another slide only when the stop is that slide's point, as an if-then on it. A stop's distance (_stop_gap) prints with its side (25.0% below the close): use it to say where the stop line sits, never as an amount still left. No text mentions the server: to point to another slide, name it by its kicker. No text says whether a condition is met (the gauges slides draw it), and no table or appendix row is a condition's state. signalSide: the side of a line where its signal turns on. A condition's words fit where its reading is now (compare the reading's text with the line's): never 'crosses', 'nears', 'reaches' or 'turns on' for a line its reading is already past, never 'stays below' a line it is above, nor 'stays above' one it is below. A summary line or a risk item that says a reading is above or below a line says what the menu's values show now. Then call invest_report again with the same kind and symbol and sections, summary and slides. Tell the person nothing about the menu.`;
+/** deck-4a (MF 1938 3): beside the edition at the head's right the tabs have 40 characters together (1152 less its room) */
+export const DECK_MENU_NOTE_4A = DECK_MENU_NOTE.replace("all of them at most 45 together", "all of them at most 40 together");
 /** a server sentence the model passes on as it is */
 export const DECK_RELAY_NOTE = "Say data.sentence as given, once, and stop: offer no other way, and promise nothing for later.";
 /** after a start: the card shows the deck being made */
@@ -414,6 +427,8 @@ export function investTools(core: Core, userId: string | undefined, o: { person?
 
   /** this turn's menus by kind and symbol (a spec only after its menu) and its deck_invalid answers (the third: the sentence) */
   const menus = new Set<string>();
+  /** deck-4a drawn: its kinds in the tool's enum, the takeaway line and the 40 tab characters in the menu */
+  const four = deck4aOn(core);
   let invalids = 0;
   const report: ToolDef<{ kind: DeckRequestKind; symbol?: string; sections?: unknown; summary?: unknown; slides?: unknown }> = {
     name: "invest_report",
@@ -431,7 +446,7 @@ export function investTools(core: Core, userId: string | undefined, o: { person?
           description: "the second call: 24–30 slides, each with the fields the menu's shapes give for its kind",
           items: {
             type: "object",
-            properties: { kind: { type: "string", enum: [...DECK_KINDS] }, section: str, kicker: str, headline: str },
+            properties: { kind: { type: "string", enum: DECK_KINDS.filter((k) => four || !DECK4A_KINDS.includes(k)) }, section: str, kicker: str, headline: str },
             required: ["kind", "kicker", "headline"],
           },
         },
@@ -457,7 +472,7 @@ export function investTools(core: Core, userId: string | undefined, o: { person?
         if (!m.ok) return refused(m);
         menus.add(key);
         const shapes = Object.fromEntries(m.kinds.map((k) => [k, DECK_SHAPES[k] ?? ""]));
-        return { ok: true, summary: `${m.name} 자료를 받았어요`, data: { menu: m, slide: DECK_SLIDE_BASE, shapes, note: DECK_MENU_NOTE } };
+        return { ok: true, summary: `${m.name} 자료를 받았어요`, data: { menu: m, slide: DECK_SLIDE_BASE, shapes, ...(four ? { takeaway: DECK_TAKEAWAY } : {}), note: four ? DECK_MENU_NOTE_4A : DECK_MENU_NOTE } };
       }
       if (!menus.has(key)) return { ok: false, summary: DECK_FIX_SUMMARY, data: { error: "menu_first", note: "First call invest_report in this turn with the same kind and symbol alone, and write the deck from its menu." } };
       const spec = { sections: a.sections, summary: a.summary, slides: a.slides };

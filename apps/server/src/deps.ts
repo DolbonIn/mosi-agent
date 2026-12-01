@@ -240,6 +240,8 @@ export interface AppDeps {
   pushFetch?: typeof fetch;
   /** the deck job's build (tests: a fake that draws nothing); omitted → deck/build.ts buildDeck in Chrome */
   deckBuild?: typeof import("./deck/build.ts").buildDeck;
+  /** deck-4a's kinds, takeaway, dividers and edition room (tests: on before the renderer draws them); omitted → DECK4A_DRAWN */
+  deck4a?: boolean;
 }
 
 export interface Timers {

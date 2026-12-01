@@ -105,7 +105,8 @@ export interface World {
   person(handle: string): Promise<{ id: string; token: string; threadId: string }>;
 }
 
-export async function world(o: { sources?: boolean; font?: DeckFont; chrome?: string; judge?: boolean } = {}): Promise<World> {
+/** deck4a: deps.deck4a, deck-4a drawn before the renderer draws it (deck-4a-2's tests) */
+export async function world(o: { sources?: boolean; font?: DeckFont; chrome?: string; judge?: boolean; deck4a?: boolean } = {}): Promise<World> {
   const up = makeInvestUpstream();
   for (const [k, v] of calm()) up.state.fred.set(k, v);
   up.state.yahooDaily.set("^KS11", syntheticBars("2026-12-01", 260, 2500, 30));
@@ -122,6 +123,7 @@ export async function world(o: { sources?: boolean; font?: DeckFont; chrome?: st
     config: { invest: { sources: o.sources ?? true, tossBase: null, outboundIp: null }, deck: { font: o.font ?? FONT, chrome } },
     deps: () => ({
       investFetch: up.fetch,
+      ...(o.deck4a !== undefined ? { deck4a: o.deck4a } : {}),
       deckBuild: async (spec, data, b) => {
         build.calls.push(b);
         // a real build starts Chrome first: the turn's row is written before the job draws anything

@@ -5,7 +5,7 @@
  */
 import { MARKET } from "../src/invest/report.ts";
 import { heroIcon } from "../src/deck/icons.ts";
-import { pathWords, THRESHOLD_RULES, withBarsAndIcons } from "../src/deck/series.ts";
+import { gapWords, pathWords, THRESHOLD_RULES, withBarsAndIcons } from "../src/deck/series.ts";
 import { figureText } from "../src/deck/text.ts";
 import type { DeckData, DeckMarketRow, DeckSeries } from "../src/deck/types.ts";
 
@@ -45,7 +45,7 @@ export function deck4aFixture(base: DeckData): DeckData {
       // the fixture's own line ids (ust_th) name the rule the server's would (ust10y_th: A5)
       .map(([ref, l]) => ({ value: l.value as number, label: `${figureText(l)}(${THRESHOLD_RULES[ref] ?? THRESHOLD_RULES[`${id}_th`] ?? ""})`, ref }));
     const points = days.map((t, i): [string, number] => [t, vals[i]!]);
-    series[id] = { points, cadence: "daily", lines, asOf: f.asOf, source: f.source, path: pathWords("daily", points, figureText({ ...f, value: vals[0]! }), figureText(f), Date.parse(`${f.asOf}T00:00:00Z`)) };
+    series[id] = { points, cadence: "daily", lines, asOf: f.asOf, source: f.source, path: pathWords("daily", points, figureText({ ...f, value: vals[0]! }), figureText(f), Date.parse(`${f.asOf}T00:00:00Z`)), gap: gapWords({ ...f, value: f.value }, lines) };
   }
   const rows: DeckMarketRow[] = MARKET.map((d, k) => {
     const spark = walk(17 + k, 60, 100 + k * 10, 2);

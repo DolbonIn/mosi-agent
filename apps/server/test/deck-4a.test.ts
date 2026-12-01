@@ -71,8 +71,9 @@ describe("deck-4a-1: series (line-threshold)", () => {
     expect(data.series!.hy!.path).toBe("6개월 3.00%p → 3.60%p");
     expect(data.series!.vix!.path).toBe("6개월 20.00 → 20.00");
     expect(data.series!.claims4w!.path).toBe("1년 22만 건 → 22만 건");
-    expect([data.series!.sahm!.points.length, data.series!.sahm!.path]).toEqual([35, "2024년 1월 1일부터 0.10 → 0.10"]);
-    expect([data.series!.core_cpi_mom!.points.length, data.series!.core_cpi_mom!.path]).toEqual([34, "2024년 2월 1일부터 0.3% → 0.3%"]);
+    // a month's point is its month (DD 2106)
+    expect([data.series!.sahm!.points.length, data.series!.sahm!.path]).toEqual([35, "2024년 1월부터 0.10 → 0.10"]);
+    expect([data.series!.core_cpi_mom!.points.length, data.series!.core_cpi_mom!.path]).toEqual([34, "2024년 2월부터 0.3% → 0.3%"]);
   });
 
   test("a month series read longer than three years draws its last 36 months and says 3년 (DD 2013 D13)", async () => {
@@ -96,7 +97,10 @@ describe("deck-4a-1: series (line-threshold)", () => {
     expect(pathWords("monthly", pts(36, "2023-12-01"), "a", "b", EIGHT)).toBe("3년 a → b");
     expect(pathWords("daily", pts(129, "2026-08-01"), "a", "b", EIGHT)).toBe("8월 1일부터 a → b");
     expect(pathWords("weekly", pts(51, "2025-12-12"), "a", "b", EIGHT)).toBe("2025년 12월 12일부터 a → b");
-    expect(pathWords("monthly", pts(35, "2024-01-01"), "a", "b", KST(2027, 1, 2, 8, 0))).toBe("2024년 1월 1일부터 a → b");
+    // months by their month (DD 2106): the reading's year without it, another with it
+    expect(pathWords("monthly", pts(35, "2024-01-01"), "a", "b", KST(2027, 1, 2, 8, 0))).toBe("2024년 1월부터 a → b");
+    expect(pathWords("monthly", pts(10, "2026-03-01"), "a", "b", EIGHT)).toBe("3월부터 a → b");
+    expect(pathWords("monthly", pts(10, "2026-03-01"), "a", "b", KST(2027, 1, 1, 0, 30))).toBe("2026년 3월부터 a → b");
   });
 
   test("a body read again later: cut at the figure's day; a number that is not the figure's is not drawn", async () => {

@@ -23,6 +23,8 @@ import type { Ctx } from "../http.ts";
 import { newId, safeJson } from "../util.ts";
 import { buildDeck, NO_BROWSER_FAIL, type DeckBuild } from "./build";
 import { deckSnapshot, type DeckRequestKind, type Snapshot } from "./data";
+import { withDividers } from "./dividers";
+import { deck4aOn } from "./series";
 import { NO_FONT_ROW } from "./font";
 import { vizIssues } from "./render";
 import { fill } from "./text";
@@ -80,6 +82,8 @@ export interface DeckMenu {
   sources: { key: string; name: string; grade: string }[];
   /** level-chart's symbols */
   charts: string[];
+  /** deck-4a: line-threshold's refs — the readings with a series and its rule lines (only when line-threshold is offered) */
+  series?: string[];
 }
 
 export interface DeckRow {
@@ -195,7 +199,8 @@ export class DeckJobs {
     const snap = got.snap;
     // team-lead 1339 A: the person's own name is looked for in every text (never written into a fail)
     const me = core.db.userById(o.userId);
-    const fails = specFails(o.spec, snap, me ? [me.display_name] : []);
+    const on = deck4aOn(core);
+    const fails = specFails(o.spec, snap, me ? [me.display_name] : [], on ? snap.data.edition : undefined);
     if (fails.length) return { ok: false, code: "deck_invalid", sentence: DECK_INVALID, fails: fails.map((f) => ({ ...(f.n ? { slide: f.n } : {}), rule: f.rule, what: f.what })) };
     // nothing awaits from here to the insert: two requests cannot both pass the guards
     const now = core.now();
@@ -218,7 +223,8 @@ export class DeckJobs {
       summary_json: JSON.stringify(spec.summary.map((l) => fill(String(l), figures, words).plain)),
       headline: fill(String(spec.slides[0]!.headline), figures, words).plain,
       foot: snap.foot,
-      slides: spec.slides.length,
+      // deck-4a-2: the PDF's pages, the dividers counted (the card's N장 and the progress's total)
+      slides: on ? withDividers(spec.slides).length : spec.slides.length,
       day: kstDay(now),
       created_at: now,
       updated_at: now,
@@ -274,7 +280,11 @@ export class DeckJobs {
     const env = this.env;
     let out: DeckBuild;
     try {
-      out = await env.build(JSON.parse(r.spec_json) as DeckSpec, JSON.parse(r.data_json), {
+      const spec = JSON.parse(r.spec_json) as DeckSpec;
+      // deck-4a-2 (DD 1814 B3): the dividers go in after the checks, on the way to the renderer; 4a-3 (MF) widens the
+      // build's slides to DeckPage[], and this cast goes
+      const pages = deck4aOn(this.core) ? ({ ...spec, slides: withDividers(spec.slides) } as unknown as DeckSpec) : spec;
+      out = await env.build(pages, JSON.parse(r.data_json), {
         name: `${r.kind === "symbol" ? r.symbol : "daily"}-${r.as_of_day}`,
         font: env.font,
         chrome: env.chrome,
@@ -461,8 +471,8 @@ export function cardOf(r: DeckRow): InvestDeckCard {
   return { ...base, state: "ready", thumbUrl: `/api/blobs/${r.id}`, meta: `${r.slides}장 · PDF`, summary, attachmentId: r.attachment_id, foot: r.foot };
 }
 
-/** the slide JSON against this deck's data: the kinds it may use, then validateDeck */
-function specFails(spec: unknown, snap: Snapshot, personNames: readonly string[] = []): DeckFail[] {
+/** the slide JSON against this deck's data: the kinds it may use, then validateDeck (`board`: the edition the head draws) */
+function specFails(spec: unknown, snap: Snapshot, personNames: readonly string[] = [], board?: string): DeckFail[] {
   if (!spec || typeof spec !== "object" || Array.isArray(spec)) return [{ rule: "schema", what: "spec은 sections, summary, slides가 든 객체예요" }];
   const s = spec as DeckSpec;
   const out: DeckFail[] = [];
@@ -471,7 +481,7 @@ function specFails(spec: unknown, snap: Snapshot, personNames: readonly string[]
       const k = (x as { kind?: unknown } | null)?.kind;
       if (typeof k === "string" && !(snap.kinds as readonly string[]).includes(k)) out.push({ n: i + 1, kind: k, rule: "schema", what: `이 심층판에서는 ${k} 장을 쓸 수 없어요` });
     });
-  return [...out, ...validateDeck(s, snap.data, { personNames })];
+  return [...out, ...validateDeck(s, snap.data, { personNames, kinds: snap.kinds, ...(board ? { board } : {}) })];
 }
 
 /** deckData's menu: a fixed set per kind (contract: at most 12 KB of JSON) */
@@ -489,5 +499,6 @@ export function menuOf(kind: DeckRequestKind, snap: Snapshot): DeckMenu {
     notMetForNextStage: { escape: d.stages?.noteIds.escape ?? [], recovery: d.stages?.noteIds.recovery ?? [] },
     sources: Object.entries(d.sources).map(([key, s]) => ({ key, name: s.name, grade: s.grade })),
     charts: snap.charts,
+    ...(snap.kinds.includes("line-threshold") ? { series: Object.keys(d.series ?? {}) } : {}),
   };
 }

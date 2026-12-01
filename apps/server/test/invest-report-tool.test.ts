@@ -9,10 +9,10 @@ import { createRunTurn, DEFAULT_MAX_STEPS, type LlmChunk, type LlmClient, type L
 import type { AgentEvent, Card, InvestDeckCard } from "@pickle/protocol";
 import { DECK_INVALID, DECK_MAKING, DECK_STARTED, type DeckMenu } from "../src/deck/job.ts";
 import { modelTexts } from "../src/deck/validate.ts";
-import { DECK_KINDS, type DeckKind, type Slide } from "../src/deck/types.ts";
+import { DECK4A_KINDS, DECK_KINDS, type DeckKind, type Slide } from "../src/deck/types.ts";
 import { compactDeckCalls, DECK_MENU_REPLAY } from "../src/history.ts";
 import * as idb from "../src/invest/db.ts";
-import { deckFixNote, DECK_MENU_NOTE, DECK_RELAY_NOTE, DECK_SHAPES, DECK_SLIDE_BASE, DECK_STARTED_NOTE, investTools } from "../src/invest/tools.ts";
+import { deckFixNote, DECK_MENU_NOTE, DECK_RELAY_NOTE, DECK_SHAPES, DECK_SLIDE_BASE, DECK_STARTED_NOTE, DECK_TAKEAWAY, investTools } from "../src/invest/tools.ts";
 import { buildTools, executeTurn } from "../src/turns.ts";
 import { deckFixture } from "./deck-fixtures.ts";
 import { cardsOf, closeWorlds, dailySpec, EIGHT, FONT_PATH, judge, world, type World } from "./deck-world.ts";
@@ -58,7 +58,8 @@ describe("which turns get invest_report", () => {
       expect(t.description).toContain(s);
     const props = (t.parameters as { properties: Record<string, { items?: { properties?: Record<string, { enum?: string[] }>; required?: string[] } }> }).properties;
     expect(Object.keys(props)).toEqual(["kind", "symbol", "sections", "summary", "slides"]);
-    expect(props.slides!.items!.properties!.kind!.enum).toEqual([...DECK_KINDS]);
+    // deck-4a-2: its kinds only once the deck draws them (deck-4a2.test holds the enum with them)
+    expect(props.slides!.items!.properties!.kind!.enum).toEqual(DECK_KINDS.filter((k) => !DECK4A_KINDS.includes(k)));
     expect(props.slides!.items!.required).toEqual(["kind", "kicker", "headline"]);
     expect(t.title({ kind: "daily" })).toBe("일일 심층판 자료 확인");
     expect(t.title({ kind: "symbol", symbol: "soxl", slides: [] })).toBe("SOXL 심층판 만들기");
@@ -516,6 +517,10 @@ const RULES_TOLD: Readonly<Record<string, readonly string[]>> = {
   "B2-mixed": ["A cell holds readings or lines, never both."],
   // deck-3c-4a (DD 0905 3)
   "B2-column": ["A column holds readings or lines with role threshold, never both; a line with of and no role may sit in any column."],
+  // deck-4a-2 (agent-runtime 1800 5, DD 1734 2-3, DD 1814): the menu tells them once the deck draws deck-4a
+  "B2-cards": ["cards: exactly 3 of", "a figure id whose value is a number"],
+  "B2-series": ["ref: one of series"],
+  "B2-takeaway": ["the end of text, letter for letter", "with no digits and no figure id"],
 };
 const RULES_NOT_IN_3B = ["B2-captures", "B2-conflict", "FA4-11"];
 
@@ -530,7 +535,7 @@ describe("every rule a deck can fail is told before the first draft (team-lead 1
     const a = await w.person("alice");
     await judge(w);
     const menu = (await w.decks.deckData(a.id, "daily")) as DeckMenu;
-    const told = [DECK_MENU_NOTE, DECK_SLIDE_BASE, ...Object.values(DECK_SHAPES), JSON.stringify(menu.limits)].join("\n");
+    const told = [DECK_MENU_NOTE, DECK_SLIDE_BASE, ...Object.values(DECK_SHAPES), DECK_TAKEAWAY, JSON.stringify(menu.limits)].join("\n");
     const missing = Object.entries(RULES_TOLD).flatMap(([id, lines]) => lines.filter((l) => !told.includes(l)).map((l) => `${id}: ${l}`));
     expect(missing).toEqual([]);
     // the three a 3b deck cannot reach
@@ -544,7 +549,8 @@ describe("every rule a deck can fail is told before the first draft (team-lead 1
 describe("the shapes are types.ts's and validate.ts's (DECK_SHAPES)", () => {
   test("every kind 3b can offer has one; each field's limit in it is modelTexts' limit", () => {
     const offered: DeckKind[] = ["hero", "numbers3", "signal-board", "table", "grid11", "gauges", "level-chart", "scenarios", "timeline", "risks", "if-then", "appendix", "sources", "disclaimer"];
-    expect(Object.keys(DECK_SHAPES).sort()).toEqual([...offered].sort());
+    // deck-4a's three: their limits are held in deck-4a2.test
+    expect(Object.keys(DECK_SHAPES).sort()).toEqual([...offered, ...DECK4A_KINDS].sort());
     const { spec } = deckFixture("a");
     const seen = new Set<string>();
     for (const s of spec.slides as Slide[]) {

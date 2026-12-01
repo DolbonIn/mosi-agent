@@ -25,8 +25,22 @@ export const DECK_KINDS = [
   "appendix",
   "sources",
   "disclaimer",
+  // deck-4a (agent-runtime 1800 2, DD 1814): offered only while DECK4A_DRAWN
+  "stat-cards",
+  "line-threshold",
+  "market-table",
 ] as const;
 export type DeckKind = (typeof DECK_KINDS)[number];
+/** deck-4a's kinds: the menu offers them, and a deck gets its dividers, only once the renderer draws them (DECK4A_DRAWN) */
+export const DECK4A_KINDS: readonly DeckKind[] = ["stat-cards", "line-threshold", "market-table"];
+/**
+ * deck-4a-2: whether the renderer draws deck-4a — its three kinds, the takeaway band, the dividers and the edition at the
+ * head's right. Off until 4a-3 (MF) draws them, so a deck made before that never has a page left blank; the server's
+ * deps.deck4a turns it on in tests
+ */
+export const DECK4A_DRAWN = false;
+/** DD 1734 3, DD 1955 1: the kinds that may close on a takeaway band (flows' five lines leave it no room) */
+export const TAKEAWAY_KINDS: readonly DeckKind[] = ["stat-cards", "numbers3", "line-threshold", "table"];
 
 export type Grade = "A" | "B+" | "B" | "C";
 export const GRADES: readonly Grade[] = ["A", "B+", "B", "C"];
@@ -58,6 +72,8 @@ export interface Numbers3Slide extends SlideBase {
    * the server writes it; written, it is the name to the letter. A figure without a name (the fixtures') takes a label ≤10
    */
   items: { ref: string; label?: string; note: string }[];
+  /** deck-4a (DD 1734 3) */
+  takeaway?: Takeaway;
 }
 export interface SignalBoardSlide extends SlideBase {
   kind: "signal-board";
@@ -86,6 +102,8 @@ export interface TableSlide extends SlideBase {
   rows: Record<string, string>[];
   /** the row index drawn in bold on #FFFDF6 */
   highlightRow?: number;
+  /** deck-4a (DD 1734 3): a table's, never an appendix's */
+  takeaway?: Takeaway;
 }
 export interface Grid11Slide extends SlideBase {
   kind: "grid11";
@@ -162,9 +180,12 @@ export type Slide =
   | RisksSlide
   | IfThenSlide
   | SourcesSlide
-  | DisclaimerSlide;
+  | DisclaimerSlide
+  | StatCardsSlide
+  | LineThresholdSlide
+  | MarketTableSlide;
 
-// ---- deck-4a's slides (agent-runtime 1800, DD 1734, DD 1814): types only until 4a-2 adds the kinds ----
+// ---- deck-4a's slides (agent-runtime 1800, DD 1734, DD 1814) ----
 
 /** the conclusion band (DD 1734 3): ≤40, and its blue end piece ≤16 that text ends with; no number in em */
 export interface Takeaway {
@@ -183,11 +204,14 @@ export interface LineThresholdSlide extends SlideBase {
   panels: { ref: string; note: string }[];
   takeaway?: Takeaway;
 }
+/** the ten rows are the server's (DD 1814 B1: not a drawn slide); no takeaway (DD 1955 1) */
 export interface MarketTableSlide extends SlideBase {
   kind: "market-table";
-  takeaway?: Takeaway;
 }
-/** the server's own (DD 1814 B3): never in the model's JSON, never counted (24–30, FA4-7) */
+/**
+ * the server's own (DD 1814 B3): never in the model's JSON, never counted (24–30, FA4-7); deck/dividers.ts puts it
+ * before the first issue+capture and the first level-chart
+ */
 export interface DividerSlide {
   kind: "divider";
   /** 01, 02: the deck's order */
@@ -198,6 +222,8 @@ export interface DividerSlide {
   line: string;
   icon: DeckIcon;
 }
+/** a page of the PDF: the model's slide, or a divider the server put before one */
+export type DeckPage = Slide | DividerSlide;
 
 export interface DeckSpec {
   /** four to eight tab names, ≤8 characters each */
@@ -282,6 +308,8 @@ export interface DeckSeries {
   source: string;
   /** one panel's right column (MF 1900 B3, DD 2013 2): the first point to the last, the server's words (6개월 3.00%p → 3.60%p) */
   path: string;
+  /** its second line (DD 2013 1): the distance from the nearest line, no word for above or below (3.5%p(A1)에서 0.10%p) */
+  gap: string;
 }
 
 /** deck-4a (DD 1734 market-table): one row of the ten, the server's words; change has its sign as a character, no colour */
