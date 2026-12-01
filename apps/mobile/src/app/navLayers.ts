@@ -11,17 +11,71 @@ import { nav, navStore } from "./nav";
 export interface LayerMV {
   x: MotionValue<number>;
   o: MotionValue<number>;
+  /** a tab layer's first-entrance rise (NavStack's TabLayer, 6 px → 0: startTab); 0 on a stack layer */
+  y: MotionValue<number>;
 }
 export const layers = new Map<string, LayerMV>();
 export function mv(key: string, init?: { x: number; o: number }): LayerMV {
   let l = layers.get(key);
   if (!l) {
-    l = { x: motionValue(init?.x ?? 0), o: motionValue(init?.o ?? 1) };
+    l = { x: motionValue(init?.x ?? 0), o: motionValue(init?.o ?? 1), y: motionValue(0) };
     layers.set(key, l);
   }
   return l;
 }
 export const rootKey = (tab: TabId) => `root:${tab}`;
+
+/** how near its place a layer looks still: half a CSS px (DD 2107 (가)) */
+const STILL_PX = 0.5;
+
+/** the tab whose layers hold the screen `key`: its root's, or the stack it is pushed on */
+function tabOf(key: string): TabId | undefined {
+  const s = navStore.get();
+  return (Object.keys(s.stacks) as TabId[]).find((t) => key === rootKey(t) || s.stacks[t].some((r) => r.key === key));
+}
+
+/**
+ * Resolves on the first frame the screen `key` looks still (DD 2107 (가), screens-chat 2116: the pushed message's band
+ * stays 0.6 s from then, DD 2045-c): its layer's x within half a px of its place and its opacity 1, and its tab
+ * layer's opacity 1 and first-entrance rise within half a px. Read from the values as they are set, the frame they
+ * are drawn; not from framer's end (the camera spring's restDelta 0.01 moves it under half a px ~0.42 s more, 412–433
+ * ms in both engines). At once when it already looks still (reduce motion, no push, a root on screen) or when no
+ * layer has the key. A layer that leaves first never resolves; its listeners go when it is gone from `layers` (the next
+ * change of any value watched). They go after the change that ends them has reached every listener: framer's
+ * SubscriptionManager notifies by index, so one taken out in the middle skips the next, here the layer's own render
+ * (one frame drawn stale, 0.554 px for 0.479, when a screen asked as it mounted: its listener came before the
+ * element's).
+ */
+export function whenEntered(key: string): Promise<void> {
+  const l = layers.get(key);
+  if (!l) return Promise.resolve();
+  const tab = tabOf(key);
+  const t = tab ? layers.get(`tab:${tab}`) : undefined;
+  const still = () => Math.abs(l.x.get()) < STILL_PX && l.o.get() >= 1 && (!t || (t.o.get() >= 1 && Math.abs(t.y.get()) < STILL_PX));
+  if (still()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const check = () => {
+      const gone = layers.get(key) !== l;
+      if (!gone && !still()) return;
+      queueMicrotask(() => {
+        for (const off of offs) off();
+      });
+      if (!gone) resolve();
+    };
+    const offs = (t ? [l.x, l.o, t.o, t.y] : [l.x, l.o]).map((v) => v.on("change", check));
+  });
+}
+
+/**
+ * A tab's layer as the tab mounts (NavStack's TabLayer): its opacity and rise set where the tab starts, whatever an
+ * earlier NavStack left in it (the layers outlive one: a sign-out and back in one page, DD 2251). Its x is never moved.
+ */
+export function startTab(tab: TabId, at: { o: number; y: number }): LayerMV {
+  const l = mv(`tab:${tab}`);
+  l.o.jump(at.o);
+  l.y.jump(at.y);
+  return l;
+}
 
 /** where a push leaves the layer underneath (NavStack's push, the back swipe at rest) */
 export const UNDER = { x: -24, o: 0 } as const;

@@ -1,10 +1,10 @@
-import { animate, cancelFrame, frame, motion, useMotionValue, useTransform, type MotionValue } from "framer-motion";
+import { animate, cancelFrame, frame, motion, useTransform, type MotionValue } from "framer-motion";
 import { isValidElement, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { TabId } from "@pickle/protocol";
 import { EXIT, SPRING, springTo } from "../motion/springs";
 import { getTier } from "../motion/tier";
 import { getScreen, getTabRoot, navStore, setOverriddenTabs, TAB_ORDER, tabSwitchedAt, useNav, useRegistryVersion, type Route } from "./nav";
-import { layers, mv, rootKey, startUnder, UNDER } from "./navLayers";
+import { layers, mv, rootKey, startTab, startUnder, UNDER } from "./navLayers";
 import { createActiveSource, RouteActiveContext } from "./routeActive";
 import { prefetchLazyScreens } from "./startup";
 import "./NavStack.css";
@@ -27,6 +27,10 @@ const isTabMap = (o: unknown): o is TabOverrides =>
 export function NavStack({ override }: { override?: ReactNode | TabOverrides }) {
   const tab = useNav((s) => s.tab);
   const [visited, setVisited] = useState<TabId[]>([tab]);
+  // the switch clock as NavStack mounts: a tab enters on a switch after it (DD 2251). The tabs drawn as it mounts are on
+  // screen with it, as the app's first tab is; a NavStack mounted again (signed out and back in one page) is a new
+  // app's, though the clock and the layers outlive the one before
+  const [since] = useState(tabSwitchedAt);
   useEffect(() => {
     setVisited((v) => (v.includes(tab) ? v : [...v, tab]));
   }, [tab]);
@@ -45,7 +49,7 @@ export function NavStack({ override }: { override?: ReactNode | TabOverrides }) 
     return (
       <div className="nav-root">
         {TAB_ORDER.filter((t) => visited.includes(t)).map((t) => (
-          <TabLayer key={t} tab={t} active={t === tab} content={override[t]} />
+          <TabLayer key={t} tab={t} active={t === tab} since={since} content={override[t]} />
         ))}
       </div>
     );
@@ -62,7 +66,7 @@ export function NavStack({ override }: { override?: ReactNode | TabOverrides }) 
   return (
     <div className="nav-root">
       {TAB_ORDER.filter((t) => visited.includes(t)).map((t) => (
-        <TabLayer key={t} tab={t} active={t === tab} />
+        <TabLayer key={t} tab={t} active={t === tab} since={since} />
       ))}
     </div>
   );
@@ -94,13 +98,19 @@ function rampFromTap(o: MotionValue<number>, at: number): () => void {
   return () => cancelFrame(tick);
 }
 
-function TabLayer({ tab, active, content }: { tab: TabId; active: boolean; content?: ReactNode }) {
+/** one tab's layer; `since` is NavStack's switch clock as it mounted (exported for qa/nav-entered and qa/nav-tabpush,
+ *  whose static renders mount a NavStack each time) */
+export function TabLayer({ tab, active, since, content }: { tab: TabId; active: boolean; since: number; content?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  // a tab visited for the first time mounts already active: it still enters (only the app's first tab doesn't, which
-  // mounts before any switch) — also when a push came in the same tick as the switch (DD 2142: the one motion)
-  const entering = useRef(active && tabSwitchedAt() > 0 && !getTier().reduceMotion);
-  const l = mv(`tab:${tab}`, { x: 0, o: active && !entering.current ? 1 : entering.current ? TAB_ENTER_FROM : 0 });
-  const y = useMotionValue(entering.current ? 6 : 0);
+  // a tab visited for the first time mounts already active: it enters on a switch after NavStack mounted, also when a
+  // push came in the same tick as the switch (DD 2142: the one motion). The tabs drawn as NavStack mounts don't: the
+  // app's first tab, and the one on screen when it mounts again (DD 2251)
+  const entering = useRef(active && tabSwitchedAt() > since && !getTier().reduceMotion);
+  // where the tab starts, set on its layer as it mounts: the layer outlives a NavStack, so mv's init reached only the
+  // first one (DD 2251: a tab visited before a remount came back with no rise). The rise is the layer's too, so
+  // whenEntered (navLayers) reads it with the opacity
+  const [l] = useState(() => startTab(tab, { o: active && !entering.current ? 1 : entering.current ? TAB_ENTER_FROM : 0, y: entering.current ? 6 : 0 }));
+  const y = l.y;
   const prev = useRef<boolean | null>(null);
   // the entrance ramp stops itself once whole (no unmount cleanup: StrictMode's re-run would end it at .12)
   const stopRamp = useRef<(() => void) | null>(null);

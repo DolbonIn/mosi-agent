@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { TabId } from "@pickle/protocol";
 import { getScreen, getTabRoot, lazyScreen, nav, navStore, pendingTab, registerScreen, registerTabRoot, setComposeHandler, tabSwitchedAt, unregisterScreen, unregisterTabRoot, useRegistryVersion, type NavState, type ScreenProps } from "../src/app/nav";
 import { layers, rootKey, startUnder } from "../src/app/navLayers";
-import { NavStack } from "../src/app/NavStack";
+import { NavStack, TabLayer } from "../src/app/NavStack";
 import { openTarget } from "../src/app/push";
 
 const Dummy: ComponentType<ScreenProps> = () => null;
@@ -232,9 +232,11 @@ describe("a stack that mounts already pushed shows only its top (screens-chat 21
     for (const k of [rootKey("archive"), "a#1", "b#2"]) layers.delete(k);
   });
 
-  // the first paint as React gives it (no effects run): each layer's opacity and visibility, and the tab layer's
-  const paint = () => {
-    const html = renderToStaticMarkup(createElement(NavStack));
+  // the first paint as React gives it (no effects run): each layer's opacity and visibility, and the tab layer's. A
+  // static render mounts a NavStack each time, and the tabs drawn as it mounts never enter (DD 2251): a tab's first visit
+  // after it is its TabLayer mounting under a NavStack mounted before the switch (its clock then: 0)
+  const paint = (el: ReturnType<typeof createElement> = createElement(NavStack)) => {
+    const html = renderToStaticMarkup(el);
     const style = (cls: string) => [...html.matchAll(new RegExp(`<(?:section|div) class="${cls}"[^>]*style="([^"]*)"`, "g"))].map((m) => m[1]!);
     const o = (s: string) => Number(/opacity:\s*([\d.]+)/.exec(s)?.[1] ?? "1");
     const v = (s: string) => /visibility:\s*hidden/.test(s);
@@ -253,8 +255,8 @@ describe("a stack that mounts already pushed shows only its top (screens-chat 21
     expect(tabSwitchedAt()).toBeGreaterThan(0);
     nav.push("invest", undefined, { title: "투자" }); // …even with the push in the same tick
     nav.push("invest", { symbol: "SOXL" });
-    // this test's NavStack mounts on 나의 모시 (its first visit), the stack already [투자, 투자 SOXL]
-    expect(paint()).toEqual({ layers: [[0, "hidden"], [0, "hidden"], [1, "visible"]], tab: [0.12] });
+    // 나의 모시 mounts (its first visit), the stack already [투자, 투자 SOXL]
+    expect(paint(createElement(TabLayer, { tab: "profile", active: true, since: 0 }))).toEqual({ layers: [[0, "hidden"], [0, "hidden"], [1, "visible"]], tab: [0.12] });
     clear("profile");
   });
 
