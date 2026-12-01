@@ -384,8 +384,10 @@
   line-height: 1.45;
   color: var(--label-2);
 }
-/* its two items, each a box as ui/Invest's .ivitem (DD 0816 §1): a line breaks between them only */
-.iv-foot-item {
+/* its two items, each a box as ui/Invest's .ivitem (DD 0816 §1): a line breaks between them only; a report's title
+   on 투자 the same way, one box a " · " item (DD 1954-b) */
+.iv-foot-item,
+.iv-title-item {
   display: inline-block;
 }
 /* no chart: the server's note where the chart would be, at a section's text inset (DD 0914 A3, DD 0426): quiet is
@@ -444,4 +446,32 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+/* ⑤ 덱 (DD 1935 §3-2 ⑤, DD 0059 §3): the first slide 16:9 at 64×36 in the row's leading slot (its radius, r-plate),
+   the deck card's rule: the picture on paper, edged with a hairline drawn over it */
+.iv-deck-row .list-row-lead {
+  position: relative;
+  width: 64px;
+  height: 36px;
+  background: var(--surface-2);
+}
+.iv-deck-row .list-row-lead > img {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: cover;
+}
+.iv-deck-row .list-row-lead::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 0.5px var(--separator);
+  pointer-events: none;
+}
+/* a server without the deck's font: its sentence as ⑤'s last row, quiet, nothing to press (DD 0103-b E) */
+.iv-decks-note .list-row-title {
+  color: var(--label-2);
 }
