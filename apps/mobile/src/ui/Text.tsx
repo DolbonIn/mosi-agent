@@ -143,18 +143,37 @@ const groupEnd = (s: string, start: number, open: number): number => {
   return -1;
 };
 /**
- * where a group opening on the "(" at `open` starts: back over its word to a space or a "·", `GROUP_MAX` characters
- * at most (no group starting further back fits). A nbsp is no space here: it joins a rider to its word, so the group
- * holds the rider ("3만 원(약 22달러)이에요." from "3만") or, too long with it, comes apart from it at the "(" as a group
- * after a space does ("35만 원" | "(약 22달러)이에요."). A "(" right after a space starts a group of its own (DD 0612 2:
+ * where a group opening on the "(" at `open` starts: back over its word to a space, a "·" or a "/" ending another
+ * group's tail (`tailSlash`: "MSFT(마이크로)/" | "AAPL(애플)이에요.", DD 1556 2; a bare one is the word's:
+ * "TCP/IP(인터넷)로", "원/달러(USD)예요."), `GROUP_MAX` characters at most (no group starting further back fits). A
+ * nbsp is no space here: it joins a rider to its word, so the group holds the rider ("3만 원(약 22달러)이에요." from
+ * "3만") or, too long with it, comes apart from it at the "(" as a group after a space does ("35만 원" |
+ * "(약 22달러)이에요."). A "(" right after a space starts a group of its own (DD 0612 2:
  * "3만 원 (부가세 포함)"); one right after another "(" is inside that one's ("((지연 시세))"). The cap changes no
  * result (`groupEnd` finds no ")" for a start further back): it bounds the read back in a long word, a "(" every 20
  * characters of a 30,000-character one costing copy() 15 ms with it and 398 ms without (lead 0830)
  */
 const groupStart = (s: string, open: number): number => {
   let i = open;
-  while (i > 0 && open - i < GROUP_MAX && !/[^\S\u00a0]|·/.test(s[i - 1])) i--;
+  while (i > 0 && open - i < GROUP_MAX && !/[^\S\u00a0]|·/.test(s[i - 1]) && !tailSlash(s, i)) i--;
   return i;
+};
+/**
+ * where a short group closing on the ")" at `close` starts, its "(" at `open`: `groupStart`, while the two are
+ * `GROUP_MAX` characters at most; -1 for a longer one (ui/Invest IvFoot boxes the foot's groups by it, DD 1556 1)
+ */
+export const groupFrom = (s: string, open: number, close: number): number => {
+  const start = groupStart(s, open);
+  return close + 1 - start <= GROUP_MAX ? start : -1;
+};
+/** is `s[j - 1]` a "/" ending a group's tail: a ")" before it within `TAIL_MAX` characters, no space or "(" between */
+const tailSlash = (s: string, j: number): boolean => {
+  if (s[j - 1] !== "/") return false;
+  for (let k = j - 2; k >= 0 && j - 2 - k < TAIL_MAX; k--) {
+    if (s[k] === ")") return true;
+    if (/[\s(]/.test(s[k])) return false;
+  }
+  return false;
 };
 const PIECE_AT = new RegExp(PIECE.source, "gu");
 /**
@@ -484,12 +503,18 @@ export function tied(text: string, { clamp = Infinity }: { clamp?: number } = {}
   const words: string[] = [];
   let cut: RegExpExecArray | null = null;
   let head: RegExpExecArray | null = null;
-  const parts = text.split(/(\s+)/).filter(Boolean);
+  let parts = text.split(/(\s+)/).filter(Boolean);
   // a short group (`groupEnd`), its ")" past spaces ("Yahoo(지연 시세)", "값(토큰 속도)만", after a space "(부가세 포함)";
   // DD 0319 1, DD 0612 2): its words go over a nbsp when it fits the clamp, as one word. From the outermost "(" left
-  // open in the word ("((지연" from the first)
+  // open in the word ("((지연" from the first). The word the group ends in is read next, for a group after a "/" ending
+  // the first's tail ("TQQQ(나스닥 3배)/SOXL(반도체" then "3배)로": DD 1556 2), after the joined text from the first
+  // group's start: `groupStart` stops there again or sooner, so it reads no further back. The joins are made at the
+  // end, no joined word built and read again whole (that cost copy() 1077 ms on a "가(나 다)/" chain of 60,000)
+  const joined = new Set<number>(); // the words that go on the one before over a nbsp
+  let carry = { at: -1, text: "" };
   for (let k = 0; k < parts.length; k++) {
-    const w = parts[k];
+    const before = carry.at === k ? carry.text : "";
+    const w = before + parts[k];
     let open = w.lastIndexOf("(");
     while (open > 0 && w[open - 1] === "(") open--;
     if (open < 0 || w.includes(")", open)) continue;
@@ -499,9 +524,22 @@ export function tied(text: string, { clamp = Infinity }: { clamp?: number } = {}
       s = `${s}\u00a0${parts[j]}`;
       const end = groupEnd(s, start, open); // -1 while its ")" is to come ("((가 나) 다)" past "나)")
       if (end < 0) continue;
-      if (clamp === Infinity || emWidth(s.slice(start, end)) <= clamp) parts.splice(k, j - k + 1, s);
+      if (clamp === Infinity || emWidth(s.slice(start, end)) <= clamp) {
+        for (let i = k + 2; i <= j; i += 2) joined.add(i);
+        const at = s.length - parts[j].length;
+        carry = { at: j, text: s.slice(start, at) };
+        k = j - 1;
+      }
       break;
     }
+  }
+  if (joined.size > 0) {
+    const out: string[] = [];
+    for (let k = 0; k < parts.length; k++) {
+      if (joined.has(k)) out[out.length - 1] += `\u00a0${parts[k]}`;
+      else if (!joined.has(k + 1)) out.push(parts[k]);
+    }
+    parts = out;
   }
   for (let k = 0; k < parts.length; k++) {
     const w = parts[k];

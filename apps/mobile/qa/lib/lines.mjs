@@ -15,16 +15,18 @@
 //                   time of day its second half is (RANGE_NEXT), or after its first time before a bare time ("낮 12:30~ /
 //                   1:30이에요", "9시~ / 10시까지": RANGE_FIRST, DD 1603 C1; "10~ / 20만" stays a cut), and the cut
 //                   ui/Text.tsx makes after a word's "~" where the word is wider than the slot's line ("[2번~] /
-//                   3번이면": the "~" ends a tie; DD 1954 3). Also a number cut at its space after 만 / 억 / 조 from
-//                   the rest of it ("22만 / 4,750건", "3만 / 5천 원"; BIG_END, BIG_NEXT, BIG_SIDE, DD 2226, DD 0023),
-//                   while the two words fit the block
+//                   3번이면": the "~" ends a tie; DD 1954 3), and the break after a "/" ending a short group's tail
+//                   ("50%(현금)/ / 50%(주식)예요.", as "paren" reads groups; DD 1556 3: a bare "/", "11/26", is a cut).
+//                   Also a number cut at its space after 만 / 억 / 조 from the rest of it ("22만 / 4,750건", "3만 / 5천
+//                   원"; BIG_END, BIG_NEXT, BIG_SIDE, DD 2226, DD 0023), while the two words fit the block
 //   url             a word holding a domain ("microsoft.com/devicelogin에", "user@example.com") cut inside, while the
 //                   word fits the block: WebKit breaks after "." and "/" ("microsoft. / com"); ui/Text.tsx ties the word
 //   paren           a short group cut inside or before its "(": "Yahoo(지연 / 시세)", "절상률 / (엔캐리)", "(지연 /
 //                   시세)" (DD 0319 1, DD 0816 1, DD 0612 1–2), from its word's start (back over a nbsp: a rider's) or
-//                   its last "·", or its "(" after a space, to the ")", 12 characters at most (GROUP_MAX), and on to a
-//                   "·" or "/" (taken; DD 0857 3: "8,000엔(내원)/ / 온라인" is no cut), a "(" or a space, 16 in all
-//                   (TAIL_MAX after the 12), while it fits the block;
+//                   its last "·" or a "/" ending another group's tail (DD 1556 2: "MSFT(마이크로)/" | "AAPL(애플)"), or
+//                   its "(" after a space, to the ")", 12 characters at most (GROUP_MAX), and on to a "·" or "/"
+//                   (taken; DD 0857 3: "8,000엔(내원)/ / 온라인" is no cut), a "(" or a space, 16 in all (TAIL_MAX
+//                   after the 12), while it fits the block;
 //                   ui/Text.tsx ties or glues it (a longer one is cut before its "(")
 //   det             a one-syllable determiner standing alone at a line's end, its word opening the next: "한 / 번",
 //                   "새 / 메시지" (ui/Text.tsx ties them forward; the same lists, kept in step by a unit test)
@@ -128,6 +130,16 @@ export function linesInPage(opts = {}) {
   // after it (DD 0612 1)
   const GROUP_MAX = 12;
   const TAIL_MAX = 4;
+  // as ui/Text.tsx's tailSlash (keep the two in step): is s[j - 1] a "/" ending a group's tail, a ")" before it within
+  // TAIL_MAX characters, no space or "(" between
+  const tailSlash = (s, j) => {
+    if (s[j - 1] !== "/") return false;
+    for (let k = j - 2; k >= 0 && j - 2 - k < TAIL_MAX; k--) {
+      if (s[k] === ")") return true;
+      if (/[\s(]/.test(s[k])) return false;
+    }
+    return false;
+  };
   // grapheme clusters (an emoji with a skin tone, a ZWJ family or a flag is one); an emoji is a cluster holding a
   // default-emoji code point, a VS16, a keycap or a regional indicator ("™" alone is text)
   const seg = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("ko", { granularity: "grapheme" }) : null;
@@ -397,12 +409,39 @@ export function linesInPage(opts = {}) {
         off.push(n);
         n += c.ch.length;
       }
+      // short groups, [start, end) in `all`, as ui/Text.tsx's groupStart and groupEnd (keep the two in step): from the
+      // word's start (back over a nbsp), its last "·" or a "/" ending another group's tail, or the "(" after a
+      // space, to the ")" closing it, GROUP_MAX characters at most, and on to a "·" or "/" (taken), a "(" or a space,
+      // GROUP_MAX + TAIL_MAX in all. A "(" right after another is inside that one's group
+      const groups = [];
+      for (let p = all.indexOf("("); p >= 0; p = all.indexOf("(", p + 1)) {
+        if (all[p - 1] === "(") continue;
+        let start = p;
+        // back to a space (not a nbsp), a "·" or a tail's "/", GROUP_MAX at most: a longer word's group runs past
+        // the cap
+        while (start > 0 && p - start < GROUP_MAX && !/[^\S\u00a0]|·/.test(all[start - 1]) && !tailSlash(all, start)) start--;
+        let depth = 0;
+        let end = -1;
+        for (let i = p; i < all.length && i < start + GROUP_MAX; i++) {
+          if (all[i] === "(") depth++;
+          else if (all[i] === ")" && --depth === 0) {
+            end = i + 1;
+            while (end < all.length && end - start <= GROUP_MAX + TAIL_MAX && !/[\s(]/.test(all[end]) && !/[·/]/.test(all[end - 1])) end++;
+            break;
+          }
+        }
+        if (end >= 0 && end - start <= GROUP_MAX + TAIL_MAX) groups.push([start, end]);
+      }
+      // their ends: after a "/" ending a tail, the break ui/Text.tsx makes ("8,000엔(내원)/" | "온라인")
+      const groupEnds = new Set(groups.map(([, e]) => e));
       const DIGIT = /\d/;
       chars.forEach((c, k) => {
         const nx = chars[k + 1];
         if (!nx || c.blank || nx.blank || nx.line === c.line || c.ch === "·" || nx.ch === "(") return;
         const pv = chars[k - 1];
         if (!(DIGIT.test(c.ch) || DIGIT.test(nx.ch) || (/[.,:/–~\-%‰°℃]/.test(c.ch) && pv && DIGIT.test(pv.ch)))) return;
+        // after a "/" ending a short group's tail ("50%(현금)/ / 50%(주식)예요."; DD 1556 3): a break to keep
+        if (c.ch === "/" && groupEnds.has(off[k + 1])) return;
         // a range's break after its dash, "–" or "~", before the time of day its second half is ("오전 11:50– / 오후
         // 1:10에", "오전 11:30~ / 오후 9:30까지"), or after its first time before a bare time ("낮 12:30~ / 1:30이에요",
         // "9시~ / 10시까지"; DD 1603 C1): the break ui/Text.tsx puts there after a range's head
@@ -426,29 +465,11 @@ export function linesInPage(opts = {}) {
         const word = all.slice(from).match(/^\S*/)[0];
         if (URL_IN.test(word) && c.el && widthOf(word, c.el) * sx <= contentWidth - 1) findings.push({ rule: "url", line: `${all.slice(from, off[k + 1])} / ${word.slice(off[k + 1] - from)}` });
       });
-      // a short group cut inside or before its "(" ("Yahoo(지연 / 시세)", "절상률 / (엔캐리)"; DD 0319 1, DD 0612 1–2): as
-      // ui/Text.tsx's groupStart and groupEnd (keep the two in step), from the word's start (back over a nbsp) or its
-      // last "·", or the "(" after a space, to the ")" closing it, GROUP_MAX characters at most, and on to a "·"
-      // (taken), a "(" or a space, GROUP_MAX + TAIL_MAX in all, while it fits the block. A "(" right after another is
-      // inside that one's group
+      // a short group (`groups`) cut inside or before its "(" ("Yahoo(지연 / 시세)", "절상률 / (엔캐리)"; DD 0319 1, DD
+      // 0612 1–2), while it fits the block
       const at = [];
       off.forEach((o, k) => (at[o] = k));
-      for (let p = all.indexOf("("); p >= 0; p = all.indexOf("(", p + 1)) {
-        if (all[p - 1] === "(") continue;
-        let start = p;
-        // back to a space (not a nbsp) or a "·", GROUP_MAX at most: a longer word's group runs past the cap below
-        while (start > 0 && p - start < GROUP_MAX && !/[^\S\u00a0]|·/.test(all[start - 1])) start--;
-        let depth = 0;
-        let end = -1;
-        for (let i = p; i < all.length && i < start + GROUP_MAX; i++) {
-          if (all[i] === "(") depth++;
-          else if (all[i] === ")" && --depth === 0) {
-            end = i + 1;
-            while (end < all.length && end - start <= GROUP_MAX + TAIL_MAX && !/[\s(]/.test(all[end]) && !/[·/]/.test(all[end - 1])) end++;
-            break;
-          }
-        }
-        if (end < 0 || end - start > GROUP_MAX + TAIL_MAX) continue;
+      for (const [start, end] of groups) {
         const ks = [];
         for (let i = start; i < end; i++) if (at[i] !== undefined) ks.push(at[i]);
         const cut = ks.findIndex((k, j) => j > 0 && chars[k].line !== chars[ks[j - 1]].line);

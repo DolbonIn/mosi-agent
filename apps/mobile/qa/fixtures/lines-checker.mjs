@@ -154,7 +154,9 @@ export const CHECKER_CASES = [
   // the piece's tail after the ")": to a space, a "(" or a "·" or "/" (taken), 16 in all (DD 0612 1: "절상률(엔캐리) / 가"
   // and "Yahoo(지연 시세) / 에서" are cut; "KRX(지연)· / B+" not; DD 0857 3: "8,000엔(내원)/ / 온라인" not,
   // "8,000엔(내원) / /온라인" is), a "/" inside it its own ("환율(원/ / 달러)이" is a cut), and its start after the last
-  // "·" ("FRED· / KRX(지연)" is no cut)
+  // "·" ("FRED· / KRX(지연)" is no cut) or after a "/" ending another's tail (DD 1556 2: "MSFT(마이크로)/AAPL / (애플)"
+  // is a cut; a bare "/" is the word's: "TCP/ / IP(인터넷)로" is a cut); and no number cut after such a "/" (DD 1556 3:
+  // "50%(현금)/ / 50%(주식)", while "11/ / 26일" is one)
   ["paren-tail-break", "오늘은 엔화 절상률(엔캐리)<br>가 올랐어요.", ["paren"]],
   ["paren-tail-after-dot", "기준 11월 26일 · KRX(지연)·<br>B+", []],
   ["paren-start-after-dot", "기준 11월 26일 · FRED·<br>KRX(지연) · B+", []],
@@ -164,6 +166,11 @@ export const CHECKER_CASES = [
   ["paren-tail-slash", "처방 8,000엔(내원)/<br>온라인 9,980엔", []],
   ["paren-tail-before-slash", "처방 8,000엔(내원)<br>/온라인 9,980엔", ["paren"]],
   ["paren-slash-inside", "오늘은 환율(원/<br>달러)이 올라요.", ["paren"]],
+  ["paren-after-tail-slash", "비교는 MSFT(마이크로)/AAPL<br>(애플)이에요.", ["paren"]],
+  ["paren-after-bare-slash", "연결은 TCP/<br>IP(인터넷)로 해요.", ["paren"]],
+  ["paren-after-spaced-slash", "값은 (나) 다/<br>라(마)예요.", ["paren"]],
+  ["number-after-tail-slash", "비율은 50%(현금)/<br>50%(주식)예요.", []],
+  ["number-bare-slash", "기준일은 11/<br>26일이에요.", ["number"]],
   // a group after a space from its "(" (DD 0612 2), the break at that space kept, and at the block's start; "((" from
   // the first (the inner "(" starts none); its start back over a nbsp (a rider's: "3만&nbsp;원(약 22달러)" is 12 to its
   // ")", "35만&nbsp;원(약 22달러)" 13); one wider than the block may break anywhere

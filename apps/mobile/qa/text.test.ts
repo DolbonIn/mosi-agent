@@ -95,8 +95,20 @@ describe("Sentences", () => {
     expect(html("모두 3만 원(약)/개 끝")).toBe(`모두 ${t("3만\u00a0원(약)/")}<wbr/>개 끝`);
     expect(html("가격(원)/ 끝")).toBe(`${t("가격(원)/")} 끝`);
     expect(html("환율(원/달러)이 올라요")).toBe(`${t("환율(원/달러)이")} 올라요`);
-    // no cut inside a group held from the word's start ("가(나)/다(라)": the second from "가")
-    expect(html("가(나)/다(라) 끝")).toBe(`${t("가(나)/다(라)")} 끝`);
+    // a group after a "/" ending another's tail starts after it, as after a "·" (DD 1556 2), in a clamp too; a bare "/"
+    // is its word's ("TCP/IP(인터넷)로"). One further than TAIL_MAX past the ")" is no such end: the second group from the
+    // word's start, no cut inside it ("가(나)다라마바/(아)")
+    expect(html("가(나)/다(라)예요.")).toBe(`${t("가(나)/")}<wbr/>${t("다(라)예요.")}`);
+    expect(renderToStaticMarkup(createElement(Sentences, { text: "가(나)/다(라)예요.", clamp: 7 }))).toBe(`${t("가(나)/")}<wbr/>${t("다(라)예요.")}`);
+    expect(html("시간은 9시(오전)/3시(오후)예요.")).toBe(`시간은 ${t("9시(오전)/")}<wbr/>${t("3시(오후)예요.")}`);
+    expect(html("TQQQ(나스닥 3배)/SOXL(반도체 3배)로 사요")).toBe(`${t("TQQQ(나스닥\u00a03배)/")}<wbr/>${t("SOXL(반도체\u00a03배)로")} 사요`);
+    // the group after a joined one starts no further back than the joined one: from "가" here, 12 characters to its ")"
+    // with six 가 (joined), 13 with seven (not)
+    expect(html("가가가가가가( )( ) 끝")).toBe(`${t("가가가가가가(\u00a0)(\u00a0)")} 끝`);
+    expect(html("가가가가가가가( )( ) 끝")).toBe(`${t("가가가가가가가(\u00a0)")}<wbr/>${t("(")} ) 끝`);
+    expect(html("TCP/IP(인터넷)로 가요, 원/달러(USD)예요.")).toBe(`${t("TCP/IP(인터넷)로")} 가요, ${t("원/달러(USD)예요.")}`);
+    expect(html("가(나)다라마바/(아) 끝")).toBe(`${t("가(나)다라마바/(아)")} 끝`);
+    expect(html("가(나)다라마/바(사) 끝")).toBe(`${t("가(나)다라마/")}<wbr/>${t("바(사)")} 끝`); // the ")" TAIL_MAX back
     // three words inside 12 characters are one piece too (DD 0612 D2: the join goes on past a word with no ")")
     expect(html("환율(원 대 달러)이 올라요")).toBe(`${t("환율(원\u00a0대\u00a0달러)이")} 올라요`);
     // a "·" before the piece is cut after as before, and a "(" after its ")" ends it ("(KRX)" a piece of its own)
@@ -1280,6 +1292,13 @@ describe("glued", () => {
     // a "/" ends its tail (taken), a break box after it when a character follows (WebKit drops the break at the span's
     // end: DD 0857 3); one inside it is its own
     expect(g("처방 8,000엔(내원)/온라인 끝")).toBe("처방 [8,000엔(내원)/]|온라인 끝");
+    // the group after it starts there (DD 1556 2), its own run
+    expect(g("MSFT(마이크로)/AAPL(애플)이에요.")).toBe("[MSFT(마이크로)/]|[AAPL(애플)이에요.]");
+    expect(g("비율은 50%(현금)/50%(주식)예요.")).toBe("비율은 [50%(현금)/]|[50%(주식)예요.]");
+    expect(g("시간은 9시(오전)/3시(오후)예요.")).toBe("시간은 [9시(오전)/]|[3시(오후)예요.]");
+    // a "/" whose ")" is past a space or a "(" ends no tail: the word's
+    expect(g("값 (나) 다/라(마)예요.")).toBe("값 [(나)] [다/라(마)예요.]");
+    expect(g("가(나)(다/라(마) 끝")).toBe("[가(나)]|[(다/라(마)] 끝");
     // a group run is 16 characters at most, as any glued run, however narrow ("il(il,il,il)il. ·" 17, 6.07 em; lead P9)
     expect(g("값 il(il,il,il)il. · 끝")).toBe("값 il|[(i]l,il,i[l)i]l. · 끝");
     expect(g("가격(원)/ 끝, 환율(원/달러)이 올라요")).toBe("[가격(원)/] 끝, [환율(원/달러)이] 올라요");

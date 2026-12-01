@@ -1,7 +1,7 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { APP_BOARD, DISCLAIMER, gaugeSvg, gaugeText, SIGNAL_SHAPES, SIGNAL_VIEWBOX, SIGNAL_WORD, UNKNOWN_TEXT, type GaugeKind, type Signal } from "@pickle/quant";
 import type { InvestStageGauge, InvestStageHead, InvestStages } from "@pickle/protocol";
-import { copy, glued } from "./Text";
+import { copy, glued, groupFrom } from "./Text";
 import "./Invest.css";
 
 /**
@@ -115,25 +115,33 @@ export function IvRow({ label, value }: { label: string; value: string | null | 
 }
 
 /** a short bracketed part with the " ·" after it: "(미 동부 10:45) ·" */
-const FOOT_GROUP = /\([^()]{1,24}\)(?: ·)?/;
+const FOOT_GROUP = /\([^()]{1,24}\)(?: ·)?/g;
 
 /**
- * the card's foot line: observed time and source (dates and times kept whole by the app's ties). A bracketed part and
- * the " ·" after it are one box (DD 2224: "미 동부 / 10:45)" at 320, text size 130 %), so a line breaks before "(" or
- * after " · ", never inside it.
+ * the card's foot line: observed time and source (dates and times kept whole by the app's ties). Each bracketed part
+ * and the " ·" after it are one box (DD 2224: "미 동부 / 10:45)" at 320, text size 130 %), so a line breaks before "(" or
+ * after " · ", never inside it. The box holds the word before it where the two are a short group as copy() and the
+ * line checker read one (`groupFrom`: from the word's start, a space or a "·" before it, to the ")" in 12 characters;
+ * DD 1556 1, screens-chat 1600: the box alone broke "Yahoo / (지연 시세)" in the deck card's foot at 320, both engines);
+ * a longer one from its "(" as before ("00:45" | "(미 동부 10:45) ·", DD 2224).
  */
 export function IvFoot({ children }: { children: string }) {
-  const m = FOOT_GROUP.exec(children);
-  if (!m) return <p className="ivfoot">{glued(children)}</p>;
-  const pre = children.slice(0, m.index);
-  const post = children.slice(m.index + m[0].length);
-  return (
-    <p className="ivfoot">
-      {pre && glued(pre)}
-      <span className="ivfoot-tie">{m[0]}</span>
-      {post && glued(post, m[0])}
-    </p>
-  );
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (const m of children.matchAll(FOOT_GROUP)) {
+    const start = groupFrom(children, m.index, children.indexOf(")", m.index));
+    const from = Math.max(start >= 0 ? start : m.index, at);
+    const end = m.index + m[0].length;
+    if (from > at) out.push(<Fragment key={at}>{glued(children.slice(at, from), children.slice(0, at))}</Fragment>);
+    out.push(
+      <span key={from} className="ivfoot-tie">
+        {children.slice(from, end)}
+      </span>,
+    );
+    at = end;
+  }
+  if (at < children.length) out.push(<Fragment key={at}>{glued(children.slice(at), children.slice(0, at))}</Fragment>);
+  return <p className="ivfoot">{out}</p>;
 }
 
 /** the fixed closing sentence (A17 = FA9's first), word for word from @pickle/quant; never written by the model */

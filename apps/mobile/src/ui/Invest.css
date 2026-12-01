@@ -74,7 +74,7 @@
   color: var(--label-2);
   word-break: keep-all;
 }
-/* "(미 동부 10:45) ·" whole: a line breaks before "(" or after " · " (DD 2224) */
+/* "(미 동부 10:45) ·" and "Yahoo(지연 시세) ·" whole: a line breaks before the box or after " · " (DD 2224; IvFoot) */
 .ivfoot-tie {
   display: inline-block;
   white-space: nowrap;

@@ -85,6 +85,29 @@ describe("figures", () => {
     expect(html(createElement(IvFoot, { children: "관측 11월 27일 00:45(미 동부 10:45)" }))).toContain('<span class="ivfoot-tie">(미 동부 10:45)</span>');
     expect(html(createElement(IvFoot, { children: "관측 11월 27일 09:05 · KRX · A" }))).not.toContain("ivfoot-tie");
   });
+  test("a foot's box holds the word before a short group, 12 characters to its \")\" as copy() reads one; every bracketed part has its box (DD 1556 1, screens-chat 1600)", () => {
+    const tie = (s: string) => [...html(createElement(IvFoot, { children: s })).matchAll(/<span class="ivfoot-tie">(.*?)<\/span>/g)].map((m) => m[1]);
+    // "Yahoo / (지연 시세)" in the deck card's foot at 320 (the checker's "paren"): the word in the box
+    expect(tie("기준 11월 27일 08:00 · FRED · Yahoo(지연 시세)")).toEqual(["Yahoo(지연 시세)"]);
+    expect(tie("기준 11월 27일 08:00 · FRED · Yahoo(지연 시세) 외 2곳")).toEqual(["Yahoo(지연 시세)"]);
+    expect(tie("11월 30일 종가 · Yahoo(지연 시세) · B+")).toEqual(["Yahoo(지연 시세) ·"]);
+    expect(tie("한국거래소(KRX) 정보데이터 · A")).toEqual(["한국거래소(KRX)"]);
+    // longer than 12 to its ")": the box from its "(" (DD 2224); a word starts after a "·" as copy()'s group does
+    expect(tie("관측 11월 27일 00:45(미 동부 10:45) · 토스증권 · A")).toEqual(["(미 동부 10:45) ·"]);
+    expect(tie("11월 30일 종가·Yahoo(지연 시세)")).toEqual(["Yahoo(지연 시세)"]);
+    expect(tie("값은 Yahoo1(지연 시세)")).toEqual(["(지연 시세)"]);
+    // the second part too ("Yahoo|(지연 시세)" was glued() text, broken before its "(")
+    const two = "관측 11월 27일 00:45(미 동부 10:45) · Yahoo(지연 시세) · B+";
+    expect(tie(two)).toEqual(["(미 동부 10:45) ·", "Yahoo(지연 시세) ·"]);
+    // a part right after another: its own box, from its "("
+    expect(tie("기준 Ya(지연)(B+) · A")).toEqual(["Ya(지연)", "(B+) ·"]);
+    for (const s of [two, "기준 Ya(지연)(B+) · A", "기준 11월 27일 08:00 · FRED · Yahoo(지연 시세) 외 2곳", "관측 11월 27일 09:05 · KRX · A"])
+      expect(text(html(createElement(IvFoot, { children: s })))).toBe(s);
+    // the text after a box is glued() with what came before it: a word it starts inside counts whole ("한국거래소(KRX)
+    // 정보데이터" and " ·" are past a glued run's 16, so the " ·" stays plain), between boxes as after the last
+    for (const s of ["한국거래소(KRX)정보데이터 · A", "한국거래소(KRX)정보데이터 · Yahoo(지연 시세)"])
+      expect(html(createElement(IvFoot, { children: s }))).not.toContain('<span class="t-glue"> ·</span>');
+  });
   test("signal colours ride on the mark and the label only: no bare [data-signal] selector (DD 2224)", () => {
     const css = readFileSync(join(import.meta.dir, "../src/ui/Invest.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     const sels = css.split("{").slice(0, -1).flatMap((b) => b.slice(b.lastIndexOf("}") + 1).split(",")).map((x) => x.trim());
