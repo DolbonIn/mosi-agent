@@ -164,8 +164,10 @@ export function ApprovalCard({ card, threadId, tools, interactive }: { card: App
             <Avatar spec={face} size={24} />
             {/* the words the agent will say, glued as a reply's words are (ui/Text.tsx › glued()): a time of day stays
                 together ("내일 오후 / 3시에" at 430 in both engines, MF 1209), and so do a quote and its first letter, a
-                closing quote and the word it closes, a number and its marks */}
-            <p className="appr-script">{glued(`“${call.message}”`)}</p>
+                closing quote and the word it closes, a number and its marks, a number and its unit. t-copy (pretty)
+                keeps a lone last word ("될까요?”") off the last line; it waited until glued() kept a number and its
+                unit together, or pretty's rebalancing broke "5천 / 원)를" (DD 1305, 1603) */}
+            <p className="appr-script t-copy">{glued(`“${call.message}”`)}</p>
           </div>
           <p className="appr-sub t-copy">{copy(ONE_WAY)}</p>
         </div>

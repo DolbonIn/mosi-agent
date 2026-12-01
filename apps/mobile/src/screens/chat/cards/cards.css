@@ -373,7 +373,11 @@ a.res-link:active {
   flex: none;
   margin-top: 2px;
 }
+/* flex: 1, so the script always has the row's width, short or not. Shrink-wrapped, a script whose lines the model broke
+   (pre-wrap) is as wide as its widest line, and WebKit's pretty (t-copy) then breaks that line although it fits: "안녕하세요,
+   하늘 님 / 대신 연락드렸어요." with "\n" after it, at every card width in WebKit (Chrome never) */
 .appr-script {
+  flex: 1;
   min-width: 0;
   font-size: var(--t-callout);
   line-height: 1.55;
