@@ -238,7 +238,8 @@ function marketPart(core: Core, userId: string, src: Sources): MarketPart | null
   put("hy_from_low", cf("A1").fromLow, "hy", { format: "pp", digits: 2 });
   put("spx", cf("A3").close, "spx", { format: "index", digits: 2 });
   put("spx_ma200", cf("A3").ma200, "spx", { format: "index", digits: 2, of: "spx" });
-  put("spx_ma50", cf("D3").ma50, "spx", { format: "index", digits: 2 });
+  // 3c-4a (agent-runtime 0831 4): the 50-day line is the index's line, as its 200-day line is (B2-pair, B2-mixed, B2-relation)
+  put("spx_ma50", cf("D3").ma50, "spx", { format: "index", digits: 2, of: "spx" });
   put("spx_dev200", cf("D3").dev200, "spx", { format: "pct", digits: 2 });
   put("core_cpi_mom", cf("A4").mom, "coreCpiMoM", { format: "rate", digits: 1 });
   put("ust10y", cf("A5").dgs10, "dgs10", { format: "rate", digits: 2 });
@@ -251,7 +252,8 @@ function marketPart(core: Core, userId: string, src: Sources): MarketPart | null
   put("nfci", cf("D5").nfci, "nfci", { format: "index", digits: 2 });
   put("breadth", cf("R4").breadth, "breadth200", { format: "rate", digits: 1 });
   put("ust2y", cf("R5").dgs2, "dgs2", { format: "rate", digits: 2 });
-  put("fed_upper", cf("R5").fedUpper, "fedUpper", { format: "rate", digits: 2 });
+  // DD 0905 3: the upper bound is the line 2년물 is read against (core 2: 2년물 − 기준금리 상단), as a threshold is its reading's
+  put("fed_upper", cf("R5").fedUpper, "fedUpper", { format: "rate", digits: 2, of: "ust2y" });
   const r6 = cf("R6");
   if (isNum(r6.foreignBuyRun) && r6.foreignBuyRun > 0) put("foreign_buy_run", r6.foreignBuyRun, "foreignKospi", { format: "count", unit: "거래일" });
   if (isNum(r6.foreignSellRun) && r6.foreignSellRun > 0) put("foreign_sell_run", r6.foreignSellRun, "foreignKospi", { format: "count", unit: "거래일" });

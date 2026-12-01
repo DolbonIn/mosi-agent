@@ -31,7 +31,7 @@ import {
   type DeckMenu,
 } from "../src/deck/job.ts";
 import type { DeckData, DeckFigure, DeckSpec, IfThenSlide, RisksSlide, ScenariosSlide } from "../src/deck/types.ts";
-import { N3_NAME_MAX, relationFaults, rowTokens, validateDeck, voiceEnd } from "../src/deck/validate.ts";
+import { lineTail, N3_NAME_MAX, relationFaults, rowTokens, stateFaults, validateDeck, voiceEnd } from "../src/deck/validate.ts";
 import { Db } from "../src/db/index.ts";
 import { MIGRATIONS } from "../src/db/schema.ts";
 import * as idb from "../src/invest/db.ts";
@@ -1133,7 +1133,8 @@ describe("real-2's fixes: the person's name, a stage said twice, the numbers3 la
     // this world has no breadth and no capex count: those two lines pair with nothing
     expect([has.has("breadth"), has.has("capex_below20")]).toEqual([false, false]);
     expect(ths.filter((f) => !f.of).map((f) => f.id)).toEqual(["breadth_th", "capex_th"]);
-    expect(m.figures.filter((f) => f.of && f.role !== "threshold").map((f) => [f.id, f.of])).toEqual([["spx_ma200", "spx"], ["kospi_ma200", "kospi"]]);
+    // 3c-4a (agent-runtime 0831 4): the 50-day line is the index's line too
+    expect(m.figures.filter((f) => f.of && f.role !== "threshold").map((f) => [f.id, f.of])).toEqual([["spx_ma200", "spx"], ["spx_ma50", "spx"], ["kospi_ma200", "kospi"], ["fed_upper", "ust2y"]]);
   });
 
   test("DD 1455, team-lead 1456: a gauges slide names only rows it draws (a range spread out); B2-word catches 탈출 단계는 {escape_label}", async () => {
@@ -1449,6 +1450,175 @@ describe("deck-3c-2a: the relation words in every condition form, never a past o
     (spec.slides[14] as ScenariosSlide).cols[0]!.triggers[0] = "S&P500이 {spx_ma200} 위를 유지";
     expect(validateDeck(spec, data).filter((f) => f.rule === "B2-relation").map((f) => `${f.n} ${f.what}`)).toEqual([
       '15 cols[0].triggers[0]: {spx}는 지금 {spx_ma200} 아래라서 "위를 유지"는 맞지 않아요. 올라오는 쪽으로 써요',
+    ]);
+  });
+});
+
+/** deck-3c-4a: relFigures with the menu's names, and the 50-day line as the index's (3c-4a 4) */
+const stateFigures = (vals: Record<string, number>): Record<string, DeckFigure> => {
+  const F = relFigures(vals);
+  for (const [id, f] of Object.entries(F)) {
+    if (!f.name && FIGURE_NAMES[id]) f.name = FIGURE_NAMES[id];
+    if (id === "spx_ma50") f.of = "spx";
+    // DD 0905 3: the upper bound is 2년물's line; both are rates, as the menu writes them
+    if (id === "fed_upper") f.of = "ust2y";
+    if (id === "fed_upper" || id === "ust2y") Object.assign(f, { format: "rate", digits: 2 });
+  }
+  return F;
+};
+/** real-8's values (the synthetic world's, 2026-11-27) */
+const REAL8 = { spx: 5906, spx_ma200: 5607.5, spx_ma50: 5832.5, spx_dev200: 5.32, kospi: 2500, kospi_ma200: 2550.38, vix: 20, vix_th: 25, vix_severe_th: 30, hy: 3.6, hy_th: 3.5, hy_severe_th: 4 };
+
+describe("deck-3c-4a: the summary's states against the values (team-lead 1928, 0832 4)", () => {
+  test("real-8's 50일선 아래 goes back with the side it is on and both values as the menu writes them; real-5..8's right states pass", () => {
+    const F = stateFigures(REAL8);
+    expect(stateFaults("summary[1]", "S&P500은 200일선 위 {spx_dev200}지만 50일선 아래예요", F)).toEqual([
+      'summary[1]: "아래예요"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)',
+    ]);
+    for (const line of [
+      "S&P500은 {spx_ma200} 위에 있어 추세는 유지되고 있어요",
+      "S&P500은 {spx}로 200일선을 웃돌아요",
+      "하이일드 스프레드는 {hy}로 악화 신호 기준을 넘겼어요",
+      "{escape_label} 국면이에요. VIX는 {vix}로 기준 아래예요",
+      "코스피는 {kospi}로 200일선 아래예요",
+      // 기준 is either hy line's: right against one, it passes
+      "하이일드 스프레드는 {hy}로 기준을 넘어섰어요",
+      "신용 스프레드는 {hy}로 기준선을 살짝 넘었어요",
+    ])
+      expect([line, stateFaults("summary[0]", line, F)]).toEqual([line, []]);
+  });
+
+  test("a state goes with the nearest line named before it, the line by its id or its own words after its reading; wrong against every line its words may mean, it goes back", () => {
+    const F = stateFigures(REAL8);
+    expect(stateFaults("summary[0]", "{spx}가 {spx_ma50} 아래예요", F)).toEqual(['summary[0]: "아래예요"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)']);
+    expect(stateFaults("summary[0]", "코스피는 200일선 위예요", F)).toEqual(['summary[0]: "위예요"는 맞지 않아요. 코스피는 200일선 아래예요(2,500.00 < 2,550.38)']);
+    // two readings' 200일선: each the reading named nearest before it
+    expect(stateFaults("summary[0]", "S&P500은 200일선 위, 코스피는 200일선 위예요", F)).toEqual(['summary[0]: "위예요"는 맞지 않아요. 코스피는 200일선 아래예요(2,500.00 < 2,550.38)']);
+    expect(stateFaults("summary[0]", "S&P500은 200일선 위, 코스피는 200일선 아래예요", F)).toEqual([]);
+    // 기준 wrong against both VIX lines: the nearer one is said
+    expect(stateFaults("summary[0]", "VIX는 {vix}로 기준 위예요", F)).toEqual(['summary[0]: "위예요"는 맞지 않아요. VIX는 악화 신호 기준 아래예요(20.00 < 25)']);
+    expect(stateFaults("summary[0]", "VIX는 {vix}로 기준선을 넘었어요", F)).toEqual(['summary[0]: "넘었어요"는 맞지 않아요. VIX는 악화 신호 기준 아래예요(20.00 < 25)']);
+    // past both: the nearer, the 심각 line
+    expect(stateFaults("summary[0]", "VIX는 {vix}로 기준 아래예요", stateFigures({ ...REAL8, vix: 35 }))).toEqual(['summary[0]: "아래예요"는 맞지 않아요. VIX는 심각 신호 기준 위예요(35.00 > 30)']);
+    // two lines before a state: the last named
+    expect(stateFaults("summary[0]", "S&P500은 200일선을 지나 50일선 아래예요", F)).toEqual(['summary[0]: "아래예요"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)']);
+    // one line, an above word and a below word: where it moved, not where it is (DD 1030-b F2)
+    expect(stateFaults("summary[0]", "S&P500은 50일선 위에서 내려왔어요", F)).toEqual([]);
+    // one below word alone is read (lead 1036 W19)
+    expect(stateFaults("summary[0]", "S&P500은 50일선 밑으로 내려왔어요", F)).toEqual(['summary[0]: "내려왔어요"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)']);
+    // a line's own word with 선 and 이/은 is no other subject (lead X6); an id is its line whoever is named before (lead X14)
+    expect(stateFaults("summary[0]", "VIX는 기준선이 25인데 악화 신호 기준 위예요", F)).toEqual(['summary[0]: "위예요"는 맞지 않아요. VIX는 악화 신호 기준 아래예요(20.00 < 25)']);
+    expect(stateFaults("summary[0]", "지금은 {spx_ma50} 아래예요", F)).toEqual(['summary[0]: "아래예요"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)']);
+    // a line's words with no reading of theirs named are no line's; a state with no line before it is not judged
+    expect(stateFaults("summary[0]", "50일선 아래예요", F)).toEqual([]);
+    expect(stateFaults("summary[0]", "아래예요, S&P500 50일선", F)).toEqual([]);
+  });
+
+  test("conditions are relationFaults' (넘으면, 아래로 내려가면), a side word only at a word's head, and with ids only the words go unread", () => {
+    const F = stateFigures(REAL8);
+    for (const line of ["S&P500이 50일선 아래로 내려가면 줄여요", "VIX가 {vix_th}를 넘으면 조심해요", "코스피가 200일선 위로 오르면 다시 봐요", "S&P500은 50일선 근처지만 위험은 낮아요", "코스피는 200일선 부근이고 거래 순위는 상위예요"])
+      expect([line, stateFaults("summary[0]", line, F)]).toEqual([line, []]);
+    expect(stateFaults("summary[0]", "S&P500은 200일선 위 {spx_dev200}지만 50일선 아래예요", F, false)).toEqual([]);
+    expect(stateFaults("summary[0]", "{spx}가 {spx_ma50} 아래예요", F, false)).toEqual(['summary[0]: "아래예요"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)']);
+    // a line in another unit than its reading is not judged (as relationFaults)
+    expect(stateFaults("summary[0]", "{spx}가 {spx_ma50} 아래예요", { ...F, spx_ma50: { ...F.spx_ma50!, unit: "%" } })).toEqual([]);
+  });
+
+  test("2년물 against 기준금리 상단 (DD 0905 3-3): its condition and its summary state, with 2년물 under the line and over it", () => {
+    const under = stateFigures({ ust2y: 3.96, fed_upper: 4.25 });
+    const over = stateFigures({ ust2y: 4.5, fed_upper: 4.25 });
+    const up = "2년물 금리가 {fed_upper} 위로 올라서면";
+    const down = "2년물 금리가 {fed_upper} 아래로 내려가면";
+    const state = "2년물 금리는 {ust2y}로 기준금리 상단 아래예요";
+    expect([relationFaults("rows[0].if", up, "ust2y", "fed_upper", under, false), relationFaults("rows[0].if", down, "ust2y", "fed_upper", over, false), stateFaults("summary[0]", state, under)]).toEqual([[], [], []]);
+    expect(relationFaults("rows[0].if", down, "ust2y", "fed_upper", under, false)).toEqual(['rows[0].if: {ust2y}는 이미 {fed_upper} 아래라서 "아래로 내려가면"은 맞지 않아요. 올라오는 쪽으로 써요']);
+    expect(relationFaults("rows[0].if", up, "ust2y", "fed_upper", over, false)).toEqual(['rows[0].if: {ust2y}는 이미 {fed_upper} 위라서 "위로 올라서면"은 맞지 않아요. 내려오는 쪽으로 써요']);
+    expect(stateFaults("summary[0]", state, over)).toEqual(['summary[0]: "아래예요"는 맞지 않아요. 2년물 금리는 기준금리 상단 위예요(4.50% > 4.25%)']);
+  });
+
+  test("DD 1030-b: another subject between (F1), a move (F2) and a state said not to be (F3) go unread; the what quotes the state's words whole (F4)", () => {
+    const F = stateFigures({ ...REAL8, ust2y: 3.96, fed_upper: 4.25, tqqq_close: 80, tqqq_stop: 60 });
+    Object.assign(F.tqqq_close!, { name: "TQQQ 종가", format: "usd" });
+    Object.assign(F.tqqq_stop!, { name: "TQQQ 손절" });
+    for (const line of [
+      // F1: another figure's name with 은/는/이/가, or a sentence's end, between the reading and the line's words
+      "S&P500과 달리 코스피는 50일선 아래예요",
+      "S&P500은 200일선 위예요. SOXL은 50일선 아래예요",
+      "S&P500은 200일선 위예요. 반도체 ETF 쪽만 50일선 아래예요",
+      "S&P500은 강하지만 TQQQ는 50일선 아래예요",
+      // F2: where it moved from and to
+      "코스피는 200일선 위에서 내려왔어요",
+      "S&P500은 50일선 아래에서 반등해 올라섰어요",
+      "코스피는 200일선 위로 올라섰다가 내려왔어요",
+      // F3: in the state's words or the word after; 못 or 안 just before
+      "코스피는 200일선 위에 있지 않아요",
+      "코스피는 200일선을 아직 못 넘었어요",
+      // 위아래 is no side (a side word at a word's head), 기준금리 no 기준 (a line's words end where a word does)
+      "S&P500은 50일선 위아래에서 오가요",
+      "S&P500은 50일선 위아래예요",
+      "VIX는 기준금리 위예요",
+      // 기준 with no reading of its said is no line, so 50일선's words run to the end: both sides
+      "S&P500은 50일선 아래에서 기준 위로 올라섰어요",
+    ])
+      expect([line, stateFaults("summary[0]", line, F)]).toEqual([line, []]);
+    const spx50 = '"아래예요"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)';
+    const kospi200 = "코스피는 200일선 아래예요(2,500.00 < 2,550.38)";
+    for (const [line, what] of [
+      ["S&P500과 코스피는 200일선 위예요", `"위예요"는 맞지 않아요. ${kospi200}`],
+      // two readings with no other subject between: the one named nearest before
+      ["S&P500과 코스피 모두 200일선 위예요", `"위예요"는 맞지 않아요. ${kospi200}`],
+      // one line, two states on one side: the first is read, once
+      ["코스피는 200일선을 넘었고 그 위에 있어요", `"넘었고"는 맞지 않아요. ${kospi200}`],
+      // the word glued to the reading's name is its own, not another subject
+      ["코스피지수는 200일선 위예요", `"위예요"는 맞지 않아요. ${kospi200}`],
+      ["코스피는 200일선을 넘겼어요", `"넘겼어요"는 맞지 않아요. ${kospi200}`],
+      ["2년물 금리는 기준금리 상단을 웃돌아요", '"웃돌아요"는 맞지 않아요. 2년물 금리는 기준금리 상단 아래예요(3.96% < 4.25%)'],
+      ["VIX는 악화 신호 기준 위예요", '"위예요"는 맞지 않아요. VIX는 악화 신호 기준 아래예요(20.00 < 25)'],
+      ["TQQQ 종가는 손절 아래예요", '"아래예요"는 맞지 않아요. TQQQ 종가는 손절 위예요($80.00 > $60.00)'],
+      // a line's words with 이 are no other subject; a decimal's point is no sentence's end
+      ["S&P500은 200일선이 {spx_ma200}이고 50일선 아래예요", spx50],
+      ["S&P500은 1.3% 올라 50일선 아래예요", spx50],
+      // F4: the state's words whole
+      ["코스피는 200일선 위에 있어요", `"위에 있어요"는 맞지 않아요. ${kospi200}`],
+      ["코스피는 200일선 위로 올라섰어요", `"올라섰어요"는 맞지 않아요. ${kospi200}`],
+    ] as const)
+      expect([line, stateFaults("summary[0]", line, F)]).toEqual([line, [`summary[0]: ${what}`]]);
+    // F2 runs to the next line's words: each line its own side, both wrong here
+    expect(stateFaults("summary[0]", "S&P500은 50일선 아래, 코스피는 200일선 위예요", F)).toEqual([
+      'summary[0]: "아래"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)',
+      `summary[0]: "위예요"는 맞지 않아요. ${kospi200}`,
+    ]);
+  });
+
+  test("a line's own words (DD 0041 2 B): its name less the words it shares at the head with its reading's", () => {
+    const F: Record<string, DeckFigure> = {
+      tqqq_close: { value: 50, format: "usd", name: "TQQQ 종가", asOf: "", source: "" },
+      tqqq_stop: { value: 40, format: "usd", name: "TQQQ 손절", of: "tqqq_close", asOf: "", source: "" },
+      core_cpi_mom: { value: 0.3, format: "rate", name: "근원 CPI 전월 대비", asOf: "", source: "" },
+      core_cpi_th: { value: 0.3, format: "rate", name: "근원 CPI 악화 신호 기준", role: "threshold", of: "core_cpi_mom", asOf: "", source: "" },
+      hy_from_low: { value: 1, format: "pp", name: "하이일드 스프레드 6개월 최저 대비", asOf: "", source: "" },
+      hy_widen_th: { value: 1, format: "pp", name: "6개월 최저 대비 악화 신호 기준", role: "threshold", of: "hy_from_low", asOf: "", source: "" },
+      capex_th: { value: 1, format: "rate", name: "내년 설비투자 증가율 기준", role: "threshold", asOf: "", source: "" },
+      spx: { value: 1, format: "index", name: "S&P500", asOf: "", source: "" },
+      spx_all: { value: 1, format: "index", name: "S&P500", of: "spx", asOf: "", source: "" },
+    };
+    expect(["tqqq_stop", "core_cpi_th", "hy_widen_th", "capex_th", "spx_all", "tqqq_close"].map((id) => lineTail(id, F))).toEqual(["손절", "악화 신호 기준", "6개월 최저 대비 악화 신호 기준", "", "", ""]);
+  });
+
+  test("in a deck: a summary line's wrong state is B2-relation's, at the summary (no slide)", async () => {
+    const w = await world();
+    const a = await w.person("alice");
+    await judge(w);
+    const snap = await deckSnapshot(w.h.app.core, a.id, "daily", undefined, w.h.app.core.now());
+    if (!snap.ok) throw new Error("no snapshot");
+    const data = snap.snap.data;
+    data.figures.spx!.value = 5906;
+    data.figures.spx_ma50!.value = 5832.5;
+    expect(data.figures.spx_ma50!.of).toBe("spx");
+    const spec = dailySpec();
+    spec.summary[1] = "S&P500은 {spx}로 50일선 아래예요";
+    expect(validateDeck(spec, data).filter((f) => f.rule === "B2-relation").map((f) => [f.n ?? null, f.what])).toEqual([
+      [null, 'summary[1]: "아래예요"는 맞지 않아요. S&P500은 50일선 위예요(5,906.00 > 5,832.50)'],
     ]);
   });
 });

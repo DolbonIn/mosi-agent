@@ -1367,7 +1367,7 @@ describe("deck-3c-3a: what the server writes — 건 in 만, the snapshot's own 
 // ---- deck-3c-3b: the model's table rules and the same note (DD 2208 K1, K5, 이름 칸, 한 줄의 짝; DD 1455 값 칸)
 
 describe("deck-3c-3b: what a table's rows may hold, and a note said once (DD 2208; DD 1455)", () => {
-  const NEW = ["B2-same", "B2-said", "B2-name", "B2-pair", "B2-mixed"];
+  const NEW = ["B2-same", "B2-said", "B2-name", "B2-pair", "B2-mixed", "B2-column"];
   /** sample a with named figures as the real menu names them (the samples' figures mostly have none) and a few more */
   const named = () => {
     const { spec, data } = deckFixture("a");
@@ -1389,6 +1389,21 @@ describe("deck-3c-3b: what a table's rows may hold, and a note said once (DD 220
     put("spx_dev200", "S&P500 200일선 대비");
     put("spx_dev_th", "S&P500 200일선 대비 심각 기준", { role: "threshold", of: "spx_dev200" });
     put("capex_th", "내년 설비투자 증가율 기준", { role: "threshold" });
+    // a line with no name (DD 0041 Y4): an empty name begins every reading's and is none's
+    put("ust10y_line", "", { role: "threshold", of: "ust10y" });
+    put("kospi", "코스피");
+    put("kospi_ma200", "코스피 200일선", { of: "kospi" });
+    put("soxl_close", "SOXL 종가");
+    put("soxl_stop", "SOXL 손절", { of: "soxl_close" });
+    put("breadth_th", "S&P500 시장 폭 기준", { role: "threshold" });
+    put("hy_from_low", "하이일드 스프레드 6개월 최저 대비");
+    put("hy_widen_th", "6개월 최저 대비 악화 신호 기준", { role: "threshold", of: "hy_from_low" });
+    put("kospi_ma50", "코스피 50일선", { of: "kospi" });
+    put("spx_ma20", "S&P500 20일선", { of: "spx" });
+    put("kospi_ma120", "코스피 120일선", { of: "kospi" });
+    put("yen_1m", "엔화 절상률(엔캐리)");
+    put("ust2y", "2년물 금리");
+    put("fed_upper", "기준금리 상단", { of: "ust2y" });
     const at = spec.slides.findIndex((x) => x?.kind === "table");
     return { spec, data: d, at };
   };
@@ -1466,6 +1481,8 @@ describe("deck-3c-3b: what a table's rows may hold, and a note said once (DD 220
       { a: "VIX", b: "{vix}", c: "{vix_th}" },
       { a: "하이일드", b: "{hy}", c: "{hy_th}" },
       { a: "미국10년물", b: "{ust10y}", c: "" },
+      // a part not at the name's head (DD 0041 Y1; DD 2208: in the name)
+      { a: "10년물 금리", b: "{ust10y}", c: "" },
       { a: "근원 CPI 전월 대비", b: "", c: "{core_cpi_th}" },
       { a: "근원 CPI 악화 신호", b: "", c: "{core_cpi_th}" },
       { a: "", b: "{vix}", c: "" },
@@ -1494,29 +1511,95 @@ describe("deck-3c-3b: what a table's rows may hold, and a note said once (DD 220
       { a: "S&P500 200일선 대비", b: "{spx_dev200}", c: "{spx_ma200}" },
       { a: "하이일드 스프레드", b: "{hy}", c: "{hy_th}" },
       { a: "VIX", b: "", c: "{vix_th}" },
-      { a: "VIX", b: "{vix_th}", c: "{vix_severe_th}" },
       { a: "VIX", b: "{tqqq_close} · {vix}", c: "{vix_th}" },
     ])).toEqual([]);
+    // one figure's two lines, alone in their table (beside readings in b they would be B2-column's)
+    expect(got([{ a: "VIX", b: "{vix_th}", c: "{vix_severe_th}" }])).toEqual([]);
     expect(got([
       { a: "미국 10년물", b: "{ust10y}", c: "{hy_th}" },
       { a: "S&P500", b: "{spx_ma200}", c: "{spx_dev_th}" },
       { a: "TQQQ", b: "{tqqq_close}", c: "{spx_ma200}" },
       { a: "VIX", b: "{capex_th}", c: "{vix_th}" },
       { a: "S&P500", b: "{spx}", c: "{spx_dev_th}" },
-    ])).toEqual([
+      // capex_th among b's readings is B2-column's (its own test); the pair rule alone here
+    ]).filter((x) => !x.includes("B2-column"))).toEqual([
       `${n()} B2-pair rows[0]: {hy_th}는 {hy}의 선인데 이 행 값은 {ust10y}예요. 같은 지표의 선을 써요`,
-      `${n()} B2-pair rows[1]: {spx_ma200}는 {spx}의 선인데 {spx_dev_th}는 {spx_dev200}의 선이에요. 한 행에는 한 지표의 선만 써요`,
+      `${n()} B2-pair rows[1]: {spx_ma200}는 {spx}의 선인데 {spx_dev_th}는 {spx_dev200}의 선이에요. 한 행에는 한 지표의 선이나, 이름 끝이 같은 선(200일선끼리)만 써요`,
       `${n()} B2-pair rows[2]: {spx_ma200}는 {spx}의 선인데 이 행 값은 {tqqq_close}예요. 같은 지표의 선을 써요`,
-      `${n()} B2-pair rows[3]: {capex_th}는 짝 지표가 없는 선인데 {vix_th}는 {vix}의 선이에요. 한 행에는 한 지표의 선만 써요`,
+      `${n()} B2-pair rows[3]: {capex_th}는 짝 지표가 없는 선인데 {vix_th}는 {vix}의 선이에요. 한 행에는 한 지표의 선이나, 이름 끝이 같은 선(200일선끼리)만 써요`,
       // the line's name holds the reading's, but does not begin it: another figure's line
       `${n()} B2-pair rows[4]: {spx_dev_th}는 {spx_dev200}의 선인데 이 행 값은 {spx}예요. 같은 지표의 선을 써요`,
     ]);
     // a line with no reading alone in its row is its own
     expect(got([{ a: "내년 설비투자 증가율", b: "", c: "{capex_th}" }])).toEqual([]);
+    // lines of several figures, one kind (DD 0041 2): each line's own words after its reading's name the same, a stop's
+    // 손절 too (TQQQ 손절 of TQQQ 종가); other words, or a line with no reading, go back as before
+    expect(got([
+      { a: "200일선", b: "{spx_ma200}", c: "{kospi_ma200}" },
+      { a: "악화 기준", b: "{vix_th}", c: "{hy_th}" },
+      { a: "손절", b: "{tqqq_stop}", c: "{soxl_stop}" },
+      // one line's words end the other's at a word's boundary (DD 0905 2)
+      { a: "악화 신호 기준", b: "{core_cpi_th}", c: "{hy_widen_th}" },
+    ])).toEqual([]);
+    // 200일선 and 50일선 (DD 0905 2); 120일선 ends in the letters of 20일선, not in a word of it
+    expect(got([{ a: "S&P500", b: "{spx_ma200}", c: "{kospi_ma50}" }, { a: "S&P500", b: "{spx_ma20}", c: "{kospi_ma120}" }])).toEqual([
+      `${n()} B2-pair rows[0]: {spx_ma200}는 {spx}의 선인데 {kospi_ma50}는 {kospi}의 선이에요. 한 행에는 한 지표의 선이나, 이름 끝이 같은 선(200일선끼리)만 써요`,
+      `${n()} B2-pair rows[1]: {spx_ma20}는 {spx}의 선인데 {kospi_ma120}는 {kospi}의 선이에요. 한 행에는 한 지표의 선이나, 이름 끝이 같은 선(200일선끼리)만 써요`,
+    ]);
+    expect(got([
+      { a: "기준", b: "{vix_th}", c: "{tqqq_stop}" },
+      { a: "기준", b: "{capex_th}", c: "{breadth_th}" },
+    ])).toEqual([
+      `${n()} B2-pair rows[0]: {vix_th}는 {vix}의 선인데 {tqqq_stop}는 {tqqq_close}의 선이에요. 한 행에는 한 지표의 선이나, 이름 끝이 같은 선(200일선끼리)만 써요`,
+      `${n()} B2-pair rows[1]: {capex_th}는 짝 지표가 없는 선인데 {breadth_th}는 짝 지표가 없는 선이에요. 한 행에는 한 지표의 선이나, 이름 끝이 같은 선(200일선끼리)만 써요`,
+    ]);
+    // a line with no name is no reading's by the name (DD 0041 Y4)
+    expect(got([{ a: "VIX", b: "{vix}", c: "{ust10y_line}" }])).toEqual([`${n()} B2-pair rows[0]: {ust10y_line}는 {ust10y}의 선인데 이 행 값은 {vix}예요. 같은 지표의 선을 써요`]);
   });
 
-  test("a cell holds readings or lines, never both; one column may hold both in different rows (agent-runtime 2300)", () => {
+  test("an appendix's rows are held as a table's: the same rows give the same fails (DD 0041 Y2)", () => {
+    const rows = [
+      { a: "미국 10년물", b: "{ust10y}", c: "{hy_th}" },
+      { a: "변동성", b: "{vix}", c: "{vix_th}" },
+      { a: "S&P500", b: "{spx} · {spx_ma200}", c: "" },
+    ];
+    const asTable = got(rows);
+    expect(asTable.map((x) => x.split(" ")[1])).toEqual(["B2-pair", "B2-name", "B2-mixed"]);
+    const toAppendix = (sp: DeckSpec) => {
+      const i = sp.slides.findIndex((x) => x?.kind === "table");
+      sp.slides[i] = { ...(sp.slides[i] as TableSlide), kind: "appendix" } as never;
+    };
+    expect(got(rows, cols3, toAppendix)).toEqual(asTable);
+  });
+
+  test("a cell holds readings or lines, never both, the name column's too (DD 0041 3); one column may hold both in different rows (agent-runtime 2300)", () => {
     expect(got([{ a: "S&P500", b: "{spx} · {spx_ma200}", c: "" }])).toEqual([`${n()} B2-mixed rows[0].b: 한 칸에 값({spx})과 선({spx_ma200})이 함께 있어요. 값과 선은 다른 칸에 써요`]);
+    expect(got([{ a: "{spx} · {spx_ma200}", b: "", c: "" }])).toEqual([`${n()} B2-mixed rows[0].a: 한 칸에 값({spx})과 선({spx_ma200})이 함께 있어요. 값과 선은 다른 칸에 써요`]);
     expect(got([{ a: "S&P500", b: "{spx}", c: "" }, { a: "S&P500 200일선", b: "{spx_ma200}", c: "" }])).toEqual([]);
+  });
+
+  test("a column holds thresholds or readings, never both; a figure's line (of, no role) sits in any column (DD 2320-b, 2336, 0041, 0905 3)", () => {
+    const cols2 = [{ key: "a", label: "항목" }, { key: "b", label: "기준" }];
+    // real-6 25장: a reading among thresholds goes back
+    expect(got([
+      { a: "S&P500 시장 폭", b: "{breadth_th}" },
+      { a: "내년 설비투자 증가율", b: "{capex_th}" },
+      { a: "엔화 절상률", b: "{yen_1m}" },
+    ], cols2)).toEqual([`${n()} B2-column rows[2].b: {yen_1m}는 잰 값인데, 이 열의 다른 칸은 기준이에요. 한 열에는 한 갈래만 써요`]);
+    // one each: the reading goes back; a threshold among readings goes back
+    expect(got([{ a: "VIX", b: "{vix}", c: "{vix_th}" }, { a: "엔화", b: "", c: "{yen_1m}" }])).toEqual([`${n()} B2-column rows[1].c: {yen_1m}는 잰 값인데, 이 열의 다른 칸은 기준이에요. 한 열에는 한 갈래만 써요`]);
+    expect(got([{ a: "VIX", b: "{vix}", c: "" }, { a: "하이일드", b: "{hy}", c: "" }, { a: "VIX", b: "{vix_th}", c: "" }])).toEqual([`${n()} B2-column rows[2].b: {vix_th}는 기준인데, 이 열의 다른 칸은 잰 값이에요. 한 열에는 한 갈래만 써요`]);
+    // a figure's line beside thresholds, and beside readings: 200일선, 손절, 기준금리 상단 (real-5, real-8)
+    expect(got([
+      { a: "S&P500", b: "{spx}", c: "{spx_ma200}" },
+      { a: "VIX", b: "{vix}", c: "{vix_th}" },
+      { a: "2년물 금리", b: "{ust2y}", c: "기준금리 상단 {fed_upper}" },
+      { a: "TQQQ", b: "{tqqq_stop}", c: "{hy_th}" },
+    ]).filter((x) => x.includes("B2-column"))).toEqual([]);
+    // a threshold beside a figure's line in one cell (lines both, no mixed cell) still counts in its column
+    expect(got([{ a: "VIX", b: "{vix}", c: "" }, { a: "VIX", b: "{vix_th} · {spx_ma200}", c: "" }]).filter((x) => x.includes("B2-column"))).toEqual([`${n()} B2-column rows[0].b: {vix}는 잰 값인데, 이 열의 다른 칸은 기준이에요. 한 열에는 한 갈래만 써요`]);
+    // a mixed cell is B2-mixed's alone; the name column is not read
+    expect(got([{ a: "VIX", b: "{vix} · {vix_th}", c: "" }, { a: "하이일드", b: "{hy}", c: "" }])).toEqual([`${n()} B2-mixed rows[0].b: 한 칸에 값({vix})과 선({vix_th})이 함께 있어요. 값과 선은 다른 칸에 써요`]);
+    expect(got([{ a: "{vix_th}", b: "{vix}", c: "" }, { a: "{hy}", b: "{hy}", c: "" }])).toEqual([]);
   });
 });

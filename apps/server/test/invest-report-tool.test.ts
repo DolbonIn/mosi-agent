@@ -480,7 +480,7 @@ const RULES_TOLD: Readonly<Record<string, readonly string[]>> = {
   "B2-source": ["never a source's name (the deck writes the sources)"],
   // deck-3c-1 (team-lead 1852, 1857; DD 1856)
   "B2-sections": ["Each section's slides come together, in the order of sections, and every section has a slide."],
-  "B2-relation": ["signalSide: the side of a line where its signal turns on", "A condition's words fit where its reading is now"],
+  "B2-relation": ["signalSide: the side of a line where its signal turns on", "A condition's words fit where its reading is now", "A summary line that says a reading is above or below a line says what the menu's values show now"],
   "B2-server": ["No text mentions the server: to point to another slide, name it by its kicker."],
   "B2-then": ["then ends in 관찰 or 검토"],
   "B2-threshold": ["ref: a figure id some line of the menu is of", "thresholdRef: the id of a line whose of is this ref"],
@@ -498,8 +498,10 @@ const RULES_TOLD: Readonly<Record<string, readonly string[]>> = {
   // deck-3c-3b (DD 2208; DD 1455)
   "B2-same": ["no two slides have the same note"],
   "B2-name": ["The first column names its row in words", "never a group's name"],
-  "B2-pair": ["A row's lines are lines of its reading, or the line its reading is measured from", "a row of lines only has lines of one figure"],
+  "B2-pair": ["A row's lines are lines of its reading, or the line its reading is measured from", "a row of lines only has lines of one figure, or one kind of line of several figures"],
   "B2-mixed": ["A cell holds readings or lines, never both."],
+  // deck-3c-4a (DD 0905 3)
+  "B2-column": ["A column holds readings or lines with role threshold, never both; a line with of and no role may sit in any column."],
 };
 const RULES_NOT_IN_3B = ["B2-captures", "B2-conflict", "FA4-11"];
 

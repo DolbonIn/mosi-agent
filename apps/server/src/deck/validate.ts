@@ -5,7 +5,7 @@
  * overlaps, clipping) come after rendering. Every text of the model's is counted as read, with its figures filled.
  */
 import { textW, type LevelKind } from "@pickle/quant";
-import { chars, fill, isSentence, josa, lintModelText, REF_RE } from "./text";
+import { chars, figureText, fill, isSentence, josa, lintModelText, REF_RE } from "./text";
 import { DECK_KINDS, GRADES, type DeckData, type DeckFail, type DeckFigure, type DeckSpec, type Slide, type TableSlide } from "./types";
 
 /**
@@ -76,6 +76,150 @@ export function relationFaults(field: string, text: string, readingId: string, l
       if (kind === "near") out.push(`${field}: ${V}는 이미 ${T}를 지나서 ${w}. ${n ? `아직 지나지 않은 선(${n})을 부르거나, ` : ""}되돌아오는 쪽으로 써요`);
       else out.push(`${field}: ${T} 신호는 이미 켜져 있어서 ${w}. ${n ? `꺼지는 쪽으로 쓰거나, 아직 켜지지 않은 선(${n})을 불러요` : "꺼지는 쪽으로 써요"}`);
     }
+  }
+  return out;
+}
+
+/**
+ * deck-3c-4a (DD 0041 2, agent-runtime 0831 3 B): a line's own words — its name less the words it shares at the head with
+ * its reading's name (S&P500 50일선 of S&P500 → 50일선; TQQQ 손절 of TQQQ 종가 → 손절; 근원 CPI 악화 신호 기준 of 근원 CPI
+ * 전월 대비 → 악화 신호 기준). Empty for a line with no reading or no words of its own
+ */
+export function lineTail(lineId: string, figures: Readonly<Record<string, DeckFigure>>): string {
+  const l = figures[lineId];
+  const r = l?.of ? figures[l.of] : undefined;
+  if (!l || !r) return "";
+  const a = (l.name ?? "").trim().split(/\s+/).filter(Boolean);
+  const b = (r.name ?? "").trim().split(/\s+/).filter(Boolean);
+  let k = 0;
+  while (k < a.length && k < b.length && a[k] === b[k]) k++;
+  return a.slice(k).join(" ");
+}
+
+/** a state said now (team-lead 1928): where a reading is, never a condition (넘으면, 위로 오르면 are relationFaults') */
+const STATE_END = "(?:예요|이에요|입니다|에\\s*있|에서|인데|이고|이지만|지만|라서|이라|를\\s*유지|를\\s*지키|(?=\\s|$|[,.·)]))";
+const STATE: readonly { side: "above" | "below"; re: RegExp }[] = [
+  { side: "above", re: new RegExp(`(?<![가-힣])위${STATE_END}|웃돌(?:아요|고|며|면서|아\\s*있|았|어요)|넘(?:었|겼|어섰|어서\\s*있|어\\s*있)|${["상회", "돌파"].map((w) => `${w}(?:해요|하고|하며|했|\\s*중|하는\\s*중)`).join("|")}|올라(?:섰|\\s*있)`, "g") },
+  { side: "below", re: new RegExp(`(?<![가-힣])(?:아래|밑)${STATE_END}|밑돌(?:아요|고|며|면서|았|어요)|${["하회", "이탈"].map((w) => `${w}(?:해요|하고|하며|했|\\s*중|하는\\s*중)`).join("|")}|내려(?:왔|섰|와\\s*있)`, "g") },
+];
+/** 은/는 after a name, read aloud: a digit's (500 오백, 2 이) or a Latin letter's (L 엘, X 엑스) last sound; josa reads Hangul */
+const topic = (name: string): string => {
+  const last = name.trimEnd().at(-1) ?? "";
+  if (/[0-9]/.test(last)) return /0$|[13678]$/.test(name.trimEnd()) ? "은" : "는";
+  if (/[A-Za-z]/.test(last)) return /[LMNRlmnr]/.test(last) ? "은" : "는";
+  return josa(name, "는");
+};
+const reWords = (name: string) => name.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
+/** a line's words end where a word does: a particle at most, 선 after 기준 (기준선을) */
+const LINE_END = "(?:선)?(?:을|를|은|는|이|가|에|의|과|와|도|으로|로)?(?=\\s|$|[,.·)]|예요|이에요)";
+
+/**
+ * deck-3c-4a (team-lead 1928, 0832 4): the summary's states — a reading said above or below a line now. The line is
+ * named by its id (the reading is its `of`), or, when `byWords`, by its tail or the tail's last words after a reading
+ * the line names (S&P500은 … 50일선 아래예요; VIX는 {vix}로 기준 아래예요, where 기준 is any VIX line's). Each state
+ * goes with the nearest line named before it; a state wrong against every line its words may mean goes back, with the
+ * side it is on and the two values as the menu writes them. Not read (DD 1030-b, a miss costs less than a wrong catch):
+ * a line by words with another subject between it and its reading (F1); a line with an above word and a below word
+ * before the next line (F2, where it moved); a state said not to be (F3). The what quotes the state's words whole (F4)
+ */
+export function stateFaults(field: string, text: string, figures: Readonly<Record<string, DeckFigure>>, byWords = true): string[] {
+  const t = String(text ?? "");
+  const lines = Object.entries(figures).filter(([, f]) => f.of && figures[f.of] && typeof f.value === "number");
+  const readings = new Set(lines.map(([, f]) => f.of!));
+  // the readings named: by id, or by name at a word's head (the longest name there)
+  const said: { at: number; end: number; id: string }[] = [];
+  for (const m of t.matchAll(REF_RE)) if (readings.has(m[1]!)) said.push({ at: m.index!, end: m.index! + m[0].length, id: m[1]! });
+  if (byWords) {
+    const byAt = new Map<number, { id: string; len: number }>();
+    for (const id of readings) {
+      const name = figures[id]!.name ?? "";
+      if (!name.trim()) continue;
+      for (const m of t.matchAll(new RegExp(`(?<![가-힣A-Za-z0-9])${reWords(name)}`, "g"))) {
+        const was = byAt.get(m.index!);
+        if (!was || m[0].length > was.len) byAt.set(m.index!, { id, len: m[0].length });
+      }
+    }
+    for (const [at, { id, len }] of byAt) said.push({ at, end: at + len, id });
+  }
+  said.sort((a, b) => a.at - b.at);
+  const near = (id: string, before: number) => {
+    const at = said.filter((x) => x.id === id && x.at < before).map((x) => x.at);
+    return at.length ? before - Math.max(...at) : Number.POSITIVE_INFINITY;
+  };
+  // the lines named: by id; by words, a tail's last words after a reading of theirs is named (the longest words at an end)
+  type Named = { at: number; end: number; ids: string[]; words: boolean };
+  const named: Named[] = [];
+  for (const m of t.matchAll(REF_RE)) if (figures[m[1]!]?.of && lines.some(([id]) => id === m[1])) named.push({ at: m.index!, end: m.index! + m[0].length, ids: [m[1]!], words: false });
+  if (byWords) {
+    const byEnd = new Map<number, Named & { len: number }>();
+    for (const [id, f] of lines) {
+      if (!said.some((x) => x.id === f.of)) continue;
+      const tail = lineTail(id, figures).split(" ").filter(Boolean);
+      for (let k = 0; k < tail.length; k++) {
+        const words = tail.slice(k).join(" ");
+        for (const m of t.matchAll(new RegExp(`(?<![가-힣A-Za-z0-9])${reWords(words)}(?=${LINE_END})`, "g"))) {
+          const end = m.index! + m[0].length;
+          const was = byEnd.get(end);
+          if (!was || m[0].length > was.len) byEnd.set(end, { at: m.index!, end, ids: [id], words: true, len: m[0].length });
+          else if (m[0].length === was.len && !was.ids.includes(id)) was.ids.push(id);
+        }
+      }
+    }
+    named.push(...byEnd.values());
+  }
+  named.sort((a, b) => a.at - b.at);
+  // F1: no other subject between a reading's name and a line's words: no sentence's end, no word ending in 은/는/이/가
+  // but a line's (200일선은). The word glued to the reading's name is its own (S&P500은, 2년물 금리는); 코스피는 is another
+  const lineWords = new Set(lines.flatMap(([id]) => lineTail(id, figures).split(" ").filter(Boolean).flatMap((w) => [w, `${w}선`])));
+  const oneSubject = (from: number, to: number) => {
+    const gap = t.slice(from, to);
+    if (/[.!?](?![0-9])/.test(gap)) return false;
+    return !gap.split(/\s+/).slice(1).some((w) => {
+      const bare = w.replace(/[,)\]"'”’·:;]+$/, "");
+      return /.[은는이가]$/.test(bare) && !lineWords.has(bare.slice(0, -1));
+    });
+  };
+  // F3, F4: the words a state stands in, whole (위에 있어요, 넘겼어요), and the words just before and after them
+  const wordsAt = (at: number, end: number) => {
+    const start = at - t.slice(0, at).match(/\S*$/)![0].length;
+    const stop = end + t.slice(end).search(/\s|$/);
+    return { whole: t.slice(start, stop).replace(/^[("'“‘[]+/, "").replace(/[.,!?)\]"'”’·…:;]+$/, ""), before: t.slice(0, start).match(/(\S*)\s*$/)![1]!, next: t.slice(stop).match(/^\s*(\S*)/)![1]! };
+  };
+  const states = STATE.flatMap(({ side, re }) => [...t.matchAll(re)].map((m) => ({ at: m.index!, end: m.index! + m[0].length, side }))).sort((a, b) => a.at - b.at);
+  const out: string[] = [];
+  let from = 0;
+  for (const s of states) {
+    const line = named.filter((x) => x.end <= s.at && x.at >= from).at(-1);
+    if (!line) continue;
+    from = s.at + 1;
+    // F2: an above word and a below word after one line, before the next line or the end, say where it moved from
+    const until = Math.min(t.length, ...named.filter((x) => x.at >= line.end).map((x) => x.at));
+    if (new Set(states.filter((x) => x.at >= line.end && x.at < until).map((x) => x.side)).size > 1) continue;
+    // F3: a state said not to be (위에 있지 않아요; 못 넘었어요, 안 넘었어요)
+    const w = wordsAt(s.at, s.end);
+    if (/않|못|아니/.test(`${w.whole} ${w.next}`) || /^(?:못|안)$/.test(w.before)) continue;
+    // F1: by words, the readings named before the line with no other subject between
+    const told = line.words ? line.ids.filter((id) => { const r = said.filter((x) => x.id === figures[id]!.of && x.at < line.at).at(-1); return !!r && oneSubject(r.end, line.at); }) : line.ids;
+    if (!told.length) continue;
+    // two readings' lines in one name (200일선 after S&P500 and 코스피): the reading named nearest before
+    const d = told.map((id) => near(figures[id]!.of!, line.at));
+    const best = Math.min(...d);
+    const ids = told.filter((_, k) => d[k] === best);
+    const sides = ids.map((id) => {
+      const l = figures[id]!;
+      const r = figures[l.of!]!;
+      if (typeof r.value !== "number" || (l.unit ?? "") !== (r.unit ?? "")) return null;
+      return sideOf(r.value, l);
+    });
+    if (!sides.every((x) => x && x !== s.side)) continue;
+    // the line nearest the reading's value, of those its words may mean
+    const r = figures[figures[ids[0]!]!.of!]!;
+    const id = [...ids].sort((a, b) => Math.abs((figures[a]!.value as number) - (r.value as number)) - Math.abs((figures[b]!.value as number) - (r.value as number)))[0]!;
+    const l = figures[id]!;
+    const now = sides[ids.indexOf(id)]!;
+    const rn = r.name?.trim() || `{${l.of}}`;
+    const ln = lineTail(id, figures) || l.name?.trim() || `{${id}}`;
+    out.push(`${field}: "${w.whole}"${josa(w.whole, "는")} 맞지 않아요. ${rn}${topic(rn)} ${ln} ${now === "above" ? "위" : "아래"}예요(${figureText(r)} ${now === "above" ? ">" : "<"} ${figureText(l)})`);
   }
   return out;
 }
@@ -326,6 +470,8 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
     if (v) fail("B2-voice", `summary[${i}]: 해요체로 써요("${v}")`);
     if (named(String(line ?? ""))) fail("B2-person", `summary[${i}]: 사람 이름은 쓰지 않아요`);
     for (const x of doubled(String(line ?? ""))) fail("B2-word", `summary[${i}]: ${x}`);
+    // deck-3c-4a (team-lead 1928, 0832 4): where it says a reading is now
+    for (const x of stateFaults(`summary[${i}]`, String(line ?? ""), data.figures)) fail("B2-relation", x);
   });
 
   const slides = spec.slides;
@@ -362,7 +508,8 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
       if (name.trim() && !refsOf(name).length && !named(name) && namedIds.length && !namedIds.some((id) => nameOf(id).includes(squeeze(name))))
         at("B2-name", `rows[${k}].${c0}: "${name.trim()}"${josa(name, "는")} 이 행 값의 이름이 아니에요. 이름을 그대로 써요(${data.figures[namedIds[0]!]!.name})`);
       // the row's pair: a line beside a reading is that reading's line, or the line it is measured from (its name begins
-      // the reading's: TQQQ 손절 | TQQQ 손절까지); a row of lines only has one figure's lines
+      // the reading's: TQQQ 손절 | TQQQ 손절까지); a row of lines only has one figure's lines, or one kind of line of
+      // several (DD 0041 2: each line's own words the same, 200일선 | {spx_ma200} | {kospi_ma200})
       const whose = (id: string) => (ofOf(id) ? `{${id}}는 {${ofOf(id)}}의 선` : `{${id}}는 짝 지표가 없는 선`);
       if (vals.length) {
         for (const l of lines)
@@ -370,19 +517,42 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
             at("B2-pair", `rows[${k}]: ${whose(l)}인데 이 행 값은 ${vals.map((v) => `{${v}}`).join(", ")}예요. 같은 지표의 선을 써요`);
       } else if (lines.length > 1) {
         const key = (id: string) => ofOf(id) ?? `#${id}`;
-        const other = lines.find((l) => key(l) !== key(lines[0]!));
-        if (other) at("B2-pair", `rows[${k}]: ${whose(lines[0]!)}인데 ${whose(other)}이에요. 한 행에는 한 지표의 선만 써요`);
+        // DD 0905 2: one line's words may end the other's at a word's boundary (6개월 최저 대비 악화 신호 기준 and
+        // 악화 신호 기준 are both 악화 lines; 200일선 does not end in a word 50일선)
+        const tails = lines.map((l) => lineTail(l, data.figures));
+        const kin = (a: string, b: string) => a === b || a.endsWith(` ${b}`) || b.endsWith(` ${a}`);
+        const oneKind = tails.every((a) => a && tails.every((b) => kin(a, b)));
+        const other = oneKind ? undefined : lines.find((l) => key(l) !== key(lines[0]!));
+        if (other) at("B2-pair", `rows[${k}]: ${whose(lines[0]!)}인데 ${whose(other)}이에요. 한 행에는 한 지표의 선이나, 이름 끝이 같은 선(200일선끼리)만 써요`);
       }
     });
-    // a cell of a reading and a line mixed (DD 1455, 2208; agent-runtime 2300: the cell, not the column)
+    // a cell of a reading and a line mixed (DD 1455, 2208; agent-runtime 2300: the cell, not the column), the name
+    // column's too (DD 0041 3)
     (s.rows ?? []).forEach((r, k) => {
-      for (const c of cols.slice(1)) {
+      for (const c of cols) {
         const ids = cell(r, c.key).filter((id) => data.figures[id]);
         const v = ids.find((id) => !isLine(id));
         const l = ids.find(isLine);
         if (v && l) at("B2-mixed", `rows[${k}].${c.key}: 한 칸에 값({${v}})과 선({${l}})이 함께 있어요. 값과 선은 다른 칸에 써요`);
       }
     });
+    // deck-3c-4a column rule (DD 2320-b, 2336, 0041, 0905 3): a column holds rule thresholds or measured readings, never
+    // both; a figure's line (of, no role: a moving average, a stop, the policy rate's upper bound) may sit in any column. A
+    // mixed cell is B2-mixed's alone; the fewer go back, and in a tie the readings (DD 2320-b: a reading in a 기준 column)
+    for (const c of cols.slice(1)) {
+      const th: [number, string][] = [];
+      const rd: [number, string][] = [];
+      (s.rows ?? []).forEach((r, k) => {
+        const ids = cell(r, c.key).filter((id) => data.figures[id]);
+        const v = ids.filter((id) => !isLine(id));
+        if (v.length && ids.some(isLine)) return;
+        for (const id of ids) if (data.figures[id]!.role === "threshold") th.push([k, id]);
+        for (const id of v) rd.push([k, id]);
+      });
+      if (!th.length || !rd.length) continue;
+      if (rd.length <= th.length) for (const [k, id] of rd) at("B2-column", `rows[${k}].${c.key}: {${id}}는 잰 값인데, 이 열의 다른 칸은 기준이에요. 한 열에는 한 갈래만 써요`);
+      else for (const [k, id] of th) at("B2-column", `rows[${k}].${c.key}: {${id}}는 기준인데, 이 열의 다른 칸은 잰 값이에요. 한 열에는 한 갈래만 써요`);
+    }
   };
 
   // DD 1345 F1 (b, c): the first slide that draws each id, and the numbers3 figures used so far
