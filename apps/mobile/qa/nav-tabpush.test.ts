@@ -3,9 +3,11 @@
 //      (screens-chat 2140), and the tab's entrance is the one motion (DD 2142)
 //   2. nav: while setTab waits for a lazy root, push / current / popToRoot act on the tab it waits for (DD 2131 §2;
 //      DD's probes P2 and P2b, moved here), and the switch also waits for what is pushed onto it meanwhile
-//   3. push.ts openTarget (lead's openTarget board after screens-chat 2044): setTab pops to the root only on the tab on
-//      screen; from another tab, or once a waiting switch is dropped, the tab's stack is kept and its "already on top"
-//      checks (the same thread on 채팅, 투자 on 나의 모시) decide whether anything is pushed
+//   3. push.ts openTarget (lead's openTarget board after screens-chat 2044; DD 0134 (다)): a thread always lands as a new
+//      route on 채팅's root — setTab pops only the tab on screen, so openTarget pops the tab nav acts on (another tab, a
+//      dropped waiting switch, 채팅's chunk still coming); 투자 on 나의 모시's top from another tab is kept; a call card
+//      goes down to the island first
+import { callStore, IDLE_CALL } from "../src/screens/chat/call/callState";
 import { afterEach, describe, expect, test } from "bun:test";
 import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -280,10 +282,10 @@ describe("a stack that mounts already pushed shows only its top (screens-chat 21
   });
 });
 
-// push.ts openTarget (lead's openTarget board after screens-chat 2044): `nav.setTab` takes a tab back to its root only
-// when it is the tab on screen. From another tab the target tab's stack is kept, and so it is once a switch still waiting
-// for its chunk is dropped; there the "already on top" checks decide whether anything is pushed
-describe("push.ts openTarget: back to the tab's root only when it is the tab on screen", () => {
+// push.ts openTarget (lead's openTarget board after screens-chat 2044; DD 0134 (다)): a notification for a thread
+// always lands — the thread is pushed as a new route on 채팅's root, wherever the tap came from. `nav.setTab` takes a tab
+// back to its root only when it is the tab on screen, so openTarget pops the stack of the tab nav acts on itself
+describe("push.ts openTarget: a thread always as a new route on 채팅's root", () => {
   /** `on` on screen, the drawer as given; each tab's stack as [screen, params?] */
   function at(on: TabId, stacks: Partial<Record<TabId, [string, Record<string, unknown>?][]>>, drawer = false) {
     const mk = (t: TabId) => (stacks[t] ?? []).map(([screen, params], i) => ({ key: `${screen}#${t}${i}`, screen, ...(params ? { params } : {}) }));
@@ -291,6 +293,11 @@ describe("push.ts openTarget: back to the tab's root only when it is the tab on 
   }
   const keys = (t: TabId) => navStore.get().stacks[t].map((r) => r.key);
   const top = (t: TabId) => navStore.get().stacks[t].at(-1);
+  /** one thread on 채팅, pushed by openTarget (no key from `at`), with exactly these params */
+  const landed = (params: Record<string, unknown>) => {
+    expect([names("chat"), keys("chat")[0]?.startsWith("thread#chat")]).toEqual([["thread"], false]);
+    expect(top("chat")!.params).toStrictEqual(params);
+  };
 
   test("the tab on screen, drawer open or not: setTab pops to its root, so the same thread is pushed again with its message (push-land lands it), and so is 투자", () => {
     registerTabRoot("chat", Dummy);
@@ -300,9 +307,8 @@ describe("push.ts openTarget: back to the tab's root only when it is the tab on 
     for (const drawer of [false, true]) {
       at("chat", { chat: [["thread", { threadId: "t1" }]] }, drawer);
       openTarget({ threadId: "t1", messageId: "m9" });
-      expect([drawer, navStore.get().tab, navStore.get().drawer, names("chat")]).toEqual([drawer, "chat", false, ["thread"]]);
-      expect(keys("chat")).not.toEqual(["thread#chat0"]);
-      expect(top("chat")!.params).toStrictEqual({ threadId: "t1", messageId: "m9" });
+      expect([drawer, navStore.get().tab, navStore.get().drawer]).toEqual([drawer, "chat", false]);
+      landed({ threadId: "t1", messageId: "m9" });
       at("profile", { profile: [["invest"]] }, drawer);
       openTarget({ invest: true });
       expect([drawer, navStore.get().tab, navStore.get().drawer, names("profile"), top("profile")!.title]).toEqual([drawer, "profile", false, ["invest"], "투자"]);
@@ -310,41 +316,44 @@ describe("push.ts openTarget: back to the tab's root only when it is the tab on 
     }
   });
 
-  test("another tab on screen, drawer open or not: 채팅's stack is kept and the same thread on its top is shown as it is — nothing pushed, its params as they were (no message), the drawer closed by the switch", () => {
+  test("another tab on screen, drawer open or not: 채팅 goes back to its root and the same thread lands as a new route with its message — the one left on top is dropped, the drawer closed", () => {
     registerTabRoot("chat", Dummy);
     registerScreen("thread", Dummy);
     for (const drawer of [false, true]) {
       at("profile", { chat: [["thread", { threadId: "t1" }]] }, drawer);
       openTarget({ threadId: "t1", messageId: "m9" });
-      expect([drawer, navStore.get().tab, pendingTab(), navStore.get().drawer, keys("chat")]).toEqual([drawer, "chat", null, false, ["thread#chat0"]]);
-      expect(top("chat")!.params).toStrictEqual({ threadId: "t1" });
+      expect([drawer, navStore.get().tab, pendingTab(), navStore.get().drawer]).toEqual([drawer, "chat", null, false]);
+      landed({ threadId: "t1", messageId: "m9" });
     }
   });
 
-  test("another tab: anything else on 채팅's top gets the thread pushed onto it — another thread, or a call in the same thread", () => {
+  test("another tab: whatever is on 채팅 — another thread, a call in the same thread, a deeper stack — is dropped; the thread lands alone on its root", () => {
     registerTabRoot("chat", Dummy);
     registerScreen("thread", Dummy);
-    for (const [screen, id] of [["thread", "t2"], ["call", "t1"]] as const) {
-      at("explore", { chat: [[screen, { threadId: id }]] });
+    const stacks: [string, Record<string, unknown>?][][] = [[["thread", { threadId: "t2" }]], [["call", { threadId: "t1" }]], [["thread", { threadId: "t2" }], ["thread", { threadId: "t1" }]]];
+    for (const chat of stacks) {
+      at("explore", { chat });
       openTarget({ threadId: "t1" });
-      expect([screen, navStore.get().tab, names("chat")]).toEqual([screen, "chat", [screen, "thread"]]);
-      expect(top("chat")!.params).toStrictEqual({ threadId: "t1" });
+      expect([chat.length, navStore.get().tab]).toEqual([chat.length, "chat"]);
+      landed({ threadId: "t1" });
     }
   });
 
-  test("채팅's chunk not in yet: the check reads 채팅's stack (the tab the switch waits for), the thread on top stays, and the switch shows it", async () => {
+  test("채팅's chunk not in yet: 채팅's stack (the tab the switch waits for, not the one on screen) goes back to its root and the thread lands on it; the switch shows it", async () => {
     const root = held();
     registerTabRoot("chat", root.screen);
     registerScreen("thread", Dummy);
     at("archive", { chat: [["thread", { threadId: "t1" }]] });
-    openTarget({ threadId: "t1" });
-    expect([pendingTab(), navStore.get().tab, keys("chat")]).toEqual(["chat", "archive", ["thread#chat0"]]);
+    openTarget({ threadId: "t1", messageId: "m9" });
+    expect([pendingTab(), navStore.get().tab]).toEqual(["chat", "archive"]);
+    landed({ threadId: "t1", messageId: "m9" });
+    const k = keys("chat");
     root.release();
     await tick();
-    expect([pendingTab(), navStore.get().tab, keys("chat")]).toEqual([null, "chat", ["thread#chat0"]]);
+    expect([pendingTab(), navStore.get().tab, keys("chat")]).toEqual([null, "chat", k]);
   });
 
-  test("a switch away still waiting for its chunk: the tap drops it and stays on 채팅 with no pop — the same thread on top is kept, another one is pushed", async () => {
+  test("a switch away still waiting for its chunk: the tap drops it, stays on 채팅, and 채팅 goes back to its root — the thread lands as a new route, the same one or another", async () => {
     registerTabRoot("chat", Dummy);
     registerScreen("thread", Dummy);
     for (const id of ["t1", "t2"]) {
@@ -354,7 +363,8 @@ describe("push.ts openTarget: back to the tab's root only when it is the tab on 
       nav.setTab("profile");
       expect(pendingTab()).toBe("profile");
       openTarget({ threadId: id });
-      expect([id, pendingTab(), navStore.get().tab, names("chat"), keys("chat")[0]]).toEqual([id, null, "chat", id === "t1" ? ["thread"] : ["thread", "thread"], "thread#chat0"]);
+      expect([id, pendingTab(), navStore.get().tab]).toEqual([id, null, "chat"]);
+      landed({ threadId: id });
       root.release();
       await tick();
       expect([id, navStore.get().tab]).toEqual([id, "chat"]); // the dropped switch never lands
@@ -384,5 +394,30 @@ describe("push.ts openTarget: back to the tab's root only when it is the tab on 
     at("explore", {});
     openTarget({ invest: true });
     expect([navStore.get().tab, names("profile")]).toEqual(["profile", []]);
+  });
+
+  test("a call card on screen goes down to the island first, for a thread or 투자, before anything moves under it; the call goes on (its screen in 채팅's stack dropped with the rest)", () => {
+    registerTabRoot("chat", Dummy);
+    registerScreen("thread", Dummy);
+    registerTabRoot("profile", Dummy);
+    registerScreen("invest", Dummy);
+    const seen: [boolean, TabId][] = [];
+    const off = callStore.subscribe(() => seen.push([callStore.get().open, navStore.get().tab]));
+    try {
+      callStore.set({ ...IDLE_CALL, active: true, open: true, threadId: "t1", phase: "listening" });
+      at("explore", { chat: [["call", { threadId: "t1" }]] });
+      seen.length = 0;
+      openTarget({ threadId: "t1", messageId: "m9" });
+      landed({ threadId: "t1", messageId: "m9" });
+      expect([callStore.get().active, callStore.get().open, callStore.get().threadId, seen]).toEqual([true, false, "t1", [[false, "explore"]]]);
+      callStore.patch({ open: true });
+      at("chat", {});
+      seen.length = 0;
+      openTarget({ invest: true });
+      expect([navStore.get().tab, names("profile"), callStore.get().active, callStore.get().open, seen]).toEqual(["profile", ["invest"], true, false, [[false, "chat"]]]);
+    } finally {
+      off();
+      callStore.set(IDLE_CALL);
+    }
   });
 });

@@ -185,11 +185,19 @@ function Stack({ tab }: { tab: TabId }) {
     const added = stack.filter((r) => !before.some((b) => b.key === r.key));
     const removed = before.filter((b) => !keys.has(b.key));
     const under = (i: number) => (i > 0 ? stack[i - 1]!.key : rootKey(tab));
+    // a pop and a push in one tick is a fresh go-to (a notification tap: popToRoot, then the thread; the drawer opening a
+    // thread; an invite accepted with 채팅 on screen): the popped pages go at once, with no exit, and the push is the one
+    // motion, over the page under it, on screen at its start as in any push (DD 0134 5, DD 0157)
+    const replace = added.length > 0 && removed.length > 0;
 
     for (const r of added) {
       const i = stack.indexOf(r);
       const top = mv(r.key, reduce ? { x: 0, o: 1 } : { x: 40, o: 0 });
       const below = mv(under(i));
+      if (replace && !reduce) {
+        below.x.jump(0);
+        below.o.jump(1);
+      }
       if (reduce) {
         below.o.set(0);
       } else {
@@ -199,7 +207,7 @@ function Stack({ tab }: { tab: TabId }) {
         animate(below.o, UNDER.o, EXIT);
       }
     }
-    if (removed.length) {
+    if (removed.length && !replace) {
       const newTop = stack.length ? stack[stack.length - 1]!.key : rootKey(tab);
       const nt = mv(newTop);
       for (const r of removed) {
@@ -226,10 +234,10 @@ function Stack({ tab }: { tab: TabId }) {
     }
     setRendered((cur) => {
       const next: Rendered[] = stack.map((route) => ({ route, leaving: false }));
-      if (!reduce) for (const r of removed) next.push({ route: r, leaving: true });
+      if (!reduce && !replace) for (const r of removed) next.push({ route: r, leaving: true });
       return next.length === cur.length && next.every((n, i) => n.route.key === cur[i]?.route.key && n.leaving === cur[i]?.leaving) ? cur : next;
     });
-    if (!reduce && removed.length) {
+    if (!reduce && !replace && removed.length) {
       const t = window.setTimeout(() => {
         setRendered((cur) => cur.filter((x) => !x.leaving));
         for (const r of removed) layers.delete(r.key);
