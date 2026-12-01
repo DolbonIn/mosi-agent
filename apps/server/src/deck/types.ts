@@ -5,6 +5,7 @@
  * ids with the §0-5 formatter and renders the F-A pages; the model never writes a number (A1, FA4 #9).
  */
 import type { FlowChartInput, Grid11Item, LevelChartInput, Signal, TimelineEvent, Tri } from "@pickle/quant";
+import type { DeckIcon } from "./icons";
 
 export const DECK_KINDS = [
   "hero",
@@ -163,6 +164,41 @@ export type Slide =
   | SourcesSlide
   | DisclaimerSlide;
 
+// ---- deck-4a's slides (agent-runtime 1800, DD 1734, DD 1814): types only until 4a-2 adds the kinds ----
+
+/** the conclusion band (DD 1734 3): ≤40, and its blue end piece ≤16 that text ends with; no number in em */
+export interface Takeaway {
+  text: string;
+  em?: string;
+}
+export interface StatCardsSlide extends SlideBase {
+  kind: "stat-cards";
+  /** exactly three: the big card first (line ≤24), then two small ones (a question ≤28); the server draws number, bar, foot */
+  cards: { ref: string; line: string }[];
+  takeaway?: Takeaway;
+}
+export interface LineThresholdSlide extends SlideBase {
+  kind: "line-threshold";
+  /** one or two: a key of DeckData.series; note ≤60 with one panel, ≤40 each with two (DD 1814 C2) */
+  panels: { ref: string; note: string }[];
+  takeaway?: Takeaway;
+}
+export interface MarketTableSlide extends SlideBase {
+  kind: "market-table";
+  takeaway?: Takeaway;
+}
+/** the server's own (DD 1814 B3): never in the model's JSON, never counted (24–30, FA4-7) */
+export interface DividerSlide {
+  kind: "divider";
+  /** 01, 02: the deck's order */
+  no: string;
+  /** the tab it lights: the section of the slide after it */
+  section?: string;
+  title: string;
+  line: string;
+  icon: DeckIcon;
+}
+
 export interface DeckSpec {
   /** four to eight tab names, ≤8 characters each */
   sections: string[];
@@ -218,6 +254,48 @@ export interface DeckFigure {
   signalSide?: "above" | "below";
   /** the line itself is off the signal side: a > or < rule (10-year > 5%, breadth < 60%); a ≥ or ≤ rule has none */
   strict?: true;
+  /**
+   * deck-4a (DD 1814 B2): a big card's bar, from 0 to max — 100 for a share (시장 폭), else max(value, its rule lines) ×
+   * 1.25 with a tick at each line (two at most: of three or more the two nearest the value, DD 2018); none when the value
+   * or a line is under 0, or the figure has no line
+   */
+  bar?: { max: number; ticks: number[] };
+  /** deck-4a: the 3D icon a big card draws, the code's choice (deck/icons.ts); none for a figure off the table */
+  icon?: DeckIcon;
+  /**
+   * deck-4a (DD 1734 2, MF 1900 B2): the judgment reads it as risk — a figure of a met A or D condition, on the signal side
+   * of one of its lines when it has lines (hy 3.2 under 3.5 is not, though A1 is met by the widening). Its big number is red
+   */
+  risk?: true;
+}
+
+/** deck-4a (agent-runtime 1800, DD 1814 C1): a reading over time for line-threshold, as the day's reading read it */
+export interface DeckSeries {
+  /** [YYYY-MM-DD, value], oldest first, ending at the figure's own day and value: 130 days, 52 weeks or 36 months */
+  points: [string, number][];
+  cadence: "daily" | "weekly" | "monthly";
+  /** the rule lines on it, drawn with a label at the right end (3.5%p(A1)); ref is the threshold figure, when one is it */
+  lines: { value: number; label: string; ref?: string }[];
+  /** the last point's day */
+  asOf: string;
+  /** a key of DeckData.sources */
+  source: string;
+  /** one panel's right column (MF 1900 B3, DD 2013 2): the first point to the last, the server's words (6개월 3.00%p → 3.60%p) */
+  path: string;
+}
+
+/** deck-4a (DD 1734 market-table): one row of the ten, the server's words; change has its sign as a character, no colour */
+export interface DeckMarketRow {
+  id: string;
+  name: string;
+  /** 5,906.00 · 4.50% · 3.60%p; null when the day's reading had none (확인 불가) */
+  value: string | null;
+  /** against the day before: +0.40% · −0.05%p; null without one */
+  change: string | null;
+  /** the last 60 trading days, oldest first */
+  spark: number[];
+  asOf: string | null;
+  source: string | null;
 }
 
 /** a stage as the 투자 screen says it (escapeHead, recoveryHead): 탈출 2단계 and 경계, or 탈출 최소 2단계 and why */
@@ -310,6 +388,14 @@ export interface DeckData {
     }
   >;
   events?: { list: DeckEvent[]; asOf: string; source: string; sources: string[] };
+  /** deck-4a: line-threshold's series, by the figure id they draw (vix, hy, ust10y, nfci, claims4w, sahm, core_cpi_mom) */
+  series?: Record<string, DeckSeries>;
+  /** deck-4a: market-table's ten rows (A15 §2's order), when six or more have a value */
+  market?: { rows: DeckMarketRow[] };
+  /** deck-4a (DD 1814 B5): the head's edition, the server's words: 12월 1일 18:10 기준 · 12월 1일 아침판 · 12월 1일 미장 전판 */
+  edition?: string;
+  /** deck-4a (DD 1814 C3): hero's icon by the escape stage — telescope at 1 (관찰), shield-alert from 2 */
+  heroIcon?: DeckIcon;
 }
 
 /** an event on the timeline: its amplitude is a figure (a key of figures), written as figureText writes any figure */

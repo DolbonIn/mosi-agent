@@ -8,7 +8,7 @@
  * valuation, no D8 inputs, no capture store), level-chart without a stop or CHART_MIN_BARS bars, timeline without events,
  * signal-board, grid11 and gauges without a stage reading. No file path, font path or error text is ever in it.
  */
-import { CORE11_LIMITS, LEVEL_WORD, rsi, sma, type Bar, type ChartLevel } from "@pickle/quant";
+import { CORE11_LIMITS, LEVEL_WORD, rsi, sma, type Bar, type ChartLevel, type EscapeStage } from "@pickle/quant";
 import type { InvestChartLevel } from "@pickle/protocol";
 import type { Core } from "../core.ts";
 import { etToEpoch, kstDay, kstToEpochDay, type Market } from "../invest/calendar.ts";
@@ -21,6 +21,7 @@ import { SOURCE_TABLE, type SourceKey } from "../invest/sources.ts";
 import { conditionFigureText, core11ValueText, judgmentBefore, latestJudgment, NEEDS, type InputKey, type Judged } from "../invest/stages.ts";
 import { CHART_MIN_BARS, chartAria, chartLevels } from "../invest/symbol.ts";
 import { shortDay } from "./render";
+import { deck4aData, withBarsAndIcons } from "./series";
 import { deckStages, headPhrase } from "./stages";
 import type { DeckData, DeckEvent, DeckFigure, DeckKind, DeckSource, Grade } from "./types";
 import { TIMELINE_EVENTS } from "./validate";
@@ -214,6 +215,10 @@ interface MarketPart {
   day: string;
   /** the reading's source names, for the foot */
   names: string[];
+  /** deck-4a: when the reading was read (its cache keys), its escape stage (hero's icon), its met A and D conditions */
+  at: number;
+  escape: EscapeStage;
+  met: string[];
 }
 
 function marketPart(core: Core, userId: string, src: Sources): MarketPart | null {
@@ -301,7 +306,8 @@ function marketPart(core: Core, userId: string, src: Sources): MarketPart | null
     sources: [...used],
   };
   const names = [...new Set(Object.values(j.basis).map((b) => b?.source).filter((s): s is string => !!s))];
-  return { figures, words, stages, core11, asOf: row.at, day: row.day, names };
+  const met = [...j.a, ...j.d].filter((c) => c.status === "met").map((c) => c.id);
+  return { figures, words, stages, core11, asOf: row.at, day: row.day, names, at: row.at, escape: j.escape, met };
 }
 
 // ───────────── a watched symbol ─────────────
@@ -449,16 +455,20 @@ export async function deckSnapshot(core: Core, userId: string, kind: DeckRequest
     if (s.chart) kinds.add("level-chart");
     if (ev) kinds.add("timeline");
     const name = `${dayWords(s.day, now)} ${w.symbol} 심층판`;
+    // deck-4a-1 (agent-runtime 1800, DD 1814): the bars and icons, series and market rows from the reading's own reads
+    const figures = withBarsAndIcons({ ...(m?.figures ?? {}), ...s.figures }, [symbolPrefix(w.symbol)], m?.met ?? []);
+    const four = deck4aData(core, { figures, reading: m ? { at: m.at, day: m.day, escape: m.escape } : null, generatedAt: now, now, keyOf: (k, day) => src.public(k, day) });
     const data: DeckData = {
       title: name,
       asOf: s.asOf,
       generatedAt: now,
-      figures: { ...(m?.figures ?? {}), ...s.figures },
+      figures,
       ...(m ? { words: m.words, stages: m.stages, core11: m.core11 } : {}),
       sources: src.map,
       captures: {},
       ...(s.chart ? { charts: { [w.symbol]: s.chart } } : {}),
       ...(ev ? { events: ev } : {}),
+      ...four,
     };
     const names = [s.sourceName, ...(m?.names ?? []).filter((n) => n !== s.sourceName)];
     return { ok: true, snap: { data, kinds: ordered(kinds), name, asOfDay: s.day, foot: `기준 ${dayWords(s.day, now)} 종가 · ${sourceList(names)}`, charts: s.chart ? [w.symbol] : [], symbol: w.symbol } };
@@ -483,11 +493,13 @@ export async function deckSnapshot(core: Core, userId: string, kind: DeckRequest
   if (Object.keys(charts).length) kinds.add("level-chart");
   if (ev) kinds.add("timeline");
   const name = `${dayWords(m.day, now)} 일일 심층판`;
+  const drawn = withBarsAndIcons(figures, Object.keys(charts).map(symbolPrefix), m.met);
+  const four = deck4aData(core, { figures: drawn, reading: { at: m.at, day: m.day, escape: m.escape }, generatedAt: now, now, keyOf: (k, day) => src.public(k, day) });
   const data: DeckData = {
     title: name,
     asOf: m.asOf,
     generatedAt: now,
-    figures,
+    figures: drawn,
     words: m.words,
     sources: src.map,
     captures: {},
@@ -495,6 +507,7 @@ export async function deckSnapshot(core: Core, userId: string, kind: DeckRequest
     stages: m.stages,
     ...(Object.keys(charts).length ? { charts } : {}),
     ...(ev ? { events: ev } : {}),
+    ...four,
   };
   return { ok: true, snap: { data, kinds: ordered(kinds), name, asOfDay: m.day, foot: `기준 ${dayWords(m.day, now)} ${hm(m.asOf)} · ${sourceList(m.names)}`, charts: Object.keys(charts) } };
 }

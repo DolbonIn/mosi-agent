@@ -12,7 +12,7 @@ import type { Bar, Point } from "@pickle/quant";
 import { civilDate, dayNumber } from "@pickle/quant";
 import type { Core } from "../core.ts";
 import { dailyUntil, kstDay, marketDate } from "./calendar.ts";
-import { cacheGet, cachePut } from "./db.ts";
+import { cacheBody, cacheGet, cachePut } from "./db.ts";
 import { parseYahooDaily, SOURCE_TABLE } from "./sources.ts";
 
 /** the FRED series B2b-2 reads (0212: rates, credit, jobs, conditions; 0243: VIX, S&P 500, KRW and JPY from FRED) */
@@ -98,6 +98,24 @@ export async function fredSeries(core: Core, id: FredId): Promise<MacroSeries | 
   if (!points) return null;
   const last = [...points].reverse().find((p) => p.v != null);
   return last ? { id, points, asOf: last.t, source: SOURCE_TABLE.fred } : null;
+}
+
+/**
+ * deck-4a (agent-runtime 1800 3): a FRED series as the reading at `at` read it — the body cached under that instant's URL
+ * (its year), expired or not. Never a request: null when nothing is cached or the body is not the series
+ */
+export function cachedFredSeries(core: Core, id: FredId, at: number): MacroSeries | null {
+  const body = cacheBody(core.db, fredUrl(id, at));
+  const points = body == null ? null : parseFredCsv(body, id);
+  const last = points ? [...points].reverse().find((p) => p.v != null) : undefined;
+  return points && last ? { id, points, asOf: last.t, source: SOURCE_TABLE.fred } : null;
+}
+
+/** deck-4a: an index's cached daily bars, expired or not; never a request */
+export function cachedIndexBars(core: Core, symbol: YahooIndex): { bars: Bar[]; asOf: string; source: { name: string; grade: "A" | "B+" } } | null {
+  const body = cacheBody(core.db, yahooIndexUrl(symbol));
+  const bars = body == null ? null : parseYahooDaily(body, (ms) => marketDate(INDEX_MARKET[symbol], ms));
+  return bars && bars.length ? { bars, asOf: bars.at(-1)!.t, source: SOURCE_TABLE.yahoo } : null;
 }
 
 /** Yahoo's chart URL for an index as Yahoo names it (no market suffix) */

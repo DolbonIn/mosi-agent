@@ -335,6 +335,12 @@ export function cacheGet(db: Db, key: string, now: number): string | null {
   return r?.body ?? null;
 }
 
+/** deck-4a: a cached body whether or not it has expired — what the day's reading read, for a deck that sends no request */
+export function cacheBody(db: Db, key: string): string | null {
+  const r = db.sql.query("SELECT body FROM invest_cache WHERE key = $k").get({ k: key }) as { body: string } | null;
+  return r?.body ?? null;
+}
+
 export function cachePut(db: Db, key: string, body: string, now: number, expiresAt: number): void {
   db.sql.query("INSERT OR REPLACE INTO invest_cache (key, body, fetched_at, expires_at) VALUES ($k, $b, $n, $e)").run({ k: key, b: body, n: now, e: expiresAt });
 }
