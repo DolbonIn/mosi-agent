@@ -74,10 +74,13 @@
   color: var(--label-2);
   word-break: keep-all;
 }
-/* "(미 동부 10:45) ·" and "Yahoo(지연 시세) ·" whole: a line breaks before the box or after " · " (DD 2224; IvFoot) */
+/* "(미 동부 10:45) ·", "Yahoo(지연 시세) · B+", "외 2곳" whole while they fit a line: a line breaks before the box or
+   after it (DD 2224, DD 1935-b; IvFoot). White space is the foot's, as .t-tie's: a box wider than the whole line (a
+   narrow foot at 130 %) wraps inside, at a space in its brackets or before its "(", instead of running past the foot
+   (DD 1935-b F2); its " ·" and grade ride on the word before them in a .t-glue run */
 .ivfoot-tie {
   display: inline-block;
-  white-space: nowrap;
+  white-space: inherit;
 }
 
 /* a figure's boxes (DD 2225 I2, DD 2131 ③): a " · " item, a bracketed part — whole on a line while they fit one */

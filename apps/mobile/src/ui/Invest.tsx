@@ -116,31 +116,81 @@ export function IvRow({ label, value }: { label: string; value: string | null | 
 
 /** a short bracketed part with the " ·" after it: "(미 동부 10:45) ·" */
 const FOOT_GROUP = /\([^()]{1,24}\)(?: ·)?/g;
+/** the count after the sources a foot names, its 외 and the " ·" after it: "외 2곳", "외 3종목 ·" (DD 1935-b F1) */
+const FOOT_MORE = /(?<=\s)외 \d+[가-힣]{1,2}(?: ·)?(?=\s|$)/g;
+/** the grade a foot ends on (InvestGrade: A, B+, B, C) and the " · " before it (DD 1935-b F3) */
+const FOOT_GRADE = / · (?:A|B\+|B|C)$/;
 
 /**
- * the card's foot line: observed time and source (dates and times kept whole by the app's ties). Each bracketed part
- * and the " ·" after it are one box (DD 2224: "미 동부 / 10:45)" at 320, text size 130 %), so a line breaks before "(" or
- * after " · ", never inside it. The box holds the word before it where the two are a short group as copy() and the
- * line checker read one (`groupFrom`: from the word's start, a space or a "·" before it, to the ")" in 12 characters;
- * DD 1556 1, screens-chat 1600: the box alone broke "Yahoo / (지연 시세)" in the deck card's foot at 320, both engines);
- * a longer one from its "(" as before ("00:45" | "(미 동부 10:45) ·", DD 2224).
+ * the card's foot line: observed time and source (dates and times kept whole by the app's ties). Boxes, each whole on
+ * a line while it fits one, so a line breaks before a box or after it:
+ *   - each bracketed part and the " ·" after it (DD 2224: "미 동부 / 10:45)" at 320, text size 130 %), with the word
+ *     before it where the two are a short group as copy() and the line checker read one (`groupFrom`: from the word's
+ *     start, a space or a "·" before it, to the ")" in 12 characters; DD 1556 1, screens-chat 1600: the box alone broke
+ *     "Yahoo / (지연 시세)" in the deck card's foot at 320, both engines); a longer one from its "(" as before ("00:45" |
+ *     "(미 동부 10:45) ·", DD 2224);
+ *   - the count after the sources named, from its 외 ("FRED · Yahoo(지연 시세)" | "외 2곳"): never "외" | "2곳"
+ *     (DD 1935-b F1), and never on the box before it ("Yahoo(지연 시세) 외 2곳" is wider than a narrow foot at 130 %);
+ *   - the grade the foot ends on with the source before it ("토스증권 · A"; the source's box takes it: "Yahoo(지연
+ *     시세) · B+"): never "토스증권 ·" | "A" (DD 1935-b F3).
+ * A box wider than the whole line wraps inside (`.ivfoot-tie`, DD 1935-b F2) instead of running past the foot. Its
+ * closing " ·" (and the grade after it) is glued (`t-glue`) to the word before it, from the last space or a bracket's
+ * "(" after a character (a break box there, `t-brk`), so it wraps at a space in its brackets or before its "(", and no
+ * line inside it opens on "·" or holds the grade alone: "Yahoo(지연 / 시세) · B+", "한국거래소 / (KRX) · A". Not
+ * no-break spaces: under keep-all WebKit breaks at one ("Yahoo(지연 시세) / · B+" at 100 px, 13 px text; measured).
  */
 export function IvFoot({ children }: { children: string }) {
+  const s = children;
+  const found: [number, number][] = [];
+  for (const m of s.matchAll(FOOT_GROUP)) {
+    const start = groupFrom(s, m.index, s.indexOf(")", m.index));
+    found.push([start >= 0 ? start : m.index, m.index + m[0].length]);
+  }
+  for (const m of s.matchAll(FOOT_MORE)) found.push([m.index, m.index + m[0].length]);
+  found.sort((a, b) => a[0] - b[0]);
+  // a count inside a bracketed part ("Yahoo(지연 시세 외 2곳 포함)") is the part's: no box of its own, and the grade
+  // after the part rides with the part's box (lead 2201). A box that runs on past the one before it stays (the loop
+  // below starts it there: "Ya(지연)" | "(B+)")
+  const boxes: [number, number][] = [];
+  for (const b of found) if (!boxes.length || b[1] > boxes.at(-1)![1]) boxes.push(b);
+  const grade = FOOT_GRADE.exec(s);
+  if (grade) {
+    const last = boxes.at(-1);
+    if (last && last[1] === grade.index + 2) last[1] = s.length;
+    else {
+      // the word before the " · ", back to a space or a "·" (the loop below starts it after the box before it)
+      let from = grade.index;
+      while (from > 0 && !/[\s·]/.test(s[from - 1])) from--;
+      if (from < grade.index) boxes.push([from, s.length]);
+    }
+  }
+  // a box's text: its closing " ·" (before the grade, or at its end) with the word before it in one glued run
+  const body = (from: number, end: number): ReactNode => {
+    const t = s.slice(from, end);
+    const k = grade && grade.index < end ? grade.index - from : t.endsWith(" ·") ? t.length - 2 : -1;
+    if (k < 0) return t;
+    const at = Math.max(t.lastIndexOf("(", k - 1), t.lastIndexOf(" ", k - 1) + 1);
+    return (
+      <>
+        {t.slice(0, at)}
+        {at > 0 && t[at] === "(" && <span className="t-brk" />}
+        <span className="t-glue">{t.slice(at)}</span>
+      </>
+    );
+  };
   const out: ReactNode[] = [];
   let at = 0;
-  for (const m of children.matchAll(FOOT_GROUP)) {
-    const start = groupFrom(children, m.index, children.indexOf(")", m.index));
-    const from = Math.max(start >= 0 ? start : m.index, at);
-    const end = m.index + m[0].length;
-    if (from > at) out.push(<Fragment key={at}>{glued(children.slice(at, from), children.slice(0, at))}</Fragment>);
+  for (const [start, end] of boxes) {
+    const from = Math.max(start, at);
+    if (from > at) out.push(<Fragment key={at}>{glued(s.slice(at, from), s.slice(0, at))}</Fragment>);
     out.push(
       <span key={from} className="ivfoot-tie">
-        {children.slice(from, end)}
+        {body(from, end)}
       </span>,
     );
     at = end;
   }
-  if (at < children.length) out.push(<Fragment key={at}>{glued(children.slice(at), children.slice(0, at))}</Fragment>);
+  if (at < s.length) out.push(<Fragment key={at}>{glued(s.slice(at), s.slice(0, at))}</Fragment>);
   return <p className="ivfoot">{out}</p>;
 }
 

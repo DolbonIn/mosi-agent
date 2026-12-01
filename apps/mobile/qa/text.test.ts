@@ -1299,8 +1299,9 @@ describe("glued", () => {
     // a "/" whose ")" is past a space or a "(" ends no tail: the word's
     expect(g("값 (나) 다/라(마)예요.")).toBe("값 [(나)] [다/라(마)예요.]");
     expect(g("가(나)(다/라(마) 끝")).toBe("[가(나)]|[(다/라(마)] 끝");
-    // a group run is 16 characters at most, as any glued run, however narrow ("il(il,il,il)il. ·" 17, 6.07 em; lead P9)
-    expect(g("값 il(il,il,il)il. · 끝")).toBe("값 il|[(i]l,il,i[l)i]l. · 끝");
+    // a group run is 16 characters at most, as any glued run, however narrow ("il(il,il,il)il. ·" 17, 6.07 em; lead P9):
+    // then to its ")" and the letter after it (13; DD 1935-b F4)
+    expect(g("값 il(il,il,il)il. · 끝")).toBe("값 [il(il,il,il)i]l. · 끝");
     expect(g("가격(원)/ 끝, 환율(원/달러)이 올라요")).toBe("[가격(원)/] 끝, [환율(원/달러)이] 올라요");
     // only a group's: an opener's run ending on "/" takes no box
     expect(g("값 (/usr/local/bin 끝")).toBe("값 [(/]usr/local/bin 끝");
@@ -1312,10 +1313,37 @@ describe("glued", () => {
     expect(g("가나(다\n라) 끝")).toBe("가나|[(다]\n[라)] 끝");
     expect(g("(달빛) 끝", "의원")).toBe("|[(달빛)] 끝");
     expect(g("(가 나)", "의원 ")).toBe("[(가 나)]");
-    // a run inside its word is joined only when the whole fits from that run's start; a run before it with a break after
-    // it ("·") stays apart, the group from its own start
-    expect(g("모두 1,234만 원(약)이에요.")).toBe("모두 [1,234만 원]|[(약)이]에요.");
+    // a run inside its word is joined only when the whole, or the group to its ")" and the character after it (DD 1935-b
+    // F4), fits from that run's start; a run before it with a break after it ("·") stays apart, the group from its own start
+    expect(g("모두 1,234만 원(약)이에요.")).toBe("모두 [1,234만 원(약)이]에요.");
+    expect(g("모두 1,234,567만 원(약)이에요.")).toBe("모두 [1,234,567만 원]|[(약)이]에요.");
     expect(g("123,456,789·나(다 라) 끝")).toBe("[123,456,789·]|[나(다 라)] 끝");
+  });
+  test("a short group too wide with its tail is glued to its \")\" and the character after it when that fits, the rest of the tail plain: never apart at its \"(\" (DD 1935-b F4)", () => {
+    // "SP500|[(S]P[Y)이]에요.", "KOSPI200|[(K2)이]에요." before: the whole past 9 em by emWidth (9.17, 10.20); not the digits
+    expect(g("값은 SP500(SPY)이에요.")).toBe("값은 [SP500(SPY)이]에요.");
+    expect(g("값은 S&P500(SPY)이에요.")).toBe("값은 [S&amp;P500(SPY)이]에요.");
+    expect(g("값은 KOSPI200(K2)이에요.")).toBe("값은 [KOSPI200(K2)이]에요.");
+    expect(g("값은 ABCDE(SPY)이에요. 끝, 가SP500(SPY)이에요.")).toBe("값은 [ABCDE(SPY)이]에요. 끝, [가SP500(SPY)이]에요.");
+    // the whole when it fits, as before
+    for (const s of ["S500(PY)이에요.", "AB1(CD)이에요.", "500(SPY)이에요.", "SP50(SPY)이에요.", "SP500(SPY),", "SP500(SPY)/"]) expect(g(`값은 ${s}`)).toBe(`값은 [${s}]`);
+    // to its ")" and the next character past 9 em too, a tail of one character (the whole), no tail, or the group no short
+    // group (its tail past 16): as before
+    expect(g("출처는 Yahoo(지연 시세)에서 와요.")).toBe("출처는 Yahoo|[(지]연 시[세)에]서 와요."); // 9.04
+    expect(g("사요 TQQQ(나스닥 3배)를 조금.")).toBe("사요 TQQQ|[(나]스닥 3[배)를] 조금.");
+    expect(g("값 고토의원(後藤医院) · 끝")).toBe("값 고토의원|[(後]藤医[院) ·] 끝");
+    expect(g("값은 SP500(SPY)이었습니다요.")).toBe("값은 SP500|[(S]P[Y)이]었습니다요.");
+    // one that fits only without the " ·" after its tail of one character: as before, the " ·" riding on the closer's run
+    // ("Yahoo(지연시세)에" 8.76 em, with " ·" 9.34)
+    expect(g("출처 Yahoo(지연시세)에 · 끝")).toBe("출처 Yahoo|[(지]연시[세)에 ·] 끝");
+    // its own ")", a bracket inside it its own
+    expect(g("값은 SP500(S(P)Y)이에요.")).toBe("값은 [SP500(S(P)Y)이]에요.");
+    expect(g("값은 KOSPI(K(2))이에요.")).toBe("값은 [KOSPI(K(2))이]에요.");
+    // the character after it whole (a surrogate pair), a run reaching into its word joined from that run's start
+    expect(g("값은 SP500(SPY)𝒜이에요.")).toBe("값은 [SP500(SPY)𝒜]이에요.");
+    expect(g("모두 1,234만 원(약 22달러)이에요.")).toBe("모두 [1,234만 원]|[(약] 22달[러)이]에요.");
+    // the nodes hold the text as given
+    for (const s of ["값은 SP500(SPY)이에요.", "값은 SP500(SPY)𝒜이에요."]) expect(textOf(glued(s))).toBe(s);
   });
   test("a comparison or equals sign standing alone is glued to the number after it, as copy() ties them (DD 0612 4)", () => {
     expect(g("3.82% − 4.00% = −0.18%p ≤ 0")).toBe("[3.82]% − [4.00]% [= −0.18%p] [≤ 0]");

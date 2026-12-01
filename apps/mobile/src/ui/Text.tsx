@@ -774,7 +774,10 @@ const brk = (key: string) => <span key={key} className="t-brk" />;
  *     fit and that of a run holding it are measured by `emWidth`, as copy()'s clamp measures ties (`glueEm` counts a
  *     Latin letter 1.25 em: "[Yahoo(지연 시세)]", 8.0 em, is 11.35 there and never fit; DD 0857 4); other runs by
  *     `glueEm`.
- *     One that does not fit is glued as any other text (a box before its "(", the closer's run);
+ *     One that does not fit with its tail but does to its ")" and the character after it is glued that far, the rest
+ *     of its tail plain: keep-all leaves no break inside the rest ("[SP500(SPY)이]에요.", 6.87 em, from "SP500|[(S]P[Y)이]
+ *     에요." when the whole, 9.17, did not fit; DD 1935-b F4). Any other is glued as any other text (a box before its
+ *     "(", the closer's run);
  *   - a comparison or equals sign standing alone and the number after it, as `tied()` ties them (DD 0612 4): the sign
  *     to the number's unit word ("[≥ 3만 원이면]"; a unit run that does not fit with the sign is glued without it),
  *     else its word ("[≤ 0]", "[= −0.18%p,]"), else the number ("[≥ 3.5%가]…"): no line ends on the sign;
@@ -978,13 +981,20 @@ export function glued(text: string, before = ""): ReactNode {
   // when one does (joined whatever follows that run, as `tied()` holds the whole: "[3만 원(약)]", "[가(나)(다 라)]") and
   // with a " ·" right after it (which then rides on it: else the closer's run takes the " ·", "고토의원|[(後]藤医[院) ·]"),
   // its spaces plain ones; null: none. Not from the text's start when its word goes on in `before`
+  // One too wide with its tail: to its ")" and the character after it when that fits (DD 1935-b F4), the rest of the
+  // tail left plain (Hangul after Hangul has no break under keep-all; a tail of one character is the whole)
   const groupAt = (i: number): [number, number] | null => {
     if (text[i] !== "(") return null;
     const gs = groupStart(text, i);
     const ge = gs === 0 && afterChar ? -1 : groupEnd(text, gs, i);
     if (ge < 0 || /[^\S \u00a0]/.test(text.slice(gs, ge))) return null;
     const from = gs < last ? runStart : gs === glueEnd && !breakAfter() ? runStart : gs;
-    return fitsGroup(from, text.startsWith(" ·", ge) ? ge + 2 : ge) ? [gs, ge] : null;
+    if (fitsGroup(from, text.startsWith(" ·", ge) ? ge + 2 : ge)) return [gs, ge];
+    let depth = 0;
+    let close = i;
+    for (; close < ge; close++) if (text[close] === "(") depth++; else if (text[close] === ")" && --depth === 0) break;
+    const part = close + 1 + step(close + 1);
+    return part < ge && fitsGroup(from, part) ? [gs, part] : null;
   };
   // long URL-like pieces, [start, end) in order; `u` the first not ending before the spot (spots come in order)
   const urls: number[] = [];

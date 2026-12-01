@@ -155,7 +155,9 @@ export const CHECKER_CASES = [
   // and "Yahoo(지연 시세) / 에서" are cut; "KRX(지연)· / B+" not; DD 0857 3: "8,000엔(내원)/ / 온라인" not,
   // "8,000엔(내원) / /온라인" is), a "/" inside it its own ("환율(원/ / 달러)이" is a cut), and its start after the last
   // "·" ("FRED· / KRX(지연)" is no cut) or after a "/" ending another's tail (DD 1556 2: "MSFT(마이크로)/AAPL / (애플)"
-  // is a cut; a bare "/" is the word's: "TCP/ / IP(인터넷)로" is a cut); and no number cut after such a "/" (DD 1556 3:
+  // is a cut; a bare "/" is the word's: "TCP/ / IP(인터넷)로" is a cut; its ")" TAIL_MAX characters back at most, as
+  // ui/Text.tsx's tailSlash, DD 1935-b N2: "가(나)다라마/ / 바(사)" is no cut, "가(나)다라마바/ / (아)" one); and no
+  // number cut after such a "/" (DD 1556 3:
   // "50%(현금)/ / 50%(주식)", while "11/ / 26일" is one)
   ["paren-tail-break", "오늘은 엔화 절상률(엔캐리)<br>가 올랐어요.", ["paren"]],
   ["paren-tail-after-dot", "기준 11월 26일 · KRX(지연)·<br>B+", []],
@@ -169,6 +171,8 @@ export const CHECKER_CASES = [
   ["paren-after-tail-slash", "비교는 MSFT(마이크로)/AAPL<br>(애플)이에요.", ["paren"]],
   ["paren-after-bare-slash", "연결은 TCP/<br>IP(인터넷)로 해요.", ["paren"]],
   ["paren-after-spaced-slash", "값은 (나) 다/<br>라(마)예요.", ["paren"]],
+  ["paren-tail-slash-reach", "값은 가(나)다라마/<br>바(사) 끝", []],
+  ["paren-tail-slash-past-reach", "값은 가(나)다라마바/<br>(아) 끝", ["paren"]],
   ["number-after-tail-slash", "비율은 50%(현금)/<br>50%(주식)예요.", []],
   ["number-bare-slash", "기준일은 11/<br>26일이에요.", ["number"]],
   // a group after a space from its "(" (DD 0612 2), the break at that space kept, and at the block's start; "((" from
