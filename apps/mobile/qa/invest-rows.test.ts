@@ -3,6 +3,7 @@
 //   DD 2131 ③    a bracketed part one box, a line breaking before its "(" ("00:47(미 동부 / 10:47)"); an estimate's
 //                tail "(추정, …)" in --label-2 like "(추정)"
 //   DD 2225 I1   the 0.5px hairlines as inset shadows (WebKit at 3× leaves out a border-top on a half px)
+//   screens-chat 1115  a range (zoneText) two boxes, the dash ending the first ("182,000–" | "186,500원")
 //   bun test ./qa/invest-rows.test.ts
 import { describe, expect, test } from "bun:test";
 import { createElement, type ReactElement } from "react";
@@ -91,6 +92,35 @@ describe("a row value's boxes", () => {
     const item = row(`체결 3건 · 12건(${in24})`);
     expect(boxes(item, "ivgroup")).toEqual([`(${in24})`]);
     expect(row(`체결 3건 · 12건(${in25})`)).not.toMatch(/ivgroup/);
+  });
+
+  test("a range is two boxes, the dash ending the first; the words stay as given (screens-chat 1115: zoneText)", () => {
+    for (const [v, two] of [
+      ["$128.00–131.50", ["$128.00–", "131.50"]],
+      ["182,000–186,500원", ["182,000–", "186,500원"]],
+      ["$1,128.00–1,131.50", ["$1,128.00–", "1,131.50"]],
+      ["−3.2–5.1%", ["−3.2–", "5.1%"]],
+    ] as const) {
+      const m = row(v);
+      expect(text(m)).toBe(`값${v}`);
+      expect(boxes(m, "ivitem")).toEqual([...two]);
+      // side by side, nothing between them (no space, no <wbr>: both engines break between two inline boxes)
+      expect(m).toContain(`</span><span class="ivitem">`);
+    }
+    expect(boxes(html(createElement(IvHero, { value: "$30.00–31.50" })), "ivitem")).toEqual(["$30.00–", "31.50"]);
+    // inside a " · " list: the item's two boxes, the dot on the second
+    const list = row("47주 · $30.00–31.50 · 정규장");
+    expect(text(list)).toBe("값47주 · $30.00–31.50 · 정규장");
+    expect(boxes(list, "ivitem")).toEqual(["47주 ·", "$30.00–", "31.50 ·", "정규장"]);
+    expect(boxes(row("$30.00–31.50 · 정규장"), "ivitem")).toEqual(["$30.00–", "31.50 ·", "정규장"]);
+    // its second half keeps a bracket's box
+    const est = row("$30.00–31.50(추정)");
+    expect([boxes(est, "ivitem").length, boxes(est, "ivest")]).toEqual([2, ["(추정)"]]);
+    // not a range: a date's hyphens, a minus, letters, two dashes, a dash with a word before or after it
+    for (const v of ["2026-11-17", "−0.18%p", "$32.57", "A–B", "1–2–3", "26일–28일", "3–오후"]) {
+      expect(row(v)).not.toContain("ivitem");
+      expect(text(row(v))).toBe(`값${v}`);
+    }
   });
 });
 

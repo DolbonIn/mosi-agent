@@ -80,23 +80,43 @@ function piece(text: string): ReactNode {
   );
 }
 
+/** a range between two numbers, one "–" with a digit on either side (the server's zoneText): "$30.00–31.50", "189,000–195,000원" */
+const RANGE = /^([^–]*\d–)(\d[^–]*)$/;
+
 /**
  * a formatted figure: each " · " item one box, the dot ending the item before (DD 2225 I2: "악화 2/8 · 심각 0/5 ·
  * 회복 / 3/6" at 320, text size 130 %), so a line breaks after a " · " or before a bracketed part; inside a box only
- * when it is wider than the whole line
+ * when it is wider than the whole line. A range (the server's zoneText) is two boxes side by side, the dash ending the
+ * first: "182,000–" | "186,500원" (screens-chat 1115: glued as one number it ran 29 px out of a card's row at 320, text
+ * size 130 %, both engines). Both engines break between two inline boxes with nothing between them (measured: a <wbr>
+ * there changed no line), so its line breaks after the "–" or not at all, and no character is added.
  */
 function figure(value: string): ReactNode {
   const items = value.split(" · ");
-  if (items.length === 1) return piece(value);
-  return items.map((it, i) => (
-    <Fragment key={i}>
-      {i > 0 && " "}
-      <span className="ivitem">
-        {piece(it)}
-        {i < items.length - 1 && " ·"}
-      </span>
-    </Fragment>
-  ));
+  if (items.length === 1 && !RANGE.test(value)) return piece(value);
+  return items.map((it, i) => {
+    const dot = i < items.length - 1 && " ·";
+    const r = RANGE.exec(it);
+    return (
+      <Fragment key={i}>
+        {i > 0 && " "}
+        {r ? (
+          <>
+            <span className="ivitem">{piece(r[1]!)}</span>
+            <span className="ivitem">
+              {piece(r[2]!)}
+              {dot}
+            </span>
+          </>
+        ) : (
+          <span className="ivitem">
+            {piece(it)}
+            {dot}
+          </span>
+        )}
+      </Fragment>
+    );
+  });
 }
 
 /** a card's group of rows: a hairline and 12px above, 6px between rows */
