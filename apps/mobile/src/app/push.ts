@@ -12,7 +12,7 @@
  *   screen may offer to (DD 2330: the notification settings card and the invest screen's paper use the same rule).
  */
 import { ApiError, apiGet, apiPost } from "../api/client";
-import { callStore } from "../screens/chat/call/callState";
+import { lowerCallCard } from "../screens/chat/call/callState";
 import { getScreen, nav } from "./nav";
 
 export type PushState = "unsupported" | "no_permission" | "off" | "subscribed" | "invalid" | "error";
@@ -174,10 +174,10 @@ export function messageTarget(data: unknown): PushTarget | null {
  * of the tab nav acts on is popped here too — from another tab, once a switch still waiting is dropped, or while the chat
  * chunk is still coming (whatever was on it, a call screen too, is dropped). The investment screen on 나의 모시: from
  * another tab its stack is kept, and 투자 already on its top is shown as it is. A call card on screen goes down to the
- * island first, as its 접기 button does; the call goes on.
+ * island first (lowerCallCard, as its 접기 button does), before anything moves under it; the call goes on.
  */
 export function openTarget(t: PushTarget): void {
-  lowerCall();
+  lowerCallCard();
   if ("threadId" in t) {
     nav.setTab("chat");
     nav.popToRoot();
@@ -187,16 +187,6 @@ export function openTarget(t: PushTarget): void {
   nav.setTab("profile");
   if (!getScreen("invest") || nav.current()?.screen === "invest") return;
   nav.push("invest", undefined, { title: "투자" });
-}
-
-/**
- * The call card (full screen, over everything) down to the island, as its 접기 button does: setCallOpen(false) is this
- * patch and the island folded, and with the card up the island is folded already (a long-press on it while the call is
- * still connecting is left as it is here). The call goes on; with no call, or the card down, nothing changes. callState
- * is the call's tiny state in the entry (callStore.ts stays a lazy chunk).
- */
-function lowerCall() {
-  callStore.patch({ open: false });
 }
 
 /**

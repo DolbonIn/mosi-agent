@@ -6,7 +6,7 @@ import { dropStoppedSteers, steerDropped } from "../composerStore";
 import { createMic, createRecognizer, speechSupport, type Mic, type Recognizer } from "./speech";
 import { isEcho, speakable, speechCutter, type SpeechCutter } from "./speechText";
 import { audioContext, unlockAudio } from "./audioUnlock";
-import { callStore, IDLE_CALL, PHASE_TEXT, type CallLine } from "./callState";
+import { callStore, IDLE_CALL, lowerCallCard, PHASE_TEXT, type CallLine } from "./callState";
 import { canSpeak, closeVoice, openReply, stopVoice, type ReplyVoice, type SpeakOutcome } from "./voice";
 import { holdMsFrom, lineHold } from "./lineHold";
 
@@ -663,7 +663,8 @@ function attachMic(m: Mic, my: number, waiting: string) {
 
 export function setCallOpen(open: boolean) {
   if (!callStore.get().active) return;
-  callStore.patch({ open });
+  if (open) callStore.patch({ open: true });
+  else lowerCallCard();
   linking = true;
   island.updateCall({ expanded: false, held: false });
   linking = false;
