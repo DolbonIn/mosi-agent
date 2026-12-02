@@ -1,4 +1,4 @@
-import { APP_THEME, FULL_VIEW, krw, levelChart, num, sma, UNKNOWN_TEXT, usd, type Bar, type ChartLayout, type ChartLevel, type ChartTheme, type LevelChart } from "@pickle/quant";
+import { APP_THEME, FULL_VIEW, krw, levelChart, num, sma, UNKNOWN_TEXT, usd, type Bar, type ChartIssue, type ChartLayout, type ChartLevel, type ChartTheme, type LevelChart } from "@pickle/quant";
 
 /**
  * InvestChart's arithmetic, kept out of the component so it can be tested without a DOM (DD 2145 "앱 차트 부품",
@@ -66,6 +66,20 @@ export function drawChart(input: ChartInput, width: number, scale: number, base:
   }
   return { chart, days: Math.min(layout.days, input.bars.length), layout };
 }
+
+/**
+ * What the part drew, for a card around it (screens-chat 1055; DD 1022 4 / 7): the days shown (a header's 일봉 N일) and
+ * quant's issues, the levels whose line or price the picture could not show at this width and text size (label_dropped,
+ * level_offscale, label_price_dropped, level_invalid; `{ code, kind, price }`, kind "current" for the last close's tag).
+ * null: the width is known and the input cannot be drawn (the card shows the server's chartNote instead).
+ */
+export type ChartDrawn = { days: number; issues: readonly ChartIssue[] } | null;
+
+/** a draw as ChartDrawn (null when drawChart could not draw) */
+export const drawnOf = (d: { chart: Pick<LevelChart, "issues">; days: number } | null): ChartDrawn => (d ? { days: d.days, issues: d.chart.issues } : null);
+
+/** equal keys, nothing new to tell: the days and every issue's code, kind and price, in quant's order */
+export const drawnKey = (d: ChartDrawn): string => (d ? `${d.days}|${d.issues.map((i) => `${i.code}:${i.kind}:${i.price}`).join(",")}` : "none");
 
 /** the drawn bar nearest to x (the plot's own px; the SVG is drawn 1:1) */
 export function nearestBar(chart: Pick<LevelChart, "bars">, x: number): number {

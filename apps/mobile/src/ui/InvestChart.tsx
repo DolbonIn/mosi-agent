@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEven
 import { APP_THEME, FULL_VIEW, type ChartLayout, type Stroke } from "@pickle/quant";
 import { SPRING } from "../motion/springs";
 import { useTierValue } from "../motion/tier";
-import { chartHeight, drawChart, nearestBar, readings, type ChartInput } from "./investChartFit";
+import { chartHeight, drawChart, drawnKey, drawnOf, nearestBar, readings, type ChartDrawn, type ChartInput } from "./investChartFit";
 import "./InvestChart.css";
 
 /**
@@ -12,7 +12,12 @@ import "./InvestChart.css";
  * size, the days shown fitted to the plot (3 px a bar, 30–60). The SVG's colours are the theme's CSS variables, so a
  * theme change needs no redraw. The legend (short line samples and words) sits above the SVG, outside it, with the
  * days actually shown at its end (일봉 40일: the words say what the picture shows; DD 0914 D5). A card whose header
- * says the days passes `days={false}` and reads them from `onDays`.
+ * says the days passes `days={false}` and reads them from `onDrawn`.
+ *
+ * `onDrawn` (screens-chat 1055): what was drawn — the days and quant's issues (the levels whose line or price the picture
+ * could not show), or null once the width is known and the input cannot be drawn. It is told in a layout effect, before
+ * the browser paints, so a header and the rows a card lifts are right from the first frame the chart is seen in; it is
+ * told again only when that changes (a new width, text size or input that draws the same days and issues tells nothing).
  *
  * `crosshair` (the full view, the symbol screen): a finger that first moves sideways brings a crosshair that snaps to
  * the nearest day (touch-action: pan-y, so a vertical move still scrolls the screen); its reading sits at the top of the
@@ -28,7 +33,7 @@ export function InvestChart({
   layout = FULL_VIEW,
   crosshair = false,
   days: showDays = true,
-  onDays,
+  onDrawn,
   className,
 }: {
   input: ChartInput;
@@ -37,8 +42,8 @@ export function InvestChart({
   crosshair?: boolean;
   /** the days shown at the legend's end (default); false when a header says them */
   days?: boolean;
-  /** the days actually shown, for a header that says them (DD 0914 D5: 일봉 40일) */
-  onDays?: (days: number) => void;
+  /** what was drawn: the days shown (DD 0914 D5: a header's 일봉 40일) and the levels the picture could not show; null when it cannot draw */
+  onDrawn?: (drawn: ChartDrawn) => void;
   className?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -66,9 +71,15 @@ export function InvestChart({
   }, [input, width, scale, layout]);
   const reads = useMemo(() => (drawn && crosshair ? readings(input, drawn.chart) : []), [drawn, crosshair, input]);
   const days = drawn?.days ?? null;
-  useEffect(() => {
-    if (days !== null) onDays?.(days);
-  }, [days, onDays]);
+  const told = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (width <= 0 || !onDrawn) return;
+    const d = drawnOf(drawn);
+    const key = drawnKey(d);
+    if (key === told.current) return;
+    told.current = key;
+    onDrawn(d);
+  });
 
   const hair = useHair(crosshair && !!drawn, reduce, (clientX) => {
     const el = box.current;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { FULL_VIEW, PHONE_CARD, type Bar, type ChartLevel } from "@pickle/quant";
-import { chartHeight, chartName, DAYS_MAX, DAYS_MIN, dayWords, daysFor, drawChart, nearestBar, readings, themeAt, type ChartInput } from "../src/ui/investChartFit";
+import { chartHeight, chartName, DAYS_MAX, DAYS_MIN, dayWords, daysFor, drawChart, drawnKey, drawnOf, nearestBar, readings, themeAt, type ChartInput } from "../src/ui/investChartFit";
 
 // synthetic weekday bars from 2025-12-01, a slow wave around 30 (no market data)
 function barsOf(n: number, base = 30, amp = 3): Bar[] {
@@ -98,5 +98,35 @@ describe("InvestChart's arithmetic (DD 2145, DD 0914 D3 / D5)", () => {
     expect(nearestBar(chart, -50)).toBe(0);
     expect(nearestBar(chart, 9999)).toBe(chart.bars.length - 1);
     expect(dayWords("2026-11-26")).toBe("11월 26일");
+  });
+  test("what the part tells a card (screens-chat 1055): the days and quant's issues, keyed so an equal draw tells nothing", () => {
+    // a stop far under the plot, an alert that is not a number, and two supports and a resistance crowding the close
+    const crowd = [...LEVELS.slice(1), { kind: "stop", price: 5 }, { kind: "alert", price: Number.NaN }, { kind: "support", price: 29.9 }, { kind: "support", price: 30.1 }, { kind: "resistance", price: 30.2 }] as ChartLevel[];
+    const at = (w: number, s: number, levels = crowd) => drawChart({ ...input(), levels }, w, s, PHONE_CARD);
+    const wide = at(358, 1);
+    const told = drawnOf(wide)!;
+    expect(told.days).toBe(wide.days);
+    expect(told.issues).toBe(wide.chart.issues);
+    expect(told.issues.map((i) => [i.code, i.kind])).toEqual([["level_invalid", "alert"], ["level_offscale", "stop"]]);
+    // narrow and large type: the crowded labels give way (their rows are the ones a card lifts)
+    const big = drawnOf(at(288, 2))!;
+    expect(big.issues.map((i) => `${i.code}:${i.kind}:${i.price}`)).toEqual(["level_invalid:alert:NaN", "level_offscale:stop:5", "label_dropped:support:30.1", "label_dropped:support:29.9", "label_price_dropped:target1:36.5", "label_price_dropped:resistance:30.2"]);
+    expect(drawnKey(big)).toBe(`${big.days}|level_invalid:alert:NaN,level_offscale:stop:5,label_dropped:support:30.1,label_dropped:support:29.9,label_price_dropped:target1:36.5,label_price_dropped:resistance:30.2`);
+    // the same days and issues at another width: the same key (nothing new to tell)
+    expect(drawnKey(drawnOf(at(360, 1)))).toBe(drawnKey(told));
+    // other days, the same issues; the same days, other issues: other keys
+    const narrow = drawnOf(at(288, 1))!;
+    const codes = (d: NonNullable<typeof told>) => d.issues.map((i) => `${i.code}:${i.kind}:${i.price}`);
+    expect([narrow.days !== told.days, codes(narrow), drawnKey(narrow) !== drawnKey(told)]).toEqual([true, codes(told), true]);
+    const calm = drawnOf(at(358, 1, LEVELS))!;
+    expect([calm.days, calm.issues.length, drawnKey(calm) !== drawnKey(told)]).toEqual([told.days, 0, true]);
+    // the same days and codes, a level's price or kind changed (a card matches its rows by kind and price): other keys
+    const swap = (k: number, lv: ChartLevel) => crowd.map((l, i) => (i === k ? lv : l));
+    const moved = drawnOf(at(358, 1, swap(2, { kind: "stop", price: 4 })))!;
+    const other = drawnOf(at(358, 1, swap(3, { kind: "invalidate", price: Number.NaN })))!;
+    expect([moved.days, other.days, codes(moved), codes(other)]).toEqual([told.days, told.days, ["level_invalid:alert:NaN", "level_offscale:stop:4"], ["level_invalid:invalidate:NaN", "level_offscale:stop:5"]]);
+    expect(new Set([drawnKey(told), drawnKey(moved), drawnKey(other)]).size).toBe(3);
+    // cannot draw: null
+    expect([drawnOf(null), drawnKey(null)]).toEqual([null, "none"]);
   });
 });
