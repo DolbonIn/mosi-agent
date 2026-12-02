@@ -1,5 +1,6 @@
 import type { InvestAlertCard, InvestCall, InvestNum as Num, InvestStopCard } from "@pickle/protocol";
 import { UNKNOWN_TEXT, type Signal } from "@pickle/quant";
+import { Fragment } from "react";
 import { getScreen, nav } from "../../../app/nav";
 import { IvDisclaimer, IvFoot, IvHero, IvRow, IvRows, ModeWord, SignalMark } from "../../../ui/Invest";
 import { copy } from "../../../ui/Text";
@@ -33,12 +34,27 @@ function Lines({ lines, className }: { lines: string[] | undefined; className: s
   );
 }
 
-/** 전화로 알렸어요 · 00:46, or the half mark and 전화를 걸지 못했어요 · {까닭} (DD 2010 §5) */
-function CallLine({ call }: { call: InvestCall }) {
+/**
+ * 전화로 알렸어요 · 00:46, or the half mark and 전화를 걸지 못했어요 · {까닭} (DD 2010 §5); the 08:00 report's too (DD 1111).
+ * Each " · " part a box, the " ·" kept on the one before and the mark in the first, so a line breaks after " · " first
+ * (DD 1111: "전화를 걸지 못했어요 · 오늘" | "투자 전화 10통을 다 썼어요" was drawn at 320 × 1.3, and "… 10통을 다" |
+ * "썼어요" at 390); inside a part the words as copy() ties them, as the whole line was; a part wider than the line
+ * still wraps inside
+ */
+export function CallLine({ call }: { call: InvestCall }) {
+  const parts = call.text.split(" · ");
   return (
     <p className="ivcall" data-ok={call.ok ? "true" : "false"}>
-      {!call.ok && <SignalMark signal="caution" />}
-      {copy(call.text, { sentences: false })}
+      {/* the space between the parts outside their boxes: a trailing space inside an inline-block is not drawn */}
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          <span className="ivcall-part">
+            {i === 0 && !call.ok && <SignalMark signal="caution" />}
+            {copy(i < parts.length - 1 ? `${part} ·` : part, { sentences: false })}
+          </span>
+          {i < parts.length - 1 ? " " : null}
+        </Fragment>
+      ))}
     </p>
   );
 }

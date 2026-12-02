@@ -199,8 +199,12 @@ describe("invest_alert (DD 1935 §2-1)", () => {
     expect(okLine).not.toContain("sigmark");
     expect(text(okLine)).toBe("전화로 알렸어요 · 00:46");
     const no = view(alertCard(input({ call: callText({ ok: false, at: NOW, reason: "not_verified" }) })));
-    expect(no).toMatch(/<p class="ivcall" data-ok="false"><svg class="sigmark[^"]*"[^>]*data-signal="caution"/);
+    // the mark first, in the first " · " part's box (CallLine: a line breaks after " · " first, DD 1111)
+    expect(no).toMatch(/<p class="ivcall" data-ok="false"><span class="ivcall-part"><svg class="sigmark[^"]*"[^>]*data-signal="caution"/);
     expect(text(no)).toContain("전화를 걸지 못했어요 · 번호를 인증하지 않았어요");
+    // one box per " · " part, each line (the report card's line is the same part: qa/invest-daily-call.test.ts)
+    expect(okLine.split('class="ivcall-part"').length - 1).toBe(2);
+    expect(no.split('class="ivcall-part"').length - 1).toBe(2);
   });
 
   test("규칙 보기 only where 투자 is in the app and the card can be pressed", () => {

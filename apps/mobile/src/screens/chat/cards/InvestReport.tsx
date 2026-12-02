@@ -10,6 +10,7 @@ import { ProgressBar } from "../../../ui/ProgressBar";
 import { copy, glued } from "../../../ui/Text";
 import { openMedia, type MediaFile } from "../../more/archive/MediaGrid";
 import { attachmentsRes } from "../../more/data";
+import { CallLine } from "./InvestCards";
 import { whenText } from "./InvestEvent";
 
 /**
@@ -17,7 +18,8 @@ import { whenText } from "./InvestEvent";
  *   invest_daily  (the server's card, B2c-1 at 47dd01d) title + time (the head opens the 보고서 screen once it is in the
  *                 app: DD 0059 §2-4); the holiday line; up to two highlight lines (danger full mark, caution half, a
  *                 recovery line plain; 외 n건); the stage line (two groups, a line breaks only at its "·": 0059 §2-1),
- *                 the pending line right under it (§1-3: said once), the move line with its tone's mark (DD 0828 1a);
+ *                 the pending line right under it (§1-3: said once), the move line with its tone's mark (DD 0828 1a),
+ *                 the call line last in that group when the rise placed a call (DD 1111);
  *                 the data-gap line; three summary lines, or the no-summary line; the 11-indicator tally in the server's
  *                 first row's place (each item whole) and the other rows; 일정 (D-1, DD 0109); 심층판 보기 (심층판
  *                 만드는 중 while it is made, none without a deck; the word is 심층판: DD 0153 C); foot + closing sentence
@@ -230,6 +232,10 @@ export function InvestDailyCardView({ card, threadId, messageId, interactive = t
         {card.stageSub && (
           <MoveLine text={card.stageSub} mark={card.stageTone && <SignalMark signal={card.stageTone === "danger" ? "risk" : "caution"} />} tone={card.stageTone} />
         )}
+        {/* the call this reading's rise placed (calls.stage, DD 2016 §5), right after what it was placed for: the
+            group's last line, the alert card's line (DD 1111); it comes a few seconds later, when the call is over and
+            the message is written again, with no motion */}
+        {card.call && <CallLine call={card.call} />}
       </div>
       {/* sources that did not answer today (code's line; the summary does not repeat it: DD 0828 1b, 2) */}
       {card.dataGap && (
