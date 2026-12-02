@@ -99,13 +99,20 @@ function TextPreview({ id }: { id: string }) {
   );
 }
 
+/** a PDF frame whose viewer never says it drew (no load) comes in after this long (DD 0451 2) */
+const PDF_SHOW_MS = 1000;
+
 /**
  * PDF preview: the server forbids framing its responses (X-Frame-Options: DENY), so the file is fetched with the
- * bearer token and framed from a same-origin blob: URL (revoked on close).
+ * bearer token and framed from a same-origin blob: URL (revoked on close). Its box is the frame's from the first frame
+ * (archive.css .is-pdf), the placeholder in it; the frame lands over the placeholder unseen and fades in once its viewer
+ * has drawn (load, else after PDF_SHOW_MS): shown at once it would be a blank white box until then, a flash in dark (DD
+ * 0451 2). A PDF that fails says so in the same box (DD 0451 3).
  */
 function PdfPreview({ a }: { a: MediaFile }) {
   const [src, setSrc] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     const ctrl = new AbortController();
     let url: string | null = null;
@@ -122,15 +129,28 @@ function PdfPreview({ a }: { a: MediaFile }) {
       if (url) URL.revokeObjectURL(url);
     };
   }, [a.id]);
-  if (err) return <InlineError>{err}</InlineError>;
-  if (!src)
+  useEffect(() => {
+    if (!src) return;
+    const t = setTimeout(() => setReady(true), PDF_SHOW_MS);
+    return () => clearTimeout(t);
+  }, [src]);
+  if (err)
     return (
-      <div className="arc-media__none" role="status">
+      <div className="arc-media__none arc-media__fail" role="alert">
+        <Icon name="doc" size={28} />
+        <span>{err}</span>
+      </div>
+    );
+  return (
+    <>
+      {/* stays under the frame as it fades in; once it is in, no longer said */}
+      <div className="arc-media__none" role={ready ? undefined : "status"} aria-hidden={ready || undefined}>
         <Icon name="doc" size={28} />
         <span>PDF를 불러오는 중이에요</span>
       </div>
-    );
-  return <iframe src={src} title={`${a.filename} 미리보기`} className="arc-media__pdf" />;
+      {src && <iframe src={src} title={`${a.filename} 미리보기`} className="arc-media__pdf" data-ready={ready || undefined} onLoad={() => setReady(true)} />}
+    </>
+  );
 }
 
 /** exported for its unit test (qa/invest-cards-2.test.ts: the lines it draws for a file whose size is unknown) */
@@ -152,7 +172,8 @@ export function MediaView({ a, api }: { a: MediaFile; api: SheetApi }) {
   };
   return (
     <div className="arc-media">
-      <div className="arc-media__preview">
+      {/* a PDF's box is its frame's from the first frame (archive.css .is-pdf) */}
+      <div className={`arc-media__preview${isPdf(a.mime) ? " is-pdf" : ""}`}>
         {isImage(a.mime) && !broken ? (
           <img src={url} alt={a.filename} className="arc-media__img" onError={() => setBroken(true)} />
         ) : isPdf(a.mime) ? (

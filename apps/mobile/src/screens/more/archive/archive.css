@@ -245,11 +245,29 @@
   max-height: 56vh;
   object-fit: contain;
 }
+/* A PDF holds its frame's box from the first frame (DD 0451 1): the sheet morphs to the size measured at the press, so
+   a frame landing in a smaller placeholder grew it at once, mid-morph or after (461.8 → 784 px at 320 × 1.3). The
+   placeholder and the frame share the box's one cell; the frame fades in over it once drawn (DD 0451 2). */
+.arc-media__preview.is-pdf {
+  height: 56vh;
+}
+.arc-media__preview.is-pdf > * {
+  grid-area: 1 / 1;
+}
 .arc-media__pdf {
   width: 100%;
   height: 56vh;
   border: 0;
   background: #fff;
+  opacity: 0;
+  transition: opacity var(--dur-fade) var(--ease-fade);
+}
+.arc-media__pdf[data-ready] {
+  opacity: 1;
+}
+/* a PDF that failed: its error in the same box, in InlineError's color (DD 0451 3) */
+.arc-media__fail > span {
+  color: var(--danger);
 }
 .arc-media__preview .arc-text,
 .arc-media__preview .arc-lines {
