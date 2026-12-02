@@ -81,7 +81,7 @@ export const MessageRow = memo(function MessageRow({
   // and the shrink moved the reader's place in WebKit).
   if (live) {
     return (
-      <motion.div className="msg-row msg-asst msg-live" aria-busy={streaming || undefined}>
+      <motion.div className="msg-row msg-asst msg-live" data-mid={m.id} aria-busy={streaming || undefined}>
         <AssistantBody id={m.id} text={m.text} tools={m.tools} cards={m.cards} live ctx={ctx} face={friend ? null : ctx.agentSpec} />
       </motion.div>
     );
@@ -89,7 +89,7 @@ export const MessageRow = memo(function MessageRow({
 
   if (m.role === "event") {
     return (
-      <motion.div className="msg-event" {...enter}>
+      <motion.div className="msg-event" data-mid={m.id} {...enter}>
         <span>{m.text}</span>
       </motion.div>
     );
@@ -98,7 +98,7 @@ export const MessageRow = memo(function MessageRow({
   const mine = m.role === "user" && (!friend || author === "me" || !author);
   if (mine) {
     return (
-      <motion.div className="msg-row msg-me" data-failed={failed || undefined} {...enter}>
+      <motion.div className="msg-row msg-me" data-mid={m.id} data-failed={failed || undefined} {...enter}>
         <div className="bubble bubble-me">
           {m.attachments.length > 0 && <Attachments items={m.attachments} note={deletedNote(m.author, ctx.thread)} />}
           {m.text && <BubbleText text={m.text} fit={!m.attachments.length} />}
@@ -124,7 +124,7 @@ export const MessageRow = memo(function MessageRow({
   // friend thread: peer (human) bubble on the left
   if (friend && author === "peer") {
     return (
-      <motion.div className="msg-row msg-other" data-author="peer" {...enter}>
+      <motion.div className="msg-row msg-other" data-mid={m.id} data-author="peer" {...enter}>
         <Avatar spec={peerFace(ctx.thread?.peer?.userId)} size={30} breathing={false} />
         <div className="msg-col">
           <span className="msg-author">{m.author?.name ?? `${ctx.thread?.peer?.displayName ?? "친구"} 님`}</span>
@@ -145,7 +145,7 @@ export const MessageRow = memo(function MessageRow({
   if (friend) {
     const spec: AvatarSpec = peerAgent ? { hue: hueOf(`${ctx.thread?.peer?.userId ?? "p"}:agent`), shape: "drop", eyes: "oval" } : ctx.agentSpec;
     return (
-      <motion.div className="msg-row msg-other" data-author={author ?? "my-agent"} {...enter}>
+      <motion.div className="msg-row msg-other" data-mid={m.id} data-author={author ?? "my-agent"} {...enter}>
         <Avatar spec={spec} size={30} breathing={false} />
         <div className="msg-col">
           <span className="msg-author">{m.author?.name ?? ctx.agentName}</span>
@@ -155,7 +155,7 @@ export const MessageRow = memo(function MessageRow({
     );
   }
   return (
-    <motion.div className="msg-row msg-asst" {...enter}>
+    <motion.div className="msg-row msg-asst" data-mid={m.id} {...enter}>
       {body}
     </motion.div>
   );

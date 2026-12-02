@@ -74,7 +74,9 @@ export function ThreadScreen({ route }: ScreenProps) {
 
   const footer = thread && isMeetThread(thread) ? <MeetLive threadId={thread.id} agentName={agent?.name ?? "모시"} /> : null;
 
-  return <ThreadView threadId={threadId} routeKey={route.key} active={active} header={header} footer={footer} />;
+  // a tapped notification's message (app/push.ts openTarget): the thread opens at it
+  const landOn = typeof route.params?.messageId === "string" ? (route.params.messageId as ID) : null;
+  return <ThreadView threadId={threadId} routeKey={route.key} active={active} header={header} footer={footer} landOn={landOn} />;
 }
 
 /** the call card (a lazy chunk with the rest of the call code): mounted from the first call on, then kept for its exits */

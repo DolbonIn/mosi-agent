@@ -16,6 +16,8 @@ import { launchCall } from "./call/launch";
 import { Composer } from "./Composer";
 import { dropStoppedSteers, errorAnchorOf, errorRowAfter, markReceipt, turnStarted, useErrorWait, useReceipts } from "./composerStore";
 import { EmptyThread } from "./EmptyThread";
+import { whenEntered } from "../../app/navLayers";
+import { landingStop, scrollKey, seenMoved, seenRow, showLandBand, whenStill, type SeenRow } from "./landing";
 import { DateSeparator, DraftRow, draftHasContent, FollowUpRow, markSchedulesSeen, MessageRow, offerScheduleUndo, peerFace, type RowContext } from "./Messages";
 import { arrivedBelow, type NewsMark } from "./newsBelow";
 import { keptScrollTop, olderAnchor, type OlderAnchor } from "./olderPage";
@@ -37,12 +39,14 @@ export interface ThreadViewProps {
   header?: ReactNode;
   /** after the last message (e.g. a live meeting's controls) */
   footer?: ReactNode;
+  /** a message to open at, its head under the top bar (a tapped notification's: landing.ts) */
+  landOn?: ID | null;
 }
 
-export function ThreadView({ threadId, routeKey, active, header, footer }: ThreadViewProps) {
+export function ThreadView({ threadId, routeKey, active, header, footer, landOn = null }: ThreadViewProps) {
   return (
     <Screen routeKey={routeKey} composer className="thread-screen">
-      {threadId ? <ThreadBody threadId={threadId} active={active} header={header} footer={footer} /> : <ThreadSkeleton />}
+      {threadId ? <ThreadBody threadId={threadId} routeKey={routeKey} active={active} header={header} footer={footer} landOn={landOn} /> : <ThreadSkeleton />}
     </Screen>
   );
 }
@@ -57,7 +61,7 @@ function ThreadSkeleton() {
   );
 }
 
-function ThreadBody({ threadId, active, header, footer }: { threadId: ID; active: boolean; header?: ReactNode; footer?: ReactNode }) {
+function ThreadBody({ threadId, routeKey, active, header, footer, landOn }: { threadId: ID; routeKey: string; active: boolean; header?: ReactNode; footer?: ReactNode; landOn: ID | null }) {
   const scroller = useScroller();
   const data = useMessages(threadId);
   const thread = useKeptThread(threadId);
@@ -82,6 +86,23 @@ function ThreadBody({ threadId, active, header, footer }: { threadId: ID; active
   // the newest answer (its message id) and whether the person has released it (scrolled past its head, tapped
   // "새 메시지", sent): until then following the end stops where its head rests under the top bar
   const head = useRef<{ key: ID | null; spent: boolean }>({ key: null, spent: false });
+  // a message to land on (landing.ts: the route's), kept until it is drawn (the first page, a re-read, the stream) or
+  // the person takes over. Landed at opening, its place is held while late layout above it (bubbles fitted, images
+  // decoded) moves it, until the person takes over (DD 0356, 0428-d, 0429: a touch, the wheel, the mouse, a key that
+  // scrolls, a scroll of theirs with none of these; the end asked for) or its row is gone
+  const landing = useRef<ID | null>(landOn);
+  const landHold = useRef<{ id: ID } | null>(null);
+  // a glide to a message landed on later, waiting for its band to start (land below); dropped if the person takes over
+  const landGo = useRef<{ id: ID; go: () => void } | null>(null);
+  // the row the person sees while a landing is kept, held or waits to glide, and its top (landing.ts seenRow), so that a
+  // scroll of theirs is told from the browser's (DD 0428-d): read again whenever the list's layout changes (the
+  // ResizeObserver below), as after the app's puts and after what the browser's anchoring moved
+  const seen = useRef<SeenRow | null>(null);
+  const keepSeen = (el: HTMLElement) => {
+    const c = content.current;
+    const id = landHold.current?.id ?? landGo.current?.id ?? landing.current;
+    seen.current = c && id ? seenRow(el, rowsOf(c)) : null;
+  };
   const [newBelow, setNewBelow] = useState(false);
   const [composerH, setComposerH] = useState(56);
   const [sr, setSr] = useState("");
@@ -116,6 +137,11 @@ function ThreadBody({ threadId, active, header, footer }: { threadId: ID; active
     (smooth: boolean, of: ID | null = head.current.key) => {
       const el = scroller?.current;
       if (!el) return;
+      // the person asked for the end (sent, 새 메시지, the island; or a landing's own end): a landed message held, a
+      // landing still to come and a glide waiting for its band are theirs no more (DD 0356 2)
+      landHold.current = null;
+      landGo.current = null;
+      landing.current = null;
       // the person asked for the latest: the answer they were held at no longer holds the list (a newer one,
       // started meanwhile, still does)
       if (head.current.key === of) head.current.spent = true;
@@ -136,9 +162,65 @@ function ThreadBody({ threadId, active, header, footer }: { threadId: ID; active
     [scroller],
   );
 
+  // the thread on screen goes to a message (landing.ts) once it is drawn: its head under the top bar, or the end when
+  // the rest from it fits ("end"). Not drawn: kept (false). The glide waits for the band to start (before the next
+  // frame when the screen is still): WebKit drops a smooth scroll when the band goes in under it. The band holds at
+  // opacity 1 while the list glides and counts its 0.6 s from when it stops (DD 2207). Under reduced motion the list
+  // is put there at once
+  const land = useCallback(
+    (id: ID): boolean => {
+      const el = scroller?.current;
+      const c = content.current;
+      if (!el || !c) return false;
+      const at = landingTop(el, c, id);
+      if (at === null) return false;
+      landing.current = null;
+      pinned.current = false;
+      seeking.current = false;
+      const row = landingRow(c, id);
+      if (getTier().reduceMotion) {
+        if (row) showLandBand(el, row, whenEntered(routeKey));
+        if (at === "end") scrollToEnd(false);
+        else {
+          fitAhead(c, at);
+          put(el, at, wrote);
+        }
+        return true;
+      }
+      const band = row ? showLandBand(el, row, whenEntered(routeKey), { hold: true }) : null;
+      const go = () => {
+        if (landGo.current?.go !== go) return band?.play(); // the person took over meanwhile: theirs, the band as it is
+        landGo.current = null;
+        const to = landingTop(el, c, id) ?? at; // where it is now (the screen may have come in meanwhile)
+        if (to === "end") scrollToEnd(true);
+        else glide(el, c, to);
+        if (!band || !row) return;
+        const dest = () => (to === "end" ? el.scrollHeight : to);
+        whenStill(
+          () => row.getBoundingClientRect().top,
+          () => Math.abs(el.scrollTop - Math.min(dest(), el.scrollHeight - el.clientHeight)) <= 1,
+          band.play,
+        );
+      };
+      landGo.current = { id, go };
+      if (band) void band.started.then(go);
+      else go();
+      return true;
+    },
+    [scroller, scrollToEnd, routeKey],
+  );
+
   useEffect(() => {
     const el = scroller?.current;
     if (!el) return;
+    // the person takes over (DD 0356 1, DD 0429): stop chasing the end; a landing not made yet is theirs to drop, a
+    // landing made theirs to leave (no hold, no glide still to come)
+    const cancelSeek = () => {
+      seeking.current = false;
+      if (positioned.current) landing.current = null;
+      landHold.current = null;
+      landGo.current = null;
+    };
     const onScroll = () => {
       const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
       lastHeight.current = el.scrollHeight;
@@ -149,6 +231,9 @@ function ThreadBody({ threadId, active, header, footer }: { threadId: ID; active
       }
       const ours = wrote.current >= 0 && Math.abs(el.scrollTop - wrote.current) < 1;
       wrote.current = -1;
+      // a scroll the app did not write that moved the row the person sees is theirs, with no touch or key (VoiceOver, a
+      // focus, find in page); the browser's scroll anchoring keeps that row where it was, and is not (DD 0428-d)
+      if (!ours && seenMoved(seen.current, el)) cancelSeek();
       if (ours) return;
       pinned.current = dist < 80;
       if (!pinned.current) return;
@@ -157,15 +242,21 @@ function ThreadBody({ threadId, active, header, footer }: { threadId: ID; active
       const stop = headStop(el, content.current, head.current);
       if (stop !== null && stop < el.scrollTop - 1) head.current.spent = true;
     };
-    // the person takes over: stop chasing the end
-    const cancelSeek = () => (seeking.current = false);
+    // on the list: a touch, the wheel, the scrollbar or the mouse, a key that scrolls it (not one typed in a field)
+    const onKey = (e: KeyboardEvent) => {
+      if (scrollKey(e.key, e.target)) cancelSeek();
+    };
     el.addEventListener("scroll", onScroll, { passive: true });
     el.addEventListener("wheel", cancelSeek, { passive: true });
     el.addEventListener("touchstart", cancelSeek, { passive: true });
+    el.addEventListener("pointerdown", cancelSeek, { passive: true });
+    el.addEventListener("keydown", onKey);
     return () => {
       el.removeEventListener("scroll", onScroll);
       el.removeEventListener("wheel", cancelSeek);
       el.removeEventListener("touchstart", cancelSeek);
+      el.removeEventListener("pointerdown", cancelSeek);
+      el.removeEventListener("keydown", onKey);
       clearTimeout(seekTimer.current);
     };
   }, [scroller]);
@@ -181,6 +272,20 @@ function ThreadBody({ threadId, active, header, footer }: { threadId: ID; active
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         lastHeight.current = el.scrollHeight;
         return;
+      }
+      // a message landed on at opening: late layout above it does not move it off its place, until the person takes
+      // over (DD 0356). Its row gone (a re-read replaced the pages) or the rest from it fitting now (the end), the hold
+      // lets go and the list goes on as below
+      const hold = landHold.current;
+      if (hold) {
+        const at = landingTop(el, c, hold.id);
+        if (typeof at === "number") {
+          put(el, at, wrote);
+          lastHeight.current = el.scrollHeight;
+          keepSeen(el);
+          return;
+        }
+        landHold.current = null;
       }
       if (pinned.current) {
         const stop = headStop(el, content.current, head.current);
@@ -198,6 +303,7 @@ function ThreadBody({ threadId, active, header, footer }: { threadId: ID; active
         else put(el, el.scrollHeight, wrote);
       }
       lastHeight.current = el.scrollHeight;
+      keepSeen(el); // the layout changed: which row is seen, and where, read again
     });
     ro.observe(c);
     return () => ro.disconnect();
@@ -260,34 +366,61 @@ function ThreadBody({ threadId, active, header, footer }: { threadId: ID; active
   // what was on screen where it was
   const epoch = useRef(data.epoch);
   useLayoutEffect(() => {
-    const el = scroller?.current;
-    if (!el || !data.loaded) return;
-    const first = data.items[0]?.id ?? null;
-    if (epoch.current !== data.epoch) {
-      // a re-read replaced the pages held (over a page missed): start over at the end, as on opening (its rows don't
-      // enter: `since` below)
-      epoch.current = data.epoch;
-      positioned.current = false;
-      firstId.current = null;
-    }
-    if (!positioned.current) {
-      positioned.current = true;
-      // a newest answer taller than the screen opens at its head (its first line under the top bar), not at its end;
-      // no "새 메시지": nothing new arrived (the card cut off at the bottom says the answer goes on)
-      const stop = headStop(el, content.current, head.current);
-      put(el, stop ?? el.scrollHeight, wrote);
-      pinned.current = stop === null;
-      setNewBelow(false);
-      lastNews.current = { lastId, draft: draftNews, items: data.items }; // what the first page brings is not news
-    } else if (firstId.current && first !== firstId.current && data.items.some((m) => m.id === firstId.current)) {
-      const kept = older.current ? keptScrollTop(el.scrollTop, older.current) : null;
-      if (kept !== null) el.scrollTop = kept;
-      else el.scrollTop += el.scrollHeight - lastHeight.current; // no row to keep (none showed, or it went away)
-    }
-    older.current = null;
-    firstId.current = first;
-    lastHeight.current = el.scrollHeight;
-  }, [scroller, data.loaded, data.items]);
+    const run = () => {
+      const el = scroller?.current;
+      if (!el || !data.loaded) return;
+      const first = data.items[0]?.id ?? null;
+      if (epoch.current !== data.epoch) {
+        // a re-read replaced the pages held (over a page missed): start over at the end, as on opening (its rows don't
+        // enter: `since` below)
+        epoch.current = data.epoch;
+        positioned.current = false;
+        firstId.current = null;
+      }
+      if (!positioned.current) {
+        positioned.current = true;
+        // a message to land on that is drawn: its head under the top bar ("end": the end, as below)
+        const id = landing.current;
+        const at = id && content.current ? landingTop(el, content.current, id) : null;
+        if (at !== null) landing.current = null;
+        if (id && typeof at === "number") {
+          if (content.current) fitAhead(content.current, at);
+          put(el, at, wrote);
+          pinned.current = false;
+          landHold.current = { id };
+        } else {
+          // a newest answer taller than the screen opens at its head (its first line under the top bar), not at its end;
+          // no "새 메시지": nothing new arrived (the card cut off at the bottom says the answer goes on)
+          const stop = headStop(el, content.current, head.current);
+          put(el, stop ?? el.scrollHeight, wrote);
+          pinned.current = stop === null;
+        }
+        setNewBelow(false);
+        lastNews.current = { lastId, draft: draftNews, items: data.items }; // what the first page brings is not news
+        const landed = id && at !== null && content.current ? landingRow(content.current, id) : null;
+        if (landed) showLandBand(el, landed, whenEntered(routeKey)); // the band once the screen has come in (DD 2045-c)
+      } else if (firstId.current && first !== firstId.current && data.items.some((m) => m.id === firstId.current)) {
+        const kept = older.current ? keptScrollTop(el.scrollTop, older.current) : null;
+        if (kept !== null) el.scrollTop = kept;
+        else el.scrollTop += el.scrollHeight - lastHeight.current; // no row to keep (none showed, or it went away)
+      } else if (landing.current) land(landing.current); // the message to land on came after the opening (the stream)
+      older.current = null;
+      firstId.current = first;
+      lastHeight.current = el.scrollHeight;
+    };
+    if (scroller?.current) return run();
+    // a pushed screen: Screen's scroller ref is attached, and its scroll put back (readScroll: 0 for a new route), only
+    // after this effect first runs (a parent's layout effects come after its children's). With the first page already
+    // held (a thread opened before) nothing runs this again, so it runs once they are done: a microtask, still before
+    // the frame is drawn (a message to land on is there on the first frame, as when the page comes from the server)
+    let off = false;
+    queueMicrotask(() => {
+      if (!off) run();
+    });
+    return () => {
+      off = true;
+    };
+  }, [scroller, data.loaded, data.items, land, routeKey]);
 
   // load older when the top comes near
   const dataRef = useRef(data);
@@ -740,6 +873,24 @@ function charAt(row: Element, r: DOMRect, y: number): Drawn | null {
     if (at) return at;
   }
   return null;
+}
+
+/** the list's rows (Messages.tsx data-mid), in order */
+function rowsOf(c: HTMLElement): HTMLElement[] {
+  return [...c.querySelectorAll<HTMLElement>(":scope > [data-mid]")];
+}
+
+/** a message's row in the list (Messages.tsx data-mid), or null when it is not drawn */
+function landingRow(c: HTMLElement, id: ID): HTMLElement | null {
+  return rowsOf(c).find((r) => r.dataset.mid === id) ?? null;
+}
+
+/** where the list stands with this message's head under the top bar (landing.ts landingStop); null: not drawn */
+function landingTop(el: HTMLElement, c: HTMLElement, id: ID): number | "end" | null {
+  const row = landingRow(c, id);
+  if (!row) return null;
+  const y = row.offsetParent === el ? row.offsetTop : row.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+  return landingStop(y, parseFloat(getComputedStyle(el).paddingTop) || 0, el.scrollHeight, el.clientHeight);
 }
 
 /**

@@ -1053,3 +1053,40 @@ pre.md-code code {
   gap: 8px;
   width: 100%;
 }
+
+/* ── a message a tapped notification landed on (landing.ts, DD 1955 3) ──
+   a fill band the scroller's width behind its row (--land-left / --land-width from showLandBand), 0.6 s, then gone over
+   0.6 s. Opacity only, so it plays under reduced motion too: the times are DD's, not the --dur tokens (they go to 1 ms
+   there); the curve is the fade token's. The row is positioned and isolated only while marked (the band sits behind
+   its content, above nothing else) */
+.msg-row[data-landed],
+.msg-event[data-landed] {
+  position: relative;
+  isolation: isolate;
+}
+.msg-row[data-landed]::before,
+.msg-event[data-landed]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: -6px;
+  bottom: -6px;
+  left: var(--land-left, 0);
+  width: var(--land-width, 100%);
+  background: var(--fill);
+  pointer-events: none;
+  animation: msg-land-band 600ms var(--ease-fade) 600ms both;
+}
+/* a band held while the list glides to its row (DD 2207): opacity 1 until the list stops, then the 0.6 s + 0.6 s above */
+.msg-row[data-landed="hold"]::before,
+.msg-event[data-landed="hold"]::before {
+  animation: none;
+}
+@keyframes msg-land-band {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
