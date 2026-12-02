@@ -371,6 +371,12 @@ export const CALL_ROWS: { key: keyof InvestSettingsView["calls"]; title: string;
   { key: "expiry", title: "감시 기간 만료" },
 ];
 
+/**
+ * 정기 심층판 (DD 2153 §1, team-lead 2157b): one switch for both scheduled editions, the morning one after a US session
+ * and the one an hour before the US open; the server's scheduledDecks, off by default
+ */
+export const DECKS_ROW = { title: "정기 심층판", subtitle: "미국 장이 있었던 아침과 미국 장 시작 1시간 전에 만들어요" } as const;
+
 /** this device's lock-screen notifications (DD 0059 §5-4); `none`: the server sends none (push_off), so no row */
 export type LockScreen = "on" | "off" | "unsupported" | "none";
 export const LOCK_SCREEN_VALUE: Record<Exclude<LockScreen, "none">, string> = { on: "켜짐", off: "꺼짐", unsupported: "이 기기에서는 받을 수 없어요" };

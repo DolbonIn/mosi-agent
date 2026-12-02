@@ -39,6 +39,7 @@ import {
   type Draft,
   CALL_ROWS,
   callsGroup,
+  DECKS_ROW,
   canCheckToss,
   kstClock,
   LOCK_SCREEN_VALUE,
@@ -411,6 +412,9 @@ describe("⑥ 투자 설정 (DD 1935 §3-4, DD 2010 §4 / §6, DD 0059 §5, DD 0
     expect(callsGroup({ callBlock: "not_configured", callNote: "서버: 못 걸어요." })).toEqual({ notice: { text: "지금은 전화를 걸 수 없어요", verify: false }, foot: "가격 알림의 전화는 규칙마다 정해요." });
     expect(callsGroup({ callBlock: "not_verified", callNote: "x" }).notice).toEqual(phoneNotice({ callBlock: "not_verified" }));
     expect(CALL_ROWS.map((r) => [r.key, r.title, r.subtitle ?? null])).toEqual([["stopResult", "손절 결과", "모의 기록, 체결, 실패, 건너뜀"], ["stage", "단계 변화", null], ["expiry", "감시 기간 만료", null]]);
+  });
+  test("정기 심층판's row in DD 2153 §1's words", () => {
+    expect(DECKS_ROW).toEqual({ title: "정기 심층판", subtitle: "미국 장이 있었던 아침과 미국 장 시작 1시간 전에 만들어요" });
   });
   test("잠금 화면 알림's values (DD 0059 §5-4)", () => {
     expect(LOCK_SCREEN_VALUE).toEqual({ on: "켜짐", off: "꺼짐", unsupported: "이 기기에서는 받을 수 없어요" });

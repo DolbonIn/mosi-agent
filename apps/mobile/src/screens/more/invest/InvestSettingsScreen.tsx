@@ -19,20 +19,21 @@ import { useDeviceKeyless } from "./deviceKey";
 import { useModeCapsule } from "./mode";
 import { NoticeRow } from "./NoticeRow";
 import { applySettingsView, presentRealSheet } from "./RealSheet";
-import { CALL_ROWS, callsGroup, canCheckToss, canTurnOn, LOCK_SCREEN_VALUE, modeFoot, tossAlert, tossFoot, tossRow, type LockScreen } from "./rules";
-import type { InvestSettingsView } from "@pickle/protocol";
+import { CALL_ROWS, callsGroup, canCheckToss, canTurnOn, DECKS_ROW, LOCK_SCREEN_VALUE, modeFoot, tossAlert, tossFoot, tossRow, type LockScreen } from "./rules";
+import type { InvestSettingsPatch, InvestSettingsView } from "@pickle/protocol";
 import "./invest.css";
 
 /** the one Toss connection: the same vault entry and sheet as 연결 › 토스증권 (team-lead 0059, DD 0059 §5-1) */
 const TOSS_SERVICE = "toss-investment";
 
 /**
- * ⑥ 투자 설정 (DD 1935 §3-4, DD 2010 §4 / §6, DD 0059 §5 with DD 0103-b A–D). Four groups:
+ * ⑥ 투자 설정 (DD 1935 §3-4, DD 2010 §4 / §6, DD 0059 §5 with DD 0103-b A–D, DD 2153 §1). Five groups:
  * - 토스증권: the connection (the app's one, opening the same sheet as 연결 › 토스증권), a refusal or a cut key at the
  *   top in the server's words, the server's outbound IP to allow with 복사, and 연결 확인 (the server's check).
  * - 주문 모드: 실제 주문 and why it cannot be turned on (B3b). Pressed on, the switch stays off and the real-order sheet
  *   opens: only the server's enable turns it on. Off is at once, with no sheet (the safe side).
  * - 전화: which events no rule decides call, changed at once and back with the server's words if the PATCH fails.
+ * - 정기 심층판: the server's scheduled decks, one switch, changed the same way.
  * - 잠금 화면 알림: this device's state, leading to 알림 설정 (the one place that asks); no row while the server sends none.
  * Everything else is the overview's `settings`, kept current by the `invest` event. The top bar says the mode (a status
  * here; on 투자 the capsule opens this screen at 주문 모드, which is scrolled to the top of the view).
@@ -80,6 +81,7 @@ export function InvestSettingsScreen({ route }: ScreenProps) {
               <ModeSection s={s} />
             </div>
             <CallsSection s={s} />
+            <DecksSection s={s} />
             {lock !== "none" && (
               <ListSection className="iv-lock">
                 <ListRow
@@ -276,24 +278,30 @@ function ModeSection({ s }: { s: InvestSettingsView }) {
   );
 }
 
+/**
+ * A settings switch's change: at once, as the app's settings switches do; the server's view (and its `invest` event)
+ * follow. Refused, the screen goes back to what the server has and the island says so in the server's words.
+ */
+function patchAtOnce(patch: InvestSettingsPatch, change: (s: InvestSettingsView) => InvestSettingsView, failTitle: string) {
+  const st = investRes.store.get();
+  const before = st.data;
+  if (!before) return;
+  const mine = { ...before, settings: change(before.settings) };
+  investRes.store.set({ ...st, data: mine });
+  api.patchSettings(patch).then(
+    () => reloadInvest().catch(() => undefined),
+    (e) => {
+      // back to what the server has, unless something newer came in meanwhile
+      if (investRes.store.get().data === mine) investRes.store.set({ ...investRes.store.get(), data: before });
+      island.errorBanner(toApiError(e).message, failTitle);
+    },
+  );
+}
+
 function CallsSection({ s }: { s: InvestSettingsView }) {
   const g = callsGroup(s);
-  const set = (key: keyof InvestSettingsView["calls"]) => (on: boolean) => {
-    const st = investRes.store.get();
-    const before = st.data;
-    if (!before) return;
-    // at once, as the app's settings switches do; the server's view (and its `invest` event) follow
-    const mine = { ...before, settings: { ...before.settings, calls: { ...before.settings.calls, [key]: on } } };
-    investRes.store.set({ ...st, data: mine });
-    api.patchSettings({ calls: { [key]: on } }).then(
-      () => reloadInvest().catch(() => undefined),
-      (e) => {
-        // back to what the server has, unless something newer came in meanwhile
-        if (investRes.store.get().data === mine) investRes.store.set({ ...investRes.store.get(), data: before });
-        island.errorBanner(toApiError(e).message, "전화 설정을 바꾸지 못했어요");
-      },
-    );
-  };
+  const set = (key: keyof InvestSettingsView["calls"]) => (on: boolean) =>
+    patchAtOnce({ calls: { [key]: on } }, (v) => ({ ...v, calls: { ...v.calls, [key]: on } }), "전화 설정을 바꾸지 못했어요");
   return (
     <ListSection title="전화" footer={feet([g.foot])} className="iv-calls">
       {g.notice && <NoticeRow signal="caution" text={g.notice.text} className="iv-calls-notice" onPress={g.notice.verify ? (el) => presentPhone(el) : undefined} />}
@@ -306,6 +314,19 @@ function CallsSection({ s }: { s: InvestSettingsView }) {
           accessory={<Toggle label={r.title} checked={s.calls[r.key]} onChange={set(r.key)} />}
         />
       ))}
+    </ListSection>
+  );
+}
+
+/**
+ * 정기 심층판 (DD 2153 §1, team-lead 0924): the morning edition after a US session and the pre-open edition, on one
+ * switch; off by default. No group title: the row already says it (DD 1238 §3, the 잠금 화면 알림 group's rule).
+ */
+function DecksSection({ s }: { s: InvestSettingsView }) {
+  const set = (on: boolean) => patchAtOnce({ scheduledDecks: on }, (v) => ({ ...v, scheduledDecks: on }), "정기 심층판 설정을 바꾸지 못했어요");
+  return (
+    <ListSection className="iv-decks">
+      <ListRow title={DECKS_ROW.title} subtitle={DECKS_ROW.subtitle} className="iv-decks-row" accessory={<Toggle label={DECKS_ROW.title} checked={s.scheduledDecks} onChange={set} />} />
     </ListSection>
   );
 }
