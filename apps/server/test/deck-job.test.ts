@@ -11,7 +11,7 @@ import type { Card, InvestDeckCard, InvestOverview } from "@pickle/protocol";
 import { BROWSER_START_FAIL, CHECK_FAIL, NO_BROWSER_FAIL, type DeckBuild } from "../src/deck/build.ts";
 import { CHART_BARS_KEPT, DAILY_CHARTS_MAX, deckSnapshot, FIGURE_NAMES, NO_DATA_DAILY, noDataSymbol, symbolLabel, symbolPrefix, THRESHOLDS } from "../src/deck/data.ts";
 import { figureText, lintModelText } from "../src/deck/text.ts";
-import { renderSlide } from "../src/deck/render.ts";
+import { renderDeck, renderSlide } from "../src/deck/render.ts";
 import { cardOf, stopped } from "../src/deck/job.ts";
 import { CONDITION_TEXT } from "../src/invest/stages.ts";
 import { deckFixture } from "./deck-fixtures.ts";
@@ -28,6 +28,7 @@ import {
   PDF_DELETED_META,
   PROGRESS_EVERY_MS,
   RESTART_FAIL,
+  takeawayPeriod,
   type DeckMenu,
 } from "../src/deck/job.ts";
 import type { DeckData, DeckFigure, DeckPages, DeckSpec, IfThenSlide, RisksSlide, ScenariosSlide } from "../src/deck/types.ts";
@@ -142,6 +143,72 @@ describe("deckData: what the model may name, or why there is no deck", () => {
     expect(await nochrome.decks.deckData(c.id, "daily")).toEqual({ ok: false, code: "deck_no_browser", sentence: NO_BROWSER_FAIL });
     // no data before the guards, the guards before the server's own state
     expect(await nochrome.decks.deckData(c.id, "symbol", "SOXL")).toEqual({ ok: false, code: "not_watched", sentence: "감시 종목에 먼저 추가해 주세요." });
+  });
+});
+
+describe("a band ends with no period (team-lead 1137 1, DD 1138, DD 1219; real-1: twelve bands refused for a final period)", () => {
+  test("takeawayPeriod: one final period off a band's text, spaces after it too; a second period, !, ? and … stay", () => {
+    const out = (text: string) => {
+      const s = { sections: [], summary: [], slides: [{ kind: "numbers3", takeaway: { text, em: "가리켜요" } }, { kind: "hero" }] } as never as DeckSpec;
+      takeawayPeriod(s);
+      return (s.slides[0] as { takeaway: { text: string } }).takeaway.text;
+    };
+    expect(["가리켜요.", "가리켜요. ", "가리켜요..", "가리켜요!", "가리켜요?", "가리켜요…", "가리켜요", "3.5"].map(out)).toEqual(["가리켜요", "가리켜요", "가리켜요.", "가리켜요!", "가리켜요?", "가리켜요…", "가리켜요", "3.5"]);
+  });
+
+  test("takeawayPeriod: the em loses its one final period the same way (DD 1219: A–D all end on the em); an em left out stays out", () => {
+    const out = (text: string, em?: string) => {
+      const s = { sections: [], summary: [], slides: [{ kind: "numbers3", takeaway: em === undefined ? { text } : { text, em } }] } as never as DeckSpec;
+      takeawayPeriod(s);
+      return (s.slides[0] as { takeaway: unknown }).takeaway;
+    };
+    const both = { text: "세 숫자가 같은 쪽을 가리켜요", em: "같은 쪽을 가리켜요" };
+    // DD 1219's table: A text only, B both, C neither, D em only
+    expect(out("세 숫자가 같은 쪽을 가리켜요.", "같은 쪽을 가리켜요")).toEqual(both);
+    expect(out("세 숫자가 같은 쪽을 가리켜요.", "같은 쪽을 가리켜요.")).toEqual(both);
+    expect(out("세 숫자가 같은 쪽을 가리켜요", "같은 쪽을 가리켜요")).toEqual(both);
+    expect(out("세 숫자가 같은 쪽을 가리켜요", "같은 쪽을 가리켜요. ")).toEqual(both);
+    // the em's !, ?, …, a second period stay (the checks send them back)
+    expect(["가리켜요..", "가리켜요!", "가리켜요?", "가리켜요…"].map((em) => (out("가리켜요", em) as { em: string }).em)).toEqual(["가리켜요.", "가리켜요!", "가리켜요?", "가리켜요…"]);
+    expect(out("세 숫자가 같은 쪽을 가리켜요.")).toEqual({ text: "세 숫자가 같은 쪽을 가리켜요" });
+  });
+
+  test("the tool's path: startDeck takes the period off before the checks; the kept spec has the band without it, drawn with em at its end; an em's own period too; ! still goes back", async () => {
+    const w = await world();
+    const a = await w.person("alice");
+    await judge(w);
+    const spec = dailySpec();
+    const n3 = spec.slides.findIndex((x) => x.kind === "numbers3");
+    (spec.slides[n3] as { takeaway?: unknown }).takeaway = { text: "세 숫자가 같은 쪽을 가리켜요.", em: "같은 쪽을 가리켜요" };
+    const got = await w.decks.startDeck({ userId: a.id, threadId: a.threadId, kind: "daily", spec });
+    if (isRefusal(got)) throw new Error(JSON.stringify(got));
+    await w.decks.idle();
+    const row = deckRow(w, got.deckId);
+    expect(row.state).toBe("ready");
+    const kept = JSON.parse(row.spec_json as string) as DeckSpec;
+    expect((kept.slides[n3] as { takeaway?: unknown }).takeaway).toEqual({ text: "세 숫자가 같은 쪽을 가리켜요", em: "같은 쪽을 가리켜요" });
+    const band = renderDeck(kept, JSON.parse(row.data_json as string) as DeckData).match(/<div class="tk" data-role="takeaway">([\s\S]*?)<\/div>/)?.[1] ?? "";
+    expect(band.replace(/<[^>]+>/g, "")).toBe("세 숫자가 같은 쪽을 가리켜요");
+    expect(band.endsWith("</em></p>")).toBe(true);
+    expect(band.match(/<em>([\s\S]*)<\/em>/)?.[1]?.replace(/<[^>]+>/g, "")).toBe("같은 쪽을 가리켜요");
+    // DD 1219 B and D: the em with its own period (B passed before this board; D did not) — both kept as the band above
+    for (const [text, em] of [["세 숫자가 같은 쪽을 가리켜요.", "같은 쪽을 가리켜요."], ["세 숫자가 같은 쪽을 가리켜요", "같은 쪽을 가리켜요."]] as const) {
+      const e = dailySpec();
+      (e.slides[n3] as { takeaway?: unknown }).takeaway = { text, em };
+      const g = await w.decks.startDeck({ userId: a.id, threadId: a.threadId, kind: "daily", spec: e });
+      if (isRefusal(g)) throw new Error(`${em}: ${JSON.stringify(g.fails)}`);
+      await w.decks.idle();
+      const k = deckRow(w, g.deckId);
+      expect(k.state).toBe("ready");
+      expect((JSON.parse(k.spec_json as string) as DeckSpec).slides[n3]).toMatchObject({ takeaway: { text: "세 숫자가 같은 쪽을 가리켜요", em: "같은 쪽을 가리켜요" } });
+      const b = renderDeck(JSON.parse(k.spec_json as string) as DeckSpec, JSON.parse(k.data_json as string) as DeckData).match(/<div class="tk" data-role="takeaway">([\s\S]*?)<\/div>/)?.[1] ?? "";
+      expect(b.match(/<em>([\s\S]*)<\/em>/)?.[1]?.replace(/<[^>]+>/g, "")).toBe("같은 쪽을 가리켜요");
+    }
+    const bang = dailySpec();
+    (bang.slides[n3] as { takeaway?: unknown }).takeaway = { text: "세 숫자가 같은 쪽을 가리켜요!", em: "같은 쪽을 가리켜요" };
+    const r = await w.decks.startDeck({ userId: a.id, threadId: a.threadId, kind: "daily", spec: bang });
+    if (!isRefusal(r)) throw new Error("! passed");
+    expect(r.fails!.map((f) => f.rule)).toEqual(expect.arrayContaining(["FA4-10", "B2-takeaway"]));
   });
 });
 

@@ -310,14 +310,18 @@ export function noteNames(note: string, focus: "escape" | "severe" | "recovery",
   const all = [...st.conditions.escape, ...st.conditions.severe, ...st.conditions.recovery];
   // a row the slide does not draw is B2-rows' (team-lead 1456)
   const drawn = new Set(st.conditions[focus].map((c) => c.id));
+  // team-lead 1137 3 (real-1: the same note three times): each says what to do — take the id out — and which ids this
+  // slide's note may name instead (the allowed ones it draws: another is B2-rows'), or that it names none
+  const may = [...allowed].filter((id) => drawn.has(id));
+  const todo = may.length ? `빼요. 이 장의 note가 부를 수 있는 조건은 ${may.join("·")}${copula(may.at(-1)!)}` : "빼요. 이 장의 note는 조건 id 없이 써요";
   const out: string[] = [];
   for (const id of new Set(note.match(COND_ID) ?? [])) {
     if (allowed.has(id) || !drawn.has(id)) continue;
     const c = all.find((x) => x.id === id);
-    if (!c) out.push(`note가 부르는 ${id}는 없는 조건이에요`);
-    else if (c.status === "unknown") out.push(`note가 부르는 ${id}는 확인 불가라서 부르지 않아요`);
-    else if (c.status === "met") out.push(`note가 부르는 ${id}는 이미 충족이에요`);
-    else out.push(line ? `note가 부르는 ${id}는 다음 단계가 세는 조건이 아니에요(${line})` : `다음 단계 줄이 없어서 note가 조건(${id})을 부르지 않아요`);
+    if (!c) out.push(`note의 ${id}${topic(id)} 없는 조건이에요. ${todo}`);
+    else if (c.status === "unknown") out.push(`note의 ${id}${topic(id)} 확인 불가라서 부르지 않아요. ${todo}`);
+    else if (c.status === "met") out.push(`note의 ${id}${topic(id)} 이미 충족이에요. ${todo}`);
+    else out.push(line ? `note의 ${id}${topic(id)} 다음 단계가 세는 조건이 아니에요(${line}). ${todo}` : `다음 단계 줄이 없어서 note가 조건(${id})을 부르지 않아요. ${todo}`);
   }
   return out;
 }
@@ -448,6 +452,29 @@ function slideRefs(s: Slide): { field: string; id: string }[] {
     default:
       return [];
   }
+}
+
+/**
+ * team-lead 1137 4: every rule id a deck's checks can give (validateDeck, its text checks, the job's and the render
+ * checks'), the only words a failed scheduled try's log line may carry (a test reads deck/ for any id missing here)
+ */
+export const DECK_RULES: readonly string[] = [
+  "B2-captures", "B2-cards", "B2-clip", "B2-column", "B2-conflict", "B2-disclaimer", "B2-dot", "B2-font",
+  "B2-hero64", "B2-icon", "B2-label", "B2-levels", "B2-mixed", "B2-name", "B2-next", "B2-note", "B2-ofl", "B2-once",
+  "B2-order", "B2-overlap", "B2-pages", "B2-pair", "B2-person", "B2-relation", "B2-repeat", "B2-risks", "B2-rows",
+  "B2-said", "B2-same", "B2-sections", "B2-series", "B2-server", "B2-size", "B2-source", "B2-takeaway", "B2-then",
+  "B2-threshold", "B2-trigger", "B2-value", "B2-voice", "B2-word", "copy", "FA4-1", "FA4-10", "FA4-11", "FA4-12",
+  "FA4-2", "FA4-3", "FA4-4", "FA4-6", "FA4-7", "FA4-8", "FA4-9", "FA7", "limit", "schema",
+];
+
+/** a try's fails as one log field: each rule id of DECK_RULES with its count, most first (any other id is "other") */
+export function ruleCounts(fails: readonly { rule: string }[]): string {
+  const n = new Map<string, number>();
+  for (const f of fails) {
+    const r = DECK_RULES.includes(f.rule) ? f.rule : "other";
+    n.set(r, (n.get(r) ?? 0) + 1);
+  }
+  return [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([r, c]) => `${r}×${c}`).join(" ") || "none";
 }
 
 /** a capture as the kept page may carry it: the picture itself, never a link (lead 1651 1) */
@@ -934,9 +961,16 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
     const first3 = slides.slice(0, 3).map((s) => s?.kind);
     // DD 2152 3: stat-cards fills the place too (both lead with big numbers); named only to a deck that may use it
     if (!first3.includes("numbers3") && !first3.includes("stat-cards")) fail("FA4-12", o.kinds?.includes("stat-cards") ? "numbers3나 stat-cards가 첫 3장 안에 있어야 해요" : "numbers3가 첫 3장 안에 있어야 해요");
-    for (let i = 2; i < N; i++) {
+    // team-lead 1137 2 (real-1: a fail for each three, and the run of four the model made of two): one fail a run of three
+    // or more of one kind (appendix aside), at its first slide, naming the run and how many other slides it needs
+    for (let i = 0; i < N; ) {
       const k = slides[i]?.kind;
-      if (k !== "appendix" && k === slides[i - 1]?.kind && k === slides[i - 2]?.kind) fail("FA4-7", `같은 kind ${k}가 3장 연속이에요(2장까지). 가운데 장을 다른 kind로 바꾸거나 옮겨요`, i + 1, k);
+      let j = i;
+      while (j + 1 < N && slides[j + 1]?.kind === k) j++;
+      const len = j - i + 1;
+      if (typeof k === "string" && k !== "appendix" && len >= 3)
+        fail("FA4-7", `${i + 1}–${j + 1}장 ${len}장이 모두 같은 kind(${k})예요. 같은 kind는 2장 연속까지예요. 사이에 다른 kind 장을 ${Math.floor((len - 1) / 2)}장 끼워요(옮길 때는 앞뒤 장과 같은 kind가 이어지지 않게 해요)`, i + 1, k);
+      i = j + 1;
     }
     const byKind = new Map<string, number>();
     for (const s of slides) if (s?.kind) byKind.set(s.kind, (byKind.get(s.kind) ?? 0) + 1);

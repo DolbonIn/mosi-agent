@@ -523,10 +523,29 @@ export function cardOf(r: DeckRow): InvestDeckCard {
   return { ...base, state: "ready", thumbUrl: `/api/blobs/${r.id}`, meta: `${r.slides}장 · PDF`, summary, attachmentId: r.attachment_id, foot: r.foot };
 }
 
+/**
+ * team-lead 1137 1, DD 1138, DD 1219 (real-1: twelve bands whose em was their end but for a final period): a band ends
+ * with no period, so one final `.` is taken off each takeaway's text and, the same way, off its em (an em is the text's
+ * end letter for letter: a band whose two both ended in a period passed before and still does) — where the spec comes in
+ * (the tool's call and the scheduled answer alike), before the checks and in the spec kept for the render; `!`, `?`, `…`
+ * and a second period are left to the checks
+ */
+export function takeawayPeriod(spec: DeckSpec): void {
+  if (!Array.isArray(spec.slides)) return;
+  const cut = (v: string) => v.replace(/\.\s*$/, "");
+  for (const x of spec.slides) {
+    const t = (x as { takeaway?: unknown } | null)?.takeaway as { text?: unknown; em?: unknown } | undefined;
+    if (!t || typeof t !== "object" || Array.isArray(t)) continue;
+    if (typeof t.text === "string") t.text = cut(t.text);
+    if (typeof t.em === "string") t.em = cut(t.em);
+  }
+}
+
 /** the slide JSON against this deck's data: the kinds it may use, then validateDeck (`board`: the edition the head draws) */
 function specFails(spec: unknown, snap: Snapshot, personNames: readonly string[] = [], board?: string): DeckFail[] {
   if (!spec || typeof spec !== "object" || Array.isArray(spec)) return [{ rule: "schema", what: "spec은 sections, summary, slides가 든 객체예요" }];
   const s = spec as DeckSpec;
+  takeawayPeriod(s);
   const out: DeckFail[] = [];
   if (Array.isArray(s.slides))
     s.slides.forEach((x, i) => {

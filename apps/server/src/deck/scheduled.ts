@@ -17,7 +17,7 @@ import { deckSnapshot, type Snapshot } from "./data.ts";
 import { menuOf, type DeckJobs } from "./job.ts";
 import { deck4aOn, editionLabel } from "./series.ts";
 import type { DeckSpec } from "./types.ts";
-import { DECK_MAX, DECK_MIN } from "./validate.ts";
+import { DECK_MAX, DECK_MIN, ruleCounts } from "./validate.ts";
 
 export type Edition = "morning" | "preopen";
 /** the name's kind words (DD 2153 4): 12월 2일 아침 심층판, 12월 1일 미장 전 심층판 */
@@ -268,6 +268,9 @@ export class ScheduledDecks {
       if (!fails.length) return spec as unknown as DeckSpec;
       fix = { draft: spec, fails };
     }
+    // team-lead 1137 4 (real-1: the last try's fails were nowhere): why the try ends with no deck, in one line — the rule
+    // ids of the last fails it got, counted (ruleCounts: the code's ids only), never the model's words, a name or a value
+    core.log.warn("invest scheduled deck refused", { edition: e, rules: fix ? ruleCounts(fix.fails) : "none" });
     return null;
   }
 }

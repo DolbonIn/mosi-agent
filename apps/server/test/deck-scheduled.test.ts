@@ -9,6 +9,7 @@ import type { InvestDeckCard, InvestSettingsView, UserSettings } from "@pickle/p
 import { kindWords } from "../src/deck/job.ts";
 import { editionAt, parseSpec, scheduledName, SCHEDULED_FAIL, SCHEDULED_FIX, SCHEDULED_NOTE } from "../src/deck/scheduled.ts";
 import type { DeckSpec } from "../src/deck/types.ts";
+import { ruleCounts } from "../src/deck/validate.ts";
 import type { ChatRequest } from "../src/meet.ts";
 import { closeWorlds, dailySpec, deckRow, EIGHT, judge, KST, world, type World } from "./deck-world.ts";
 
@@ -340,6 +341,47 @@ describe("(a) the model step: fixes, the cap, the unseen retry, the failed card"
     expect(r.kv("preopen")).toMatchObject({ n: 2, state: "done", end: "failed" });
     expect(await r.run(PREOPEN + 2 * MIN15)).toBe(0);
     expect(deckCalls(r)).toHaveLength(6);
+  });
+
+  test("a band whose text ends with a period passes at once: one period off before the checks, the deck keeps it without (team-lead 1137 1, DD 1138)", async () => {
+    const r = await rig();
+    const spec = dailySpec();
+    const n3 = spec.slides.findIndex((x) => x.kind === "numbers3");
+    (spec.slides[n3] as { takeaway?: unknown }).takeaway = { text: "세 숫자가 같은 쪽을 가리켜요.", em: "같은 쪽을 가리켜요" };
+    r.answers.push(JSON.stringify(spec));
+    expect(await r.run(PREOPEN)).toBe(1);
+    expect(deckCalls(r)).toHaveLength(1);
+    const rows = deckRows(r.w);
+    expect(rows.map((x) => x.state)).toEqual(["ready"]);
+    expect((JSON.parse(rows[0]!.spec_json as string) as DeckSpec).slides[n3]).toMatchObject({ takeaway: { text: "세 숫자가 같은 쪽을 가리켜요", em: "같은 쪽을 가리켜요" } });
+  });
+
+  test("a try that ends with no deck says why in one log line: the last fails' rule ids counted — no words of the model's, no name, no value (team-lead 1137 4)", async () => {
+    const r = await rig();
+    const named = JSON.parse(short()) as DeckSpec;
+    const last = JSON.stringify({ ...named, summary: ["하늘 님의 판정이 나왔어요.", ...named.summary.slice(1)] });
+    r.answers.push(short(), short(), last);
+    expect(await r.run(PREOPEN)).toBe(0);
+    const lines = r.w.logs.filter((l) => l.event === "invest scheduled deck refused");
+    // the third draft's own fails (the server never sends them back): the second call was sent the first's
+    const sent = (JSON.parse(deckCalls(r)[2]!.user) as { fails: { rule: string }[] }).fails;
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.level).toBe("warn");
+    expect(lines[0]!.fields).toEqual({ edition: "preopen", rules: expect.stringMatching(/^[A-Za-z0-9-]+×\d+( [A-Za-z0-9-]+×\d+)*$/) });
+    const rules = (lines[0]!.fields as { rules: string }).rules;
+    expect(rules).toContain("B2-person×1");
+    expect(rules).not.toBe(ruleCounts(sent));
+    expect(JSON.stringify(lines)).not.toMatch(/[가-힣]|alice|%|\d+\.\d+/);
+  });
+
+  test("three calls that throw: the line says none", async () => {
+    const r = await rig();
+    r.w.h.app.core.deps.llm!.chat = async function* (i: ChatRequest) {
+      r.chats.push(i);
+      throw new Error("upstream 500");
+    };
+    expect(await r.run(PREOPEN)).toBe(0);
+    expect(r.w.logs.filter((l) => l.event === "invest scheduled deck refused").map((l) => l.fields)).toEqual([{ edition: "preopen", rules: "none" }]);
   });
 
   test("a retry that would fall past the window: the failed card at once", async () => {

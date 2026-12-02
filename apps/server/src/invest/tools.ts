@@ -137,7 +137,7 @@ export const DECK_SHAPES: Readonly<Partial<Record<DeckKind, string>>> = {
 
 /** deck-4a (DD 1734 3, DD 1955 1): the band a slide may close on, sent with the menu once the deck draws it */
 export const DECK_TAKEAWAY =
-  "takeaway? only on stat-cards, numbers3, line-threshold and table, never another kind: {text ≤40: what the slide comes to; em? ≤16: the end of text, letter for letter, drawn in blue, with no digits and no figure id}; a takeaway that says a reading is above or below a line says what the menu's values show now";
+  "takeaway? only on stat-cards, numbers3, line-threshold and table, never another kind: {text ≤40: what the slide comes to, ending with no period; em? ≤16: the end of text, letter for letter, drawn in blue, with no digits and no figure id}; a takeaway that says a reading is above or below a line says what the menu's values show now";
 
 /** every slide's own fields (DECK_SHAPES has the rest) */
 export const DECK_SLIDE_BASE = "every slide: kind; section (one of sections; hero and disclaimer have none); kicker ≤16; headline ≤30; every field its shape names is required and none is empty, except a field marked ?, a numbers3 label and a table cell";

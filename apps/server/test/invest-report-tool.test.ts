@@ -523,7 +523,7 @@ const RULES_TOLD: Readonly<Record<string, readonly string[]>> = {
   // deck-4a-2 (agent-runtime 1800 5, DD 1734 2-3, DD 1814): the menu tells them once the deck draws deck-4a
   "B2-cards": ["cards: exactly 3 of", "a figure id whose value is a number"],
   "B2-series": ["ref: one of series"],
-  "B2-takeaway": ["the end of text, letter for letter", "with no digits and no figure id"],
+  "B2-takeaway": ["the end of text, letter for letter", "with no digits and no figure id", "ending with no period"],
 };
 const RULES_NOT_IN_3B = ["B2-captures", "B2-conflict", "FA4-11"];
 

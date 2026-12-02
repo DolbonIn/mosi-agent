@@ -9,9 +9,9 @@ import { nextLineHtml, renderSlide, ruleHtml, tieBounds, valuePieces, vizIssues 
 import { GRID_BASIS } from "../src/deck/data";
 import { JOSA, josa, narrowDots, particleAt, unknownText } from "../src/deck/text";
 import type { TableSlide } from "../src/deck/types";
-import { CAPTURE_SRC, noteNames } from "../src/deck/validate";
+import { CAPTURE_SRC, DECK_RULES, noteNames, ruleCounts } from "../src/deck/validate";
 import { CONDITION_TEXT, conditionFigureText, escapeHead, gaugesOf, nextLines, recoveryHead, stageChanges, type Assessed, type InputKey, type Missing } from "../src/invest/stages";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assessedOf, deckFixture, FIXTURE_AS_OF, synthCapture } from "./deck-fixtures";
 
@@ -219,7 +219,23 @@ describe("the deck's shape (FA4 #7, #12; B-2; FA7)", () => {
     const three = [...spec.slides];
     three.splice(19, 1, spec.slides[18]!); // level-chart ×3 at 18–20
     const f = validateDeck({ ...spec, slides: three }, data);
-    expect(f).toContainEqual({ n: 20, kind: "level-chart", rule: "FA4-7", what: "같은 kind level-chart가 3장 연속이에요(2장까지). 가운데 장을 다른 kind로 바꾸거나 옮겨요" });
+    // team-lead 1137 2: one fail a run, at its first slide, naming the run and how many slides go between
+    expect(f.filter((x) => x.rule === "FA4-7")).toEqual([{ n: 18, kind: "level-chart", rule: "FA4-7", what: "18–20장 3장이 모두 같은 kind(level-chart)예요. 같은 kind는 2장 연속까지예요. 사이에 다른 kind 장을 1장 끼워요(옮길 때는 앞뒤 장과 같은 kind가 이어지지 않게 해요)" }]);
+    // five in a row (16–20): one fail, two slides between (it was three fails, one for each three)
+    const five = spec.slides.map((x, i) => (i === 15 || i === 16 || i === 19 ? spec.slides[17]! : x));
+    expect(validateDeck({ ...spec, slides: five }, data).filter((x) => x.rule === "FA4-7")).toEqual([
+      { n: 16, kind: "level-chart", rule: "FA4-7", what: "16–20장 5장이 모두 같은 kind(level-chart)예요. 같은 kind는 2장 연속까지예요. 사이에 다른 kind 장을 2장 끼워요(옮길 때는 앞뒤 장과 같은 kind가 이어지지 않게 해요)" },
+    ]);
+    // real-1's third draft: two runs of two joined into four (17–20) is one fail, one slide between (team-lead 1225 2: an
+    // even run is where ⌊(n−1)/2⌋ and ⌊n/2⌋ part — four takes one, six takes two)
+    const four = spec.slides.map((x, i) => (i === 16 || i === 19 ? spec.slides[17]! : x));
+    expect(validateDeck({ ...spec, slides: four }, data).filter((x) => x.rule === "FA4-7")).toEqual([
+      { n: 17, kind: "level-chart", rule: "FA4-7", what: "17–20장 4장이 모두 같은 kind(level-chart)예요. 같은 kind는 2장 연속까지예요. 사이에 다른 kind 장을 1장 끼워요(옮길 때는 앞뒤 장과 같은 kind가 이어지지 않게 해요)" },
+    ]);
+    const six = spec.slides.map((x, i) => (i === 14 || i === 15 || i === 16 || i === 19 ? spec.slides[17]! : x));
+    expect(validateDeck({ ...spec, slides: six }, data).filter((x) => x.rule === "FA4-7")).toEqual([
+      { n: 15, kind: "level-chart", rule: "FA4-7", what: "15–20장 6장이 모두 같은 kind(level-chart)예요. 같은 kind는 2장 연속까지예요. 사이에 다른 kind 장을 2장 끼워요(옮길 때는 앞뒤 장과 같은 kind가 이어지지 않게 해요)" },
+    ]);
     const apx = [...spec.slides];
     apx.splice(26, 1, spec.slides[25]!); // appendix ×3 at 25–27, sources gone
     expect(validateDeck({ ...spec, slides: apx }, data).filter((x) => x.rule === "FA4-7")).toEqual([]);
@@ -766,12 +782,21 @@ describe("the stage cell is the 투자 screen's (DD 1704 1·2·3)", () => {
     const d12 = withSlide(11, (s) => ({ ...s, note: "다음으로 켜질 수 있는 것은 D1과 D2예요." }) as Slide, "c");
     expect(validateDeck(d12.spec, d12.data).map((f) => `${f.rule} ${f.what}`)).toEqual(["B2-rows note: 이 장에 없는 줄 D1(이 장은 A1–A8)", "B2-rows note: 이 장에 없는 줄 D2(이 장은 A1–A8)"]);
     expect(note("c", 11, "다음으로 켜질 수 있는 것은 A4와 A5예요.")).toEqual([
-      "note가 부르는 A4는 다음 단계가 세는 조건이 아니에요(탈출 4단계까지: 심각 신호 1개 더)",
-      "note가 부르는 A5는 다음 단계가 세는 조건이 아니에요(탈출 4단계까지: 심각 신호 1개 더)",
+      // team-lead 1137 3: what to do, and which ids this slide's note may name (none here: the next line counts D rows)
+      "note의 A4는 다음 단계가 세는 조건이 아니에요(탈출 4단계까지: 심각 신호 1개 더). 빼요. 이 장의 note는 조건 id 없이 써요",
+      "note의 A5는 다음 단계가 세는 조건이 아니에요(탈출 4단계까지: 심각 신호 1개 더). 빼요. 이 장의 note는 조건 id 없이 써요",
     ]);
-    expect(note("b", 11, "A4가 켜질 수 있어요.")).toEqual(["note가 부르는 A4는 확인 불가라서 부르지 않아요"]);
+    expect(note("b", 11, "A4가 켜질 수 있어요.")).toEqual(["note의 A4는 확인 불가라서 부르지 않아요. 빼요. 이 장의 note가 부를 수 있는 조건은 A2·A3·A5·A7·A8이에요"]);
     const metR = deckFixture("a").data.stages!.conditions.recovery.find((c) => c.status === "met")!.id;
-    expect(note("a", 12, `${metR} 켜짐을 봐요.`)).toEqual([`note가 부르는 ${metR}는 이미 충족이에요`]);
+    expect(metR).toBe("R2");
+    expect(note("a", 12, "R2 켜짐을 봐요.")).toEqual(["note의 R2는 이미 충족이에요. 빼요. 이 장의 note가 부를 수 있는 조건은 R1·R3·R4예요"]);
+    // real-1's note word for word (fixture c is its shape): the range's two ends each go back with what to do; the
+    // particle after an id reads the digit (A1은, A8은; A4는)
+    expect(note("c", 11, "A1부터 A8까지의 조건을 그대로 봐요.")).toEqual([
+      "note의 A1은 이미 충족이에요. 빼요. 이 장의 note는 조건 id 없이 써요",
+      "note의 A8은 다음 단계가 세는 조건이 아니에요(탈출 4단계까지: 심각 신호 1개 더). 빼요. 이 장의 note는 조건 id 없이 써요",
+    ]);
+    expect(note("b", 11, "A1부터 A3까지 봐요.")).toEqual(["note의 A1은 이미 충족이에요. 빼요. 이 장의 note가 부를 수 있는 조건은 A2·A3·A5·A7·A8이에요"]);
     // a row the slide does not draw is B2-rows' alone (team-lead 1456): D on either slide, even the D3 (c)'s recovery
     // line asks to go off, and R7
     const rows = (k: "a" | "b" | "c", n: number, text: string) => {
@@ -787,7 +812,10 @@ describe("the stage cell is the 투자 screen's (DD 1704 1·2·3)", () => {
     expect(note("a", 12, "A12, DA3는 조건 id가 아니에요.")).toEqual([]);
     // no next line: no condition to name
     const s4 = deckStages(corners().find(([n]) => n === "floor 4")![1], { values: {}, scenario: "", sources: [] });
-    expect(noteNames("A3가 켜지면 바뀌어요.", "escape", s4)).toEqual(["다음 단계 줄이 없어서 note가 조건(A3)을 부르지 않아요"]);
+    expect(noteNames("A3가 켜지면 바뀌어요.", "escape", s4)).toEqual(["다음 단계 줄이 없어서 note가 조건(A3)을 부르지 않아요. 빼요. 이 장의 note는 조건 id 없이 써요"]);
+    // a severe slide draws the D rows while (a)'s next line counts A rows: no id this slide draws may be offered (an A id
+    // would be B2-rows' on it), so its note goes without one
+    expect(noteNames("D1이 켜질 수 있어요.", "severe", deckFixture("a").data.stages!)).toEqual(["note의 D1은 다음 단계가 세는 조건이 아니에요(탈출 3단계까지: 악화 신호 1개 더). 빼요. 이 장의 note는 조건 id 없이 써요"]);
   });
 
   test("a particle right after a filled {ref} agrees with the text's last syllable when that is Hangul; a number, % or Latin end keeps the model's (team-lead 1443 a)", () => {
@@ -1656,5 +1684,23 @@ describe("deck-3c-3b: what a table's rows may hold, and a note said once (DD 220
     // a mixed cell is B2-mixed's alone; the name column is not read
     expect(got([{ a: "VIX", b: "{vix} · {vix_th}", c: "" }, { a: "하이일드", b: "{hy}", c: "" }])).toEqual([`${n()} B2-mixed rows[0].b: 한 칸에 값({vix})과 선({vix_th})이 함께 있어요. 값과 선은 다른 칸에 써요`]);
     expect(got([{ a: "{vix_th}", b: "{vix}", c: "" }, { a: "{hy}", b: "{hy}", c: "" }])).toEqual([]);
+  });
+});
+
+describe("a failed scheduled try's rule ids, counted (team-lead 1137 4)", () => {
+  test("DECK_RULES is every rule id deck/ can give, and only those (a new rule is added there or this fails)", () => {
+    const dir = join(import.meta.dir, "../src/deck");
+    const ids = new Set<string>();
+    for (const f of readdirSync(dir).filter((x) => x.endsWith(".ts"))) {
+      const src = readFileSync(join(dir, f), "utf8");
+      for (const m of src.matchAll(/(?:\bfail|\bat)\("([A-Za-z0-9-]+)"/g)) ids.add(m[1]!);
+      for (const m of src.matchAll(/rule: "([A-Za-z0-9-]+)"/g)) ids.add(m[1]!);
+    }
+    expect([...ids].sort()).toEqual([...DECK_RULES].sort());
+  });
+  test("ruleCounts: each id with its count, most first, then by id; an id not in DECK_RULES is other; none for no fails", () => {
+    const f = (...rules: string[]) => rules.map((rule) => ({ rule, what: "모델 글 하늘 3.60%p" }));
+    expect(ruleCounts(f("FA4-7", "B2-takeaway", "B2-note", "B2-takeaway", "B2-note", "B2-takeaway", "하늘", "made-up"))).toBe("B2-takeaway×3 B2-note×2 other×2 FA4-7×1");
+    expect(ruleCounts([])).toBe("none");
   });
 });
