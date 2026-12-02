@@ -3,7 +3,7 @@
  * number and word but the summary, §1's paragraph and §7's cells; the model is a scripted LlmHelpers.chat here and the
  * series are synthetic (test/fake-toss.ts). Nothing real is called.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { InvestDailyCard, InvestOverview, InvestReport, InvestStagesDetail, ServerEvent } from "@pickle/protocol";
 import * as idb from "../src/invest/db.ts";
 import { writeLedger } from "../src/invest/ledger.ts";
@@ -12,6 +12,8 @@ import { allowedNumbers, CARD_EVENTS_MAX, checkSentence, checkWords, claimReport
 import type { ChatRequest } from "../src/meet.ts";
 import { makeInvestUpstream, syntheticBars } from "./fake-toss.ts";
 import { makeHarness, type Harness } from "./helpers.ts";
+import { writeMyPhone } from "../src/phone.ts";
+import { escapeRise, escapeRiseCallLine } from "../src/invest/stages.ts";
 
 const LAST = "2026-11-30";
 const KST = (y: number, mo: number, d: number, hh = 9, mi = 0) => Date.UTC(y, mo - 1, d, hh - 9, mi);
@@ -74,12 +76,16 @@ interface Person {
   pushes: { title: string; tag?: string; body?: string }[];
 }
 
-async function world(fred = calm(), o: { sources?: boolean } = {}) {
+async function world(fred = calm(), o: { sources?: boolean; twilio?: boolean } = {}) {
   const up = makeInvestUpstream();
   for (const [k, v] of fred) up.state.fred.set(k, v);
   up.state.yahooDaily.set("^KS11", syntheticBars("2026-12-01", 260, 2500, 30));
   up.state.yahooDaily.set("^SOX", syntheticBars("2026-12-01", 260, 5000, 50));
-  const h = await makeHarness({ now: EIGHT - 3_600_000, config: { invest: { sources: o.sources ?? true, tossBase: null, outboundIp: null } }, deps: () => ({ investFetch: up.fetch }) });
+  const h = await makeHarness({
+    now: EIGHT - 3_600_000,
+    config: { invest: { sources: o.sources ?? true, tossBase: null, outboundIp: null }, ...(o.twilio ? { twilio: { accountSid: "AC123", authToken: "tok", from: "+15550000000" } } : {}) },
+    deps: () => ({ investFetch: up.fetch }),
+  });
   harnesses.push(h);
   const people = new Map<string, Person>();
   const pub = h.app.core.events.publish.bind(h.app.core.events);
@@ -728,5 +734,113 @@ describe("words of the day", () => {
       shortHead("회복", h(null, { text: "회복 단계 미확정" })),
     ]).toEqual(["탈출 2", "탈출 최소 2", "회복 1", "회복 보류", "회복 미확정"]);
     expect([0, 1, 3, 4, 5, 11].map(confidenceOf)).toEqual(["높음", "보통", "보통", "낮음", "낮음", "낮음"]);
+  });
+});
+
+// ───────────────────────────── calls.stage (DD 2016 §5) ─────────────────────────────
+
+describe("calls.stage: a call with the day's report when the escape floor rose (DD 2016 §5)", () => {
+  const realFetch = globalThis.fetch;
+  let twilio: URLSearchParams[] = [];
+  beforeAll(() => {
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).startsWith("https://api.twilio.com/")) {
+        twilio.push(new URLSearchParams(String(init?.body)));
+        return new Response(JSON.stringify({ sid: "CA1", status: "queued" }), { status: 201 });
+      }
+      throw new Error(`unexpected fetch ${String(url)}`);
+    }) as typeof fetch;
+  });
+  afterAll(() => {
+    globalThis.fetch = realFetch;
+  });
+  afterEach(() => {
+    twilio = [];
+  });
+
+  /** quiet (escape at least 1) on 12-01, calm (escape 3) on 12-02: the stage-move test's two days */
+  const quiet = () => {
+    const q = calm();
+    const days = weekdays("2025-10-01");
+    q.set("BAMLH0A0HYM2", csv("BAMLH0A0HYM2", days.map((t): [string, number] => [t, 3])));
+    q.set("CPILFESL", csv("CPILFESL", months("2024-01").map((t, i): [string, number] => [t, Number((300 * 1.001 ** i).toFixed(3))])));
+    return q;
+  };
+  async function twoDays(o: { stage?: boolean; first?: Map<string, string | number>; second?: Map<string, string | number>; at?: number; agent?: string } = {}) {
+    const w = await world(o.first ?? quiet(), { twilio: true });
+    const a = await w.person("alice");
+    if (o.agent) w.h.app.core.db.sql.query("UPDATE users SET agent_name = $n WHERE id = $u").run({ n: o.agent, u: a.id });
+    writeMyPhone(w.h.app.core, a.id, { e164: "+821012345678", verifiedAt: w.h.clock.t, codeHash: null, codeExpiresAt: 0, attempts: 0 });
+    if (o.stage ?? true) {
+      const res = await w.h.req("PATCH", "/api/invest/settings", { token: a.token, body: { calls: { stage: true } } });
+      expect(res.status).toBe(200);
+    }
+    w.answers.push(GOOD, GOOD);
+    await w.beat(EIGHT);
+    for (const [k, v] of o.second ?? calm()) w.up.state.fred.set(k, v);
+    await w.beat(o.at ?? KST(2026, 12, 2, 8, 0));
+    return { w, a, cards: w.cards(a).map((x) => card(x)) };
+  }
+
+  test("최소 1 → 3 방어 준비: one call with the stages as the report's head says them and where the rest is; the report card says it was called; the call's ref is the day's", async () => {
+    const { w, a, cards } = await twoDays();
+    expect(twilio).toHaveLength(1);
+    const twiml = twilio[0]!.get("Twiml") ?? "";
+    // DD 1111: the first day is 탈출 최소 1단계 on the report, so the call says 최소 1단계 too
+    expect(twiml).toContain(">깽이예요. 투자 알림이에요. 오늘 판정에서 탈출 단계가 최소 1단계에서 3단계 방어 준비로 올라갔어요. 자세한 것은 앱의 투자 보고서에 있어요.<");
+    expect(twiml).not.toMatch(/면책|권유|사세요|파세요|\d{3}-\d{4}/);
+    expect(cards[0]!.call).toBeUndefined();
+    expect(cards[1]!.call).toMatchObject({ ok: true, text: "전화로 알렸어요 · 08:00" });
+    // team-lead 1112 G13: the call is kept under the day's ref
+    expect((w.h.app.core.db.sql.query("SELECT ref FROM invest_calls WHERE user_id = $u").all({ u: a.id }) as { ref: string }[]).map((r) => r.ref)).toEqual(["stage:2026-12-02"]);
+  });
+
+  test("the call begins with the person's own agent's name (team-lead 1112 G12: a name with a final consonant)", async () => {
+    await twoDays({ agent: "민준" });
+    expect(twilio).toHaveLength(1);
+    expect(twilio[0]!.get("Twiml") ?? "").toContain("민준이에요. 투자 알림이에요. 오늘 판정에서 탈출 단계가");
+  });
+
+  test("the floor decides, the ceiling alone never calls; each stage worded as the report's head (DD 1111)", async () => {
+    const w = await world(quiet());
+    const a = await w.person("alice");
+    const put = (day: string, escape: { floor: number; ceiling: number; confirmed: boolean }) =>
+      w.h.app.core.db.sql.query("INSERT OR REPLACE INTO invest_judgments (user_id, day, at, json) VALUES ($u, $d, 0, $j)").run({ u: a.id, d: day, j: JSON.stringify({ escape: { ...escape, open: [] }, missing: {} }) });
+    const row = (day: string) => w.h.app.core.db.sql.query("SELECT * FROM invest_judgments WHERE user_id = $u AND day = $d").get({ u: a.id, d: day }) as Parameters<typeof escapeRise>[2];
+    put("2026-12-01", { floor: 1, ceiling: 1, confirmed: true });
+    put("2026-12-02", { floor: 1, ceiling: 3, confirmed: false });
+    expect(escapeRise(w.h.app.core, a.id, row("2026-12-02"))).toBeNull();
+    put("2026-12-02", { floor: 3, ceiling: 4, confirmed: false });
+    const r = escapeRise(w.h.app.core, a.id, row("2026-12-02"))!;
+    expect(escapeRiseCallLine("민준", r)).toBe("민준이에요. 투자 알림이에요. 오늘 판정에서 탈출 단계가 1단계 관찰에서 최소 3단계로 올라갔어요. 자세한 것은 앱의 투자 보고서에 있어요.");
+    put("2026-12-02", { floor: 4, ceiling: 4, confirmed: true });
+    expect(escapeRiseCallLine("모시", escapeRise(w.h.app.core, a.id, row("2026-12-02"))!)).toContain("탈출 단계가 1단계 관찰에서 4단계 회피로 올라갔어요.");
+  });
+
+  test("off (the default), the same floor, a fall, the first reading: no call and no call line", async () => {
+    expect((await twoDays({ stage: false })).cards.map((c) => c.call)).toEqual([undefined, undefined]);
+    expect((await twoDays({ first: calm(), second: calm() })).cards.map((c) => c.call)).toEqual([undefined, undefined]);
+    expect((await twoDays({ first: calm(), second: quiet() })).cards.map((c) => c.call)).toEqual([undefined, undefined]);
+    expect(twilio).toHaveLength(0);
+  });
+
+  test("a reading late at night (the server came up at 21:30 KST): no call; the report and its push stand", async () => {
+    const { w, a, cards } = await twoDays({ at: KST(2026, 12, 2, 21, 30) });
+    expect(twilio).toHaveLength(0);
+    expect(cards.length).toBe(2);
+    expect(cards[1]!.call).toBeUndefined();
+    expect(w.reportRows().filter((r) => r.user_id === a.id).map((r) => r.state)).toEqual(["sent", "sent"]);
+  });
+
+  test("not verified: the card says why, as an alert card does", async () => {
+    const w = await world(quiet(), { twilio: true });
+    const a = await w.person("alice");
+    await w.h.req("PATCH", "/api/invest/settings", { token: a.token, body: { calls: { stage: true } } });
+    w.answers.push(GOOD, GOOD);
+    await w.beat(EIGHT);
+    for (const [k, v] of calm()) w.up.state.fred.set(k, v);
+    await w.beat(KST(2026, 12, 2, 8, 0));
+    expect(twilio).toHaveLength(0);
+    expect(card(w.cards(a)[1])!.call).toMatchObject({ ok: false, reason: "not_verified", text: "전화를 걸지 못했어요 · 번호를 인증하지 않았어요" });
   });
 });

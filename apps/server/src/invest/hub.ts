@@ -102,7 +102,7 @@ import { OrderDesk } from "./orders.ts";
 import { DeckJobs } from "../deck/job.ts";
 import { ScheduledDecks } from "../deck/scheduled.ts";
 import { realBlockerText } from "./real.ts";
-import { judgeDay, stageCallText, stageRowText, stagesView, type FlowRead, type JudgmentRow } from "./stages.ts";
+import { escapeRise, escapeRiseCallLine, judgeDay, STAGE_CALL_QUIET_HOUR_KST, stageCallText, stageRowText, stagesView, type FlowRead, type JudgmentRow } from "./stages.ts";
 import { alertLine, chartAria, chartFoot, chartLevels, chartNote } from "./symbol.ts";
 import { cachedGet, parseYahooDaily, parseYahooQuote, SourceGate, SOURCE_TABLE, yahooUrl, type Quote, type SourceKey } from "./sources.ts";
 import { TOSS_FLOW_COUNT, TossClient, type TossErrorCode, type TossHolding } from "./toss.ts";
@@ -304,10 +304,28 @@ export class InvestHub {
       const { threadId, messageId } = this.post(userId, stored.card, reportRecord(stored), { title: built.pushTitle, body: "" }, `report:${row.day}`, push);
       noteReminderMessage(db, claimed, messageId);
       if (!markSent(core, id, stored, threadId, messageId, core.now())) throw new Error("report already sent");
-      return true;
+      return messageId;
     });
+    this.stageCall(userId, row, sent, now);
     await this.publish(userId).catch((err) => core.log.error("invest publish failed", { err: errInfo(err) }));
-    return sent;
+    return true;
+  }
+
+  /**
+   * calls.stage (DD 2016 §5, the switch the settings screen shows; off by default): once a day, with the day's report,
+   * when the escape floor rose over the reading before — never for a fall, its ceiling alone or a recovery change. A
+   * reading late in the night (from 21:00 KST: the server came up late) calls no one; its report's push stands (a
+   * report is the day's reading's, made from 08:00 KST: none comes before). The call's line goes on the report's card as
+   * on an alert card.
+   */
+  private stageCall(userId: string, row: JudgmentRow, messageId: string, now: number): void {
+    const { core } = this;
+    if (!this.calls(idb.ensureSettings(core.db, userId, now)).stage) return;
+    const hour = new Date(now + 9 * 3_600_000).getUTCHours();
+    if (hour >= STAGE_CALL_QUIET_HOUR_KST) return;
+    const rise = escapeRise(core, userId, row);
+    if (!rise) return;
+    this.callLater(userId, messageId, `stage:${row.day}`, escapeRiseCallLine(core.db.userById(userId)?.agent_name ?? "모시", rise));
   }
 
   /** from 08:00 KST, today's stage reading for each invest user who has none (one run at a time) */
@@ -1227,7 +1245,7 @@ export class InvestHub {
         const row = core.db.getMessage(messageId);
         if (!row) return;
         const cards = JSON.parse(row.cards_json) as { type: string }[];
-        core.db.updateMessageCards(messageId, cards.map((x) => (x.type === "invest_alert" || x.type === "invest_stop" ? { ...x, call: c } : x)) as never);
+        core.db.updateMessageCards(messageId, cards.map((x) => (x.type === "invest_alert" || x.type === "invest_stop" || x.type === "invest_daily" ? { ...x, call: c } : x)) as never);
         publishMessage(core, messageId);
       })(),
     );

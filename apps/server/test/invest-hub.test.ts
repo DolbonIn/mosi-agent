@@ -945,6 +945,20 @@ describe("B1b words (DD 2237)", () => {
     expect(JSON.stringify(alertCard(input(spec({ kind: "stop" }), 26.82)))).toContain("손절선보다 $0.18 아래");
   });
 
+  test("a price alert at its own price has reached it (DD 2016 §6: <= and >= kept); a cent past it went below or above", () => {
+    const title = (o: Partial<RuleSpec>, price: number, market: "US" | "KR" = "US") => alertCard(input(spec(o), price, market)).title;
+    expect(title({ direction: "below" }, 27)).toBe("SOXL이 $27.00에 닿았어요");
+    expect(title({ direction: "below" }, 26.99)).toBe("SOXL이 $27.00 아래로 내려갔어요");
+    expect(title({ direction: "above" }, 27)).toBe("SOXL이 $27.00에 닿았어요");
+    expect(title({ direction: "above" }, 27.01)).toBe("SOXL이 $27.00 위로 올라갔어요");
+    // a price that shows as the rule's: the same words (a quote's float tail)
+    expect(title({ direction: "below" }, 26.999999)).toBe("SOXL이 $27.00에 닿았어요");
+    expect(title({ symbol: "005930", direction: "below", price: 70000 }, 70000, "KR")).toMatch(/^005930이 .*에 닿았어요$/);
+    expect(title({ symbol: "005930", direction: "below", price: 70000 }, 69900, "KR")).toMatch(/아래로 내려갔어요$/);
+    // the call already said 닿았어요 at any price
+    expect(alertCallLine("모시", input(spec({ direction: "below" }), 27))).toContain("알림 가격 27달러에 닿았어요.");
+  });
+
   test("a call says dollars without trailing zeros; won and percentages as they were", () => {
     const at = alertCallLine("모시", { ...input(spec({ kind: "alert", price: 30, direction: "above" }), 30), stopPrice: 30 });
     expect(at).toContain("알림 가격 30달러에 닿았어요.");

@@ -140,7 +140,9 @@ function alertTitle(i: AlertInput): { title: string; lines: string[] } {
       lines.push(`${money(m, i.obs.price)}${r.direction === "above" ? "까지 올라왔어요." : "까지 내려왔어요."}`, "전략을 다시 봐야 해요");
       break;
     default:
-      title = r.direction === "above" ? `${iGa(sym)} ${money(m, r.price!)} 위로 올라갔어요` : `${iGa(sym)} ${money(m, r.price!)} 아래로 내려갔어요`;
+      // `<=` and `>=` hold at the price itself (DD 2016 §6): there it has reached the price, not gone past it
+      if (money(m, i.obs.price) === money(m, r.price!)) title = `${iGa(sym)} ${money(m, r.price!)}에 닿았어요`;
+      else title = r.direction === "above" ? `${iGa(sym)} ${money(m, r.price!)} 위로 올라갔어요` : `${iGa(sym)} ${money(m, r.price!)} 아래로 내려갔어요`;
   }
   if (i.noPrior) lines.unshift(noPriorLine(i.noPrior, r));
   return { title, lines };

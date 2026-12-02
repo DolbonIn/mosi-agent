@@ -6,6 +6,7 @@
  */
 import { assessStages, civilDate, dayNumber, manCount, momFromIndex, NO_DATA, num, pct, pp, rate, type Point, type StageInput } from "@pickle/quant";
 import type { Core } from "../core.ts";
+import { ieyo } from "../util.ts";
 import { marketDaysAfter, type DayOverride } from "./calendar.ts";
 import { dayWords } from "./forecasts.ts";
 import { fredSeries, indexBars, type FredId } from "./macro.ts";
@@ -318,6 +319,31 @@ export function latestJudgment(core: Core, userId: string): JudgmentRow | null {
 export function judgmentBefore(core: Core, userId: string, day: string): JudgmentRow | null {
   return core.db.sql.query("SELECT * FROM invest_judgments WHERE user_id = $u AND day < $d ORDER BY day DESC LIMIT 1").get({ u: userId, d: day }) as JudgmentRow | null;
 }
+
+/**
+ * DD 2016 §5: when this reading's escape floor rose over the reading before it (never its ceiling alone), the two
+ * readings' escape heads as the report shows them; null otherwise (or with none before)
+ */
+export function escapeRise(core: Core, userId: string, row: JudgmentRow): { from: StageHead; to: StageHead } | null {
+  const prev = judgmentBefore(core, userId, row.day);
+  if (!prev) return null;
+  const a = JSON.parse(prev.json) as Judged;
+  const b = JSON.parse(row.json) as Judged;
+  if (b.escape.floor <= a.escape.floor) return null;
+  const head = (j: Judged) => escapeHead(j, (k) => j.missing?.[k] ?? null);
+  return { from: head(a), to: head(b) };
+}
+
+/**
+ * the stage call's words (DD 2016 §5, DD 1111): each stage as the report's head says it — `N단계 <name>` (ESCAPE_NAMES)
+ * when confirmed, `최소 N단계` when only its floor is known — and the report for the rest
+ */
+export function escapeRiseCallLine(agentName: string, r: { from: StageHead; to: StageHead }): string {
+  const word = (h: StageHead) => (h.name ? `${h.stage}단계 ${h.name}` : `최소 ${h.stage}단계`);
+  return `${ieyo(agentName)}. 투자 알림이에요. 오늘 판정에서 탈출 단계가 ${word(r.from)}에서 ${word(r.to)}로 올라갔어요. 자세한 것은 앱의 투자 보고서에 있어요.`;
+}
+/** from this KST hour to 08:00 a late reading calls no one: its report's push is enough (DD 2016 §5) */
+export const STAGE_CALL_QUIET_HOUR_KST = 21;
 
 /** the people the board is for: anyone with invest settings or a watched symbol */
 function investUsers(core: Core): string[] {

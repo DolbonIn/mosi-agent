@@ -503,6 +503,11 @@ export interface InvestDailyCard {
   deck: { state: "none" | "making" | "ready"; deckId?: ID };
   /** 기준 11월 27일 08:00 · FRED · Yahoo(지연 시세) 외 2곳 */
   foot: string;
+  /**
+   * calls.stage (DD 2016 §5): the call when this reading's escape floor rose over the one before, the line an alert
+   * card gives (전화로 알렸어요 · 08:01); absent when no call was placed
+   */
+  call?: InvestCall;
   disclaimer?: true;
 }
 
