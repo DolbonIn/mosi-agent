@@ -136,6 +136,11 @@ export interface UserSettings {
     briefing: boolean; // daily briefing push
     /** the 08:00 daily invest report's push (B2c-1, DD 0733 2): off keeps the report in the invest thread, only the push goes */
     investReport: boolean;
+    /**
+     * (a) the scheduled 심층판 (team-lead 2157b, DD 2153): the morning edition after a US session and the pre-open edition
+     * an hour before the US open, both on one switch; off by default (⑥ 투자 설정's 정기 심층판 row, InvestSettingsView.scheduledDecks)
+     */
+    investDecks: boolean;
     taskDone: boolean;
     friendMessages: boolean;
     marketing: boolean; // 혜택·소식 알림 (선택 동의)

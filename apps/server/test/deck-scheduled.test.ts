@@ -1,0 +1,463 @@
+/**
+ * (a) 정기 심층판 (team-lead 1728 (a), 1949, 2157b; DD 2153; agent-runtime 2146): the morning edition after the 08:00
+ * report on a morning after a US session, the pre-open edition an hour before the US open, both on the person's one
+ * switch (off by default). The model is a scripted LlmHelpers.chat, the build draws nothing, pushes are recorded, the
+ * clock is the harness's. Nothing real is called.
+ */
+import { afterEach, describe, expect, test } from "bun:test";
+import type { InvestDeckCard, InvestSettingsView, UserSettings } from "@pickle/protocol";
+import { kindWords } from "../src/deck/job.ts";
+import { editionAt, parseSpec, scheduledName, SCHEDULED_FAIL, SCHEDULED_FIX, SCHEDULED_NOTE } from "../src/deck/scheduled.ts";
+import type { DeckSpec } from "../src/deck/types.ts";
+import type { ChatRequest } from "../src/meet.ts";
+import { closeWorlds, dailySpec, deckRow, EIGHT, judge, KST, world, type World } from "./deck-world.ts";
+
+afterEach(closeWorlds);
+
+const PREOPEN = KST(2026, 12, 1, 22, 30);
+/** the server's one retry after a model step with no deck (team-lead 2157b) */
+const MIN15 = 15 * 60_000;
+const ANSWER = "You write the person's scheduled";
+
+interface Rig {
+  w: World;
+  p: { id: string; token: string; threadId: string };
+  chats: ChatRequest[];
+  /** the model's answers in order; a scheduled call with none left answers "" */
+  answers: string[];
+  pushes: { userId: string; title: string; tag?: string; threadId?: string; messageId?: string }[];
+  run(at: number): Promise<number>;
+  investThread(): string;
+  cards(): { id: string; card: InvestDeckCard; record: string }[];
+  kv(edition: "morning" | "preopen"): Record<string, unknown> | null;
+}
+
+/** the world judged at 08:00, alice's switch on (or not), the 08:00 report sent (or not) */
+async function rig(o: { on?: boolean; report?: boolean; font?: boolean; sources?: boolean } = {}): Promise<Rig> {
+  const w = await world({ ...(o.font === false ? { font: { ok: false } as never } : {}), ...(o.sources === false ? { sources: false } : {}) });
+  const p = await w.person("alice");
+  if (o.sources !== false) await judge(w);
+  const core = w.h.app.core;
+  const chats: ChatRequest[] = [];
+  const answers: string[] = [];
+  core.deps.llm!.chat = async function* (i: ChatRequest) {
+    chats.push(i);
+    i.onUsage?.(1234);
+    // the report's words: none (its sections are code's), so only the deck's calls are scripted
+    if (!i.system.startsWith(ANSWER)) return;
+    yield answers.shift() ?? "";
+  };
+  const pushes: Rig["pushes"] = [];
+  core.push.send = async (userId, m) => {
+    pushes.push({ userId, ...(m as { title: string }) });
+    return 0;
+  };
+  if (o.on ?? true) {
+    const res = await w.h.req("PATCH", "/api/invest/settings", { token: p.token, body: { scheduledDecks: true } });
+    expect(res.status).toBe(200);
+  }
+  if (o.report ?? true) {
+    w.h.clock.t = EIGHT;
+    await core.invest.sendReports(EIGHT);
+  }
+  const run = async (at: number) => {
+    w.h.clock.t = at;
+    const n = await core.invest.scheduled.run(at);
+    await core.invest.decks.idle();
+    return n;
+  };
+  const investThread = () => idb(w).thread_id as string;
+  const cards = () =>
+    (w.h.db.sql.query("SELECT id, cards_json, llm_json FROM messages WHERE thread_id = $t AND cards_json LIKE '%invest_deck%' ORDER BY created_at, rowid").all({ t: investThread() }) as { id: string; cards_json: string; llm_json: string }[]).map((r) => ({
+      id: r.id,
+      card: (JSON.parse(r.cards_json) as InvestDeckCard[])[0]!,
+      record: (JSON.parse(r.llm_json) as { content: string }[])[0]!.content,
+    }));
+  const kv = (e: "morning" | "preopen") => JSON.parse(w.h.db.kvGet(p.id, `invest:deck_edition:${e}`) ?? "null") as Record<string, unknown> | null;
+  return { w, p, chats, answers, pushes, run, investThread, cards, kv };
+}
+const idb = (w: World) => w.h.db.sql.query("SELECT * FROM invest_settings LIMIT 1").get() as Record<string, unknown>;
+const deckCalls = (r: Rig) => r.chats.filter((c) => c.system.startsWith(ANSWER));
+const good = () => JSON.stringify(dailySpec());
+/** the daily spec with too few slides: one fail the model can fix */
+const short = () => {
+  const s = dailySpec();
+  return JSON.stringify({ ...s, slides: [...s.slides.slice(0, 20), s.slides.at(-1)!] } as DeckSpec);
+};
+/** a deck of the person's own, as the invest_report tool would have started it */
+const ownDeck = (r: Rig, id: string, state: "making" | "ready") =>
+  r.w.h.db.sql
+    .query("INSERT INTO invest_decks (id, user_id, kind, name, as_of_day, state, spec_json, data_json, summary_json, headline, foot, slides, day, created_at, updated_at) VALUES ($id, $u, 'daily', 'x', '2026-12-01', $s, '{}', '{}', '[]', '', '', 24, '2026-12-01', $n, $n)")
+    .run({ id, u: r.p.id, s: state, n: EIGHT });
+const deckRows = (w: World) => w.h.db.sql.query("SELECT * FROM invest_decks ORDER BY created_at, rowid").all() as Record<string, unknown>[];
+
+describe("(a) when: the morning after a US session, an hour before the US open (DD 2153 2)", () => {
+  test("the morning edition 08:00–10:00 KST on Tue–Sat after a US session; none after Thanksgiving, a Saturday or a Sunday session", () => {
+    expect(editionAt(KST(2026, 12, 1, 8, 0))).toEqual({ edition: "morning", day: "2026-12-01", until: KST(2026, 12, 1, 10, 0) });
+    expect(editionAt(KST(2026, 12, 1, 9, 59))?.edition).toBe("morning");
+    expect(editionAt(KST(2026, 12, 1, 7, 59))).toBeNull();
+    expect(editionAt(KST(2026, 12, 1, 10, 0))).toBeNull();
+    // Thursday 26 November ET is Thanksgiving: no morning on Friday 27 KST; Friday 27 ET (early close) gives Saturday 28 one
+    expect(editionAt(KST(2026, 11, 27, 8, 30))).toBeNull();
+    expect(editionAt(KST(2026, 11, 28, 8, 30))?.edition).toBe("morning");
+    expect(editionAt(KST(2026, 11, 29, 8, 30))).toBeNull();
+    expect(editionAt(KST(2026, 11, 30, 8, 30))).toBeNull();
+  });
+
+  test("the pre-open edition from 60 to 15 minutes before the open: 22:30–23:15 KST in standard time, 21:30–22:15 in daylight time; none on a US holiday or weekend", () => {
+    expect(editionAt(PREOPEN)).toEqual({ edition: "preopen", day: "2026-12-01", until: KST(2026, 12, 1, 23, 15) });
+    expect(editionAt(KST(2026, 12, 1, 22, 29))).toBeNull();
+    expect(editionAt(KST(2026, 12, 1, 23, 14))?.edition).toBe("preopen");
+    expect(editionAt(KST(2026, 12, 1, 23, 15))).toBeNull();
+    expect(editionAt(KST(2026, 10, 13, 21, 30))).toEqual({ edition: "preopen", day: "2026-10-13", until: KST(2026, 10, 13, 22, 15) });
+    expect(editionAt(KST(2026, 10, 13, 21, 29))).toBeNull();
+    expect(editionAt(KST(2026, 10, 13, 22, 15))).toBeNull();
+    expect(editionAt(KST(2026, 11, 26, 22, 30))).toBeNull();
+    expect(editionAt(KST(2026, 11, 28, 22, 30))).toBeNull();
+  });
+
+  test("names and kind words (DD 2153 4); the answer read as JSON, a fence tolerated", () => {
+    expect(scheduledName("morning", "2026-12-02", EIGHT)).toBe("12월 2일 아침 심층판");
+    expect(scheduledName("preopen", "2026-12-01", EIGHT)).toBe("12월 1일 미장 전 심층판");
+    expect(["12월 1일 일일 심층판", "12월 2일 아침 심층판", "12월 1일 미장 전 심층판", "2027년 1월 4일 아침 심층판"].map(kindWords)).toEqual(["일일 심층판", "아침 심층판", "미장 전 심층판", "아침 심층판"]);
+    expect(parseSpec('```json\n{"sections": []}\n```')).toEqual({ sections: [] });
+    // the failed card's sentence (nothing to retry from: the chat makes a new one) and a model note without Hangul
+    expect(SCHEDULED_FAIL).toBe("이번 정기 심층판은 만들지 못했어요. 채팅에서 말해 주면 새로 만들어요.");
+    expect([SCHEDULED_NOTE, SCHEDULED_FIX].filter((x) => /[가-힣]/.test(x))).toEqual([]);
+    expect([parseSpec("심층판을 만들게요"), parseSpec("[1, 2]"), parseSpec("{not json}")]).toEqual([null, null, null]);
+  });
+});
+
+describe("(a) the switch (team-lead 2157b: notifications.investDecks, one for both, off by default)", () => {
+  test("off by default: nothing is asked or made; PATCH scheduledDecks turns it on in the person's settings, a bad value changes nothing", async () => {
+    const r = await rig({ on: false });
+    const get = async () => ((await (await r.w.h.req("GET", "/api/invest", { token: r.p.token })).json()) as { settings: InvestSettingsView }).settings;
+    const settings = async () => ((await (await r.w.h.req("GET", "/api/profile", { token: r.p.token })).json()) as { settings: UserSettings }).settings.notifications;
+    expect((await get()).scheduledDecks).toBe(false);
+    expect((await settings()).investDecks).toBe(false);
+    expect(await r.run(EIGHT + 60_000)).toBe(0);
+    expect(await r.run(PREOPEN)).toBe(0);
+    expect(deckCalls(r)).toEqual([]);
+    expect(deckRows(r.w)).toEqual([]);
+    // a bad value is a 400 and nothing is written, the calls beside it included
+    const bad = await r.w.h.req("PATCH", "/api/invest/settings", { token: r.p.token, body: { scheduledDecks: "yes", calls: { stage: true } } });
+    expect(bad.status).toBe(400);
+    expect([(await get()).scheduledDecks, (await get()).calls.stage]).toEqual([false, false]);
+    const on = (await (await r.w.h.req("PATCH", "/api/invest/settings", { token: r.p.token, body: { scheduledDecks: true } })).json()) as InvestSettingsView;
+    expect(on.scheduledDecks).toBe(true);
+    expect((await settings()).investDecks).toBe(true);
+    // the settings event went to the person's devices with the new revision
+    const ev = (r.w.events.get(r.p.id) ?? []).filter((e) => e.type === "settings") as unknown as { settings: UserSettings & { rev: number } }[];
+    expect(ev.at(-1)!.settings.notifications.investDecks).toBe(true);
+    // PATCH /api/settings takes it too
+    expect((await r.w.h.req("PATCH", "/api/settings", { token: r.p.token, body: { notifications: { investDecks: false } } })).status).toBe(200);
+    expect((await get()).scheduledDecks).toBe(false);
+  });
+});
+
+describe("(a) the morning edition: after the report, a card, no push (DD 2153 3)", () => {
+  test("waits for the report; then one call, the deck in the invest thread with its record, not one of the day's three; done for the day", async () => {
+    const r = await rig({ report: false });
+    r.answers.push(good());
+    expect(await r.run(EIGHT + 60_000)).toBe(0);
+    expect(deckCalls(r)).toEqual([]);
+    await r.w.h.app.core.invest.sendReports(EIGHT + 60_000);
+    const before = r.pushes.length;
+    expect(await r.run(EIGHT + 90_000)).toBe(1);
+    // no push and no banner of any kind for the morning edition
+    expect(r.pushes.length).toBe(before);
+    const calls = deckCalls(r);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.system.startsWith(SCHEDULED_NOTE)).toBe(true);
+    expect(calls[0]!.system).toContain('"enum":["hero"');
+    expect(calls[0]!.maxTokens).toBe(16_000);
+    const user = JSON.parse(calls[0]!.user) as { menu: { name: string; kinds: string[] }; edition: string; note: string; fails?: unknown };
+    expect([user.menu.name, user.edition, user.fails]).toEqual(["12월 1일 아침 심층판", "12월 1일 아침판", undefined]);
+    expect(user.note).toContain("at most 39 together");
+    const [row] = deckRows(r.w);
+    expect(row).toMatchObject({ name: "12월 1일 아침 심층판", kind: "daily", day_counts: 0, thread_id: r.investThread(), state: "ready" });
+    expect(JSON.parse(row!.data_json as string).edition).toBe("12월 1일 아침판");
+    const [c] = r.cards();
+    // the A17 line on the card, kept when the job rewrites it ready (DD 1019 1-2)
+    expect(c!.card).toMatchObject({ type: "invest_deck", deckId: row!.id, name: "12월 1일 아침 심층판", state: "ready", disclaimer: true });
+    expect(c!.record).toBe(`[투자 기록] 12월 1일 아침 심층판을 만들었어요(${row!.id})`);
+    // no push for the morning edition: the report's is the morning's one
+    expect(r.pushes.filter((x) => x.tag?.startsWith("deck:"))).toEqual([]);
+    // the thread is unread and on top
+    expect((r.w.h.db.sql.query("SELECT unread FROM thread_members WHERE thread_id = $t AND user_id = $u").get({ t: r.investThread(), u: r.p.id }) as { unread: number }).unread).toBe(1);
+    // not counted: the person's three are all left; ⑤'s row says what it is
+    expect(r.w.decks.dayCount(r.p.id, "2026-12-01")).toBe(0);
+    const ov = (await (await r.w.h.req("GET", "/api/invest", { token: r.p.token })).json()) as { decks: { name: string; meta: string }[] };
+    expect(ov.decks[0]).toMatchObject({ name: "12월 1일 아침 심층판", meta: "아침 심층판 · 24장 · 12월 1일" });
+    // done for the day: another beat asks nothing
+    expect(await r.run(EIGHT + 30 * 60_000)).toBe(0);
+    expect(deckCalls(r)).toHaveLength(1);
+    expect(r.kv("morning")).toMatchObject({ day: "2026-12-01", n: 1, state: "done", end: "started", calls: 1, deckId: row!.id });
+  });
+
+  test("the model input names no person; the log has the tokens and no text", async () => {
+    const r = await rig();
+    r.answers.push(good());
+    await r.run(EIGHT + 60_000);
+    const sent = deckCalls(r).map((c) => `${c.system}\n${c.user}`).join("\n");
+    expect(sent).not.toMatch(/alice|하늘|깽이|010-|\+82/);
+    const lines = r.w.logs.filter((l) => l.event.startsWith("invest scheduled"));
+    expect(lines).toEqual([{ level: "info", event: "invest scheduled deck words", fields: { edition: "morning", tokens: 1234 } }]);
+  });
+});
+
+describe("(a) the pre-open edition: one push once ready (team-lead 1949)", () => {
+  test("22:30 KST: the deck, then one push on its card's row with the title alone; a notification event too", async () => {
+    const r = await rig();
+    r.answers.push(good());
+    expect(await r.run(KST(2026, 12, 1, 22, 29))).toBe(0);
+    const before = r.pushes.length;
+    expect(await r.run(PREOPEN)).toBe(1);
+    expect(r.pushes.length).toBe(before + 1);
+    const [row] = deckRows(r.w);
+    expect(row).toMatchObject({ name: "12월 1일 미장 전 심층판", day_counts: 0, state: "ready" });
+    expect(JSON.parse(row!.data_json as string).edition).toBe("12월 1일 미장 전판");
+    const [c] = r.cards();
+    const decks = r.pushes.filter((x) => x.tag?.startsWith("deck:"));
+    expect(decks).toEqual([{ userId: r.p.id, title: "12월 1일 미장 전 심층판이 나왔어요", tag: `deck:${row!.id}`, threadId: r.investThread(), messageId: c!.id }]);
+    const note = (r.w.events.get(r.p.id) ?? []).filter((e) => e.type === "notification" && (e as { title?: string }).title?.includes("미장 전"));
+    expect(note).toEqual([{ type: "notification", title: "12월 1일 미장 전 심층판이 나왔어요", body: "", threadId: r.investThread(), messageId: c!.id, icon: "chart" } as never]);
+    expect(c!.record).toBe(`[투자 기록] 12월 1일 미장 전 심층판을 만들었어요(${row!.id})`);
+  });
+
+  test("read while it was making: the ready deck brings the thread up unread again with its push", async () => {
+    const r = await rig();
+    const core = r.w.h.app.core;
+    r.answers.push(good());
+    let open!: () => void;
+    const gate = new Promise<void>((y) => (open = y));
+    const { drawn } = await import("./deck-world.ts");
+    r.w.build.next = async (spec, data, b) => {
+      await gate;
+      return drawn()(spec, data, b);
+    };
+    r.w.h.clock.t = PREOPEN;
+    expect(await core.invest.scheduled.run(PREOPEN)).toBe(1);
+    const unread = () => (r.w.h.db.sql.query("SELECT unread FROM thread_members WHERE thread_id = $t AND user_id = $u").get({ t: r.investThread(), u: r.p.id }) as { unread: number }).unread;
+    expect([r.cards()[0]!.card.state, unread()]).toEqual(["making", 1]);
+    expect(r.pushes.filter((x) => x.tag?.startsWith("deck:"))).toEqual([]);
+    r.w.h.db.setUnread(r.investThread(), r.p.id, false);
+    open();
+    await r.w.decks.idle();
+    expect([r.cards()[0]!.card.state, unread()]).toEqual(["ready", 1]);
+    expect(r.pushes.filter((x) => x.tag?.startsWith("deck:"))).toHaveLength(1);
+  });
+
+  test("a build that fails: the card fails with its one retry, no push; the retry the person presses counts toward the three", async () => {
+    const r = await rig();
+    r.answers.push(good());
+    r.w.build.next = async () => ({ ok: false, sentence: "문제가 생겨서 심층판을 만들지 못했어요.", retry: true }) as never;
+    await r.run(PREOPEN);
+    const [c] = r.cards();
+    expect(c!.card).toMatchObject({ state: "failed", retry: true });
+    expect(r.pushes.filter((x) => x.tag?.startsWith("deck:"))).toEqual([]);
+    r.w.build.next = (await import("./deck-world.ts")).drawn();
+    const res = await r.w.h.req("POST", `/api/invest/decks/${c!.card.deckId}/retry`, { token: r.p.token });
+    expect(res.status).toBe(202);
+    await r.w.decks.idle();
+    expect(r.cards()[0]!.card.state).toBe("ready");
+    expect(r.w.decks.dayCount(r.p.id, "2026-12-01")).toBe(1);
+    // a retry is the person's: no push either
+    expect(r.pushes.filter((x) => x.tag?.startsWith("deck:"))).toEqual([]);
+  });
+});
+
+describe("(a) the model step: fixes, the cap, the unseen retry, the failed card", () => {
+  test("a draft that fails is sent back with its fails and the draft; the fixed one starts the deck", async () => {
+    const r = await rig();
+    r.answers.push(short(), good());
+    expect(await r.run(PREOPEN)).toBe(1);
+    const calls = deckCalls(r);
+    expect(calls).toHaveLength(2);
+    const second = JSON.parse(calls[1]!.user) as { draft: { slides: unknown[] }; fails: { rule: string; what: string }[]; fix: string };
+    expect(second.draft.slides).toHaveLength(21);
+    expect(second.fails.map((f) => f.rule)).toContain("B2-pages");
+    expect(second.fix).toBe(SCHEDULED_FIX);
+    expect(r.kv("preopen")).toMatchObject({ n: 1, calls: 2, state: "done", end: "started" });
+  });
+
+  test("the edition is the board the tab row is measured against: tabs that fit 1152 but not beside 미장 전판 are a fail to fix", async () => {
+    const r = await rig();
+    const wide = dailySpec();
+    const tabs = ["결론과핵심정리해", "지표와선들정리해", "금리쪽을정리해요", "위험신호정리해요", "대응과관찰정리해", "부록과출처정리해"];
+    const map = new Map(wide.sections.map((x, i) => [x, tabs[i]!]));
+    const spec = { ...wide, sections: tabs, slides: wide.slides.map((x) => (x.section ? { ...x, section: map.get(x.section) } : x)) };
+    r.answers.push(JSON.stringify(spec), good());
+    expect(await r.run(PREOPEN)).toBe(1);
+    const fails = (JSON.parse(deckCalls(r)[1]!.user) as { fails: { rule: string; what: string }[] }).fails;
+    expect(fails.filter((f) => f.what.startsWith("탭 줄"))).toEqual([{ rule: "limit", what: "탭 줄이 975px보다 넓어요(오른쪽에 판 이름이 있어요. 섹션 이름을 줄여요)" }]);
+  });
+
+  test("the server's beat runs it (after the report, in the same chain)", async () => {
+    const r = await rig();
+    r.answers.push(good());
+    r.w.h.clock.t = PREOPEN;
+    await r.w.h.app.core.invest.beat(PREOPEN);
+    await r.w.decks.idle();
+    expect(deckRows(r.w).map((x) => [x.name, x.state])).toEqual([["12월 1일 미장 전 심층판", "ready"]]);
+  });
+
+  test("the person's name in the answer is a fail to fix (the checks are the tool's, with the person's name)", async () => {
+    const r = await rig();
+    const named = dailySpec();
+    r.answers.push(JSON.stringify({ ...named, summary: ["하늘 님의 판정이 나왔어요.", ...named.summary.slice(1)] }), good());
+    expect(await r.run(PREOPEN)).toBe(1);
+    const fails = (JSON.parse(deckCalls(r)[1]!.user) as { fails: { rule: string }[] }).fails;
+    expect(fails.map((f) => f.rule)).toContain("B2-person");
+  });
+
+  test("not JSON: a schema fail to fix", async () => {
+    const r = await rig();
+    r.answers.push("심층판을 만들게요.", good());
+    expect(await r.run(PREOPEN)).toBe(1);
+    expect((JSON.parse(deckCalls(r)[1]!.user) as { fails: unknown; draft: unknown })).toMatchObject({ draft: null, fails: [{ rule: "schema", what: "답이 JSON 객체 하나가 아니에요" }] });
+  });
+
+  test("three drafts that fail: no card yet, once more 15 minutes later (unseen); that failing too, the failed card with nothing to retry and no push", async () => {
+    const r = await rig();
+    r.answers.push(short(), short(), short());
+    expect(await r.run(PREOPEN)).toBe(0);
+    expect(deckCalls(r)).toHaveLength(3);
+    expect(r.cards()).toEqual([]);
+    expect(deckRows(r.w)).toEqual([]);
+    expect(r.kv("preopen")).toMatchObject({ n: 1, state: "failed", calls: 3, next: PREOPEN + MIN15 });
+    expect(await r.run(PREOPEN + MIN15 - 60_000)).toBe(0);
+    expect(deckCalls(r)).toHaveLength(3);
+    r.answers.push(short(), short(), short());
+    expect(await r.run(PREOPEN + MIN15)).toBe(0);
+    expect(deckCalls(r)).toHaveLength(6);
+    const [c] = r.cards();
+    expect(c!.card).toMatchObject({ type: "invest_deck", name: "12월 1일 미장 전 심층판", state: "failed", failReason: SCHEDULED_FAIL, summary: [], disclaimer: true });
+    expect(c!.card.retry).toBeUndefined();
+    expect(c!.record).toBe(`[투자 기록] 12월 1일 미장 전 심층판을 만들지 못했어요(${c!.card.deckId})`);
+    expect(deckRow(r.w, c!.card.deckId)).toMatchObject({ day_counts: 0, retry: 0, state: "failed" });
+    expect(r.pushes.filter((x) => x.tag?.startsWith("deck:"))).toEqual([]);
+    expect(r.kv("preopen")).toMatchObject({ n: 2, state: "done", end: "failed" });
+    expect(await r.run(PREOPEN + 2 * MIN15)).toBe(0);
+    expect(deckCalls(r)).toHaveLength(6);
+  });
+
+  test("a retry that would fall past the window: the failed card at once", async () => {
+    const r = await rig();
+    r.answers.push(short(), short(), short());
+    await r.run(KST(2026, 12, 1, 23, 5));
+    expect(r.cards().map((c) => c.card.state)).toEqual(["failed"]);
+    expect(r.kv("preopen")).toMatchObject({ n: 1, state: "done", end: "failed" });
+  });
+
+  test("a model that throws counts its calls; a restart mid-try is a failed try (its retry 15 minutes after it started, the second one ends in the card)", async () => {
+    const r = await rig();
+    const core = r.w.h.app.core;
+    core.deps.llm!.chat = async function* (i: ChatRequest) {
+      r.chats.push(i);
+      throw new Error("upstream 500");
+    };
+    expect(await r.run(PREOPEN)).toBe(0);
+    expect(deckCalls(r)).toHaveLength(3);
+    expect(r.w.logs.filter((l) => l.event === "invest scheduled deck words failed")).toHaveLength(3);
+    // a try a restart left running: failed; the next starts 15 minutes after the one that died
+    const t0 = PREOPEN + 20 * 60_000 - MIN15;
+    r.w.h.db.kvSet(r.p.id, "invest:deck_edition:preopen", JSON.stringify({ day: "2026-12-01", n: 1, state: "running", at: t0, calls: 1, next: null }), t0);
+    r.chats.length = 0;
+    core.deps.llm!.chat = async function* (i: ChatRequest) {
+      r.chats.push(i);
+      yield r.answers.shift() ?? "";
+    };
+    expect(await r.run(t0 + 60_000)).toBe(0);
+    expect(r.kv("preopen")).toMatchObject({ n: 1, state: "failed", next: t0 + MIN15 });
+    r.answers.push(good());
+    expect(await r.run(t0 + MIN15)).toBe(1);
+    expect(r.kv("preopen")).toMatchObject({ n: 2, state: "done", end: "started" });
+  });
+
+  test("a first try a restart left running at 09:50: its retry would be past 10:00, so the failed card at once (team-lead A6)", async () => {
+    const r = await rig();
+    const t0 = KST(2026, 12, 1, 9, 50);
+    r.w.h.db.kvSet(r.p.id, "invest:deck_edition:morning", JSON.stringify({ day: "2026-12-01", n: 1, state: "running", at: t0, calls: 1, next: null }), t0);
+    const before = r.pushes.length;
+    expect(await r.run(KST(2026, 12, 1, 9, 52))).toBe(0);
+    expect(deckCalls(r)).toEqual([]);
+    expect(r.cards().map((c) => [c.card.name, c.card.state, c.card.failReason])).toEqual([["12월 1일 아침 심층판", "failed", SCHEDULED_FAIL]]);
+    expect(r.kv("morning")).toMatchObject({ n: 1, state: "done", end: "failed" });
+    expect(r.pushes.length).toBe(before);
+    // the same mark at 09:40 (its retry 09:55, inside the window): no card, the retry waits
+    const q = await rig();
+    const t1 = KST(2026, 12, 1, 9, 40);
+    q.w.h.db.kvSet(q.p.id, "invest:deck_edition:morning", JSON.stringify({ day: "2026-12-01", n: 1, state: "running", at: t1, calls: 1, next: null }), t1);
+    expect(await q.run(KST(2026, 12, 1, 9, 42))).toBe(0);
+    expect(q.cards()).toEqual([]);
+    expect(q.kv("morning")).toMatchObject({ n: 1, state: "failed", next: t1 + MIN15 });
+  });
+
+  test("the retry a restart left running: the failed card at once, with the day's foot; no model call", async () => {
+    const r = await rig();
+    const t0 = PREOPEN + 20 * 60_000;
+    r.w.h.db.kvSet(r.p.id, "invest:deck_edition:preopen", JSON.stringify({ day: "2026-12-01", n: 2, state: "running", at: t0, calls: 1, next: null }), t0);
+    expect(await r.run(t0 + 60_000)).toBe(0);
+    expect(deckCalls(r)).toEqual([]);
+    const [c] = r.cards();
+    expect(c!.card).toMatchObject({ state: "failed", failReason: SCHEDULED_FAIL });
+    expect((c!.card as { foot: string }).foot).toMatch(/^기준 /);
+    expect(r.kv("preopen")).toMatchObject({ n: 2, state: "done", end: "failed" });
+  });
+});
+
+describe("(a) what holds it back", () => {
+  test("the person's own deck making: wait, then go; the day's three used up: still made", async () => {
+    const r = await rig();
+    r.answers.push(good());
+    // three decks of the person's today, one still making
+    for (let i = 0; i < 3; i++) ownDeck(r, `dk_own${i}`, i === 2 ? "making" : "ready");
+    expect(await r.run(PREOPEN)).toBe(0);
+    expect(deckCalls(r)).toEqual([]);
+    r.w.h.db.sql.query("UPDATE invest_decks SET state = 'ready' WHERE id = 'dk_own2'").run();
+    expect(await r.run(PREOPEN + 60_000)).toBe(1);
+    expect(r.w.decks.dayCount(r.p.id, "2026-12-01")).toBe(3);
+  });
+
+  test("the person's own deck started while the model answered: no second deck beside it; the try failed and comes back in 15 minutes", async () => {
+    const r = await rig();
+    r.w.h.app.core.deps.llm!.chat = async function* (i: ChatRequest) {
+      r.chats.push(i);
+      if (!i.system.startsWith(ANSWER)) return;
+      ownDeck(r, "dk_mine", "making");
+      yield good();
+    };
+    expect(await r.run(PREOPEN)).toBe(0);
+    expect(deckRows(r.w).map((x) => x.id)).toEqual(["dk_mine"]);
+    expect(r.cards()).toEqual([]);
+    expect(r.kv("preopen")).toMatchObject({ n: 1, state: "failed", next: PREOPEN + MIN15 });
+  });
+
+  test("a server without the font or a model: no model call, no card, done for the day; sources off: nothing", async () => {
+    const r = await rig({ font: false });
+    r.answers.push(good());
+    expect(await r.run(PREOPEN)).toBe(0);
+    expect([deckCalls(r).length, deckRows(r.w).length]).toEqual([0, 0]);
+    expect(r.kv("preopen")).toMatchObject({ state: "done", end: "no_env" });
+    const off = await rig({ sources: false, report: false });
+    expect(await off.run(PREOPEN)).toBe(0);
+    expect(off.kv("preopen")).toBeNull();
+    // a server without a model: the same as one without the font
+    const bare = await rig();
+    bare.w.h.app.core.deps.llm = undefined as never;
+    expect(await bare.run(PREOPEN)).toBe(0);
+    expect([bare.cards().length, deckRows(bare.w).length]).toEqual([0, 0]);
+    expect(bare.kv("preopen")).toMatchObject({ state: "done", end: "no_env" });
+  });
+
+  test("two people: the one with the switch off gets none", async () => {
+    const r = await rig();
+    const b = await r.w.person("bob");
+    await judge(r.w).catch(() => undefined);
+    r.answers.push(good(), good());
+    await r.run(PREOPEN);
+    expect(deckRows(r.w).map((x) => x.user_id)).toEqual([r.p.id]);
+    expect(r.w.h.db.kvGet(b.id, "invest:deck_edition:preopen")).toBeNull();
+  });
+});

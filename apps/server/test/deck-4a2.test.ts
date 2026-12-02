@@ -14,7 +14,7 @@ import { deck4aKinds, gapWords } from "../src/deck/series.ts";
 import { DECK4A_DRAWN, DECK4A_KINDS, DECK_KINDS, TAKEAWAY_KINDS, type DeckData, type DeckPage, type DeckPages, type DeckSpec, type DividerSlide, type Slide } from "../src/deck/types.ts";
 import { BOARD_GAP, BOARD_PX, CARD_LINE_BIG, CARD_LINE_SMALL, modelTexts, PANEL_NOTE_ONE, PANEL_NOTE_TWO, TABS_W, TAKEAWAY_EM, TAKEAWAY_TEXT, validateDeck } from "../src/deck/validate.ts";
 import * as idb from "../src/invest/db.ts";
-import { DECK_MENU_NOTE, DECK_MENU_NOTE_4A, DECK_SHAPES, DECK_SLIDE_BASE, DECK_TAKEAWAY, investTools } from "../src/invest/tools.ts";
+import { DECK_FIRST3_STAT, DECK_MENU_NOTE, DECK_MENU_NOTE_4A, DECK_SHAPES, DECK_SLIDE_BASE, DECK_TAKEAWAY, deckMenuData, investTools } from "../src/invest/tools.ts";
 import { closeWorlds, dailySpec, deckRow, drawn, EIGHT, isRefusal, judge, s, world, type World } from "./deck-world.ts";
 
 afterEach(closeWorlds);
@@ -230,8 +230,9 @@ describe("deck-4a-2: the tab row leaves the edition its room (MF 1938 3)", () =>
     };
     expect(whats(validateDeck(renamed(spec), data), "limit")).toEqual([]);
     expect(whats(validateDeck(renamed(spec), data, { board: widest }), "limit")).toEqual([`탭 줄이 ${room}px보다 넓어요(오른쪽에 판 이름이 있어요. 섹션 이름을 줄여요)`]);
-    // DECK_MENU_NOTE_4A's 40: seven tabs beside the widest edition (928 px); eight tabs of five syllables are 956 px, 2 px
-    // past the widest edition's 954, and the check says so (beside 18:10 기준, 964, they fit)
+    // forty characters: seven tabs beside the widest edition (928 px); eight tabs of five syllables are 956 px, 2 px past
+    // the widest edition's 954, and the check says so (beside 18:10 기준, 964, they fit). DECK_MENU_NOTE_4A's 39 (DD 2231
+    // 1): eight tabs are 937 px, beside every edition
     const tabW = (t: string[]) => t.reduce((x, y) => x + textW(y, 19), 0) + 28 * (t.length - 1);
     const seven = ["가나다라마바", "가나다라마사", "가나다라마아", "가나다라마자", "가나다라마차", "가나다라마", "가나다라바"];
     const eight = Array.from({ length: 8 }, (_, i) => `가나다라${"마바사아자차카타"[i]}`);
@@ -245,6 +246,9 @@ describe("deck-4a-2: the tab row leaves the edition its room (MF 1938 3)", () =>
     expect(tabFails(seven, widest)).toEqual([]);
     expect(tabFails(eight, widest)).toEqual(["탭 줄이 954px보다 넓어요(오른쪽에 판 이름이 있어요. 섹션 이름을 줄여요)"]);
     expect(tabFails(eight, "12월 1일 18:10 기준")).toEqual([]);
+    const eight39 = [...eight.slice(0, 7), "가나다라"];
+    expect([eight39.join("").length, tabW(eight39)]).toEqual([39, 937]);
+    expect(tabFails(eight39, widest)).toEqual([]);
     expect([TABS_W, BOARD_PX, BOARD_GAP, room]).toEqual([1152, 15, 48, 954]);
   });
 });
@@ -336,16 +340,21 @@ describe("deck-4a-2: behind DECK4A_DRAWN (on since 4a-3 draws deck-4a; deps.deck
     ]);
   });
 
-  test("on: the three offered with their data, the menu's series, the takeaway line and the 40-character note, the tool's kinds all", async () => {
+  test("on: the three offered with their data, the menu's series, the takeaway line and the 39-character note naming stat-cards for the first three, the tool's kinds all", async () => {
     const { w, a, snap, data } = await daily(true);
     expect(snap.kinds.slice(-3)).toEqual(["stat-cards", "line-threshold", "market-table"]);
     const t = tool(w, a.id);
     const menu = await t.run({ kind: "daily" }, ctxOf(w, a));
     const d = menu.data as { menu: DeckMenu; shapes: Record<string, string>; takeaway?: string; note: string };
     expect(d.menu.series).toEqual(Object.keys(data.series!));
-    expect([d.takeaway, d.note]).toEqual([DECK_TAKEAWAY, DECK_MENU_NOTE_4A]);
-    expect(DECK_MENU_NOTE_4A).toContain("all of them at most 40 together");
-    expect(DECK_MENU_NOTE_4A.replace("at most 40 together", "at most 45 together")).toBe(DECK_MENU_NOTE);
+    // DD 2231: 39 characters (eight tabs fit beside every edition), and stat-cards beside numbers3 to a deck that may use it
+    expect([d.takeaway, d.note]).toEqual([DECK_TAKEAWAY, DECK_FIRST3_STAT(DECK_MENU_NOTE_4A)]);
+    expect(DECK_MENU_NOTE_4A).toContain("all of them at most 39 together");
+    expect(DECK_MENU_NOTE_4A.replace("at most 39 together", "at most 45 together")).toBe(DECK_MENU_NOTE);
+    expect(d.note).toContain("puts a numbers3 or a stat-cards among its first three slides");
+    expect(DECK_FIRST3_STAT(DECK_MENU_NOTE_4A)).not.toBe(DECK_MENU_NOTE_4A);
+    // a deck without stat-cards among its kinds keeps numbers3 alone
+    expect(deckMenuData({ ...d.menu, kinds: d.menu.kinds.filter((k) => k !== "stat-cards") }, true).note).toBe(DECK_MENU_NOTE_4A);
     for (const k of DECK4A_KINDS) expect(d.shapes[k]).toBe(DECK_SHAPES[k]!);
     // the contract's 12 KB menu, the tool's 16 KB result
     expect(Buffer.byteLength(JSON.stringify(d.menu))).toBeLessThanOrEqual(12 * 1024);

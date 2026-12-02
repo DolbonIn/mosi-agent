@@ -129,6 +129,8 @@ export class DeckJobs {
   private running = new Map<string, Promise<void>>();
   /** when each running deck's card was last written */
   private shown = new Map<string, number>();
+  /** (a) what a scheduled deck does once it is ready (the pre-open edition's push); this process's starts only */
+  private ready = new Map<string, () => void>();
 
   constructor(private core: Core) {
     this.sweep();
@@ -206,7 +208,16 @@ export class DeckJobs {
     const now = core.now();
     const refused = this.guards(o.userId, now);
     if (refused) return refused;
-    const spec = o.spec as DeckSpec;
+    const id = this.insertRow({ userId: o.userId, threadId: o.threadId, kind: o.kind, snap, spec: o.spec as DeckSpec, now });
+    // the card as the job starts (making 0/N), whatever the job does before the caller reads it
+    const card = this.deckCard(o.userId, id)!;
+    this.launch(id, now);
+    return { ok: true, deckId: id, card };
+  }
+
+  /** a deck's row from a checked spec (making), or a scheduled deck's that never got one (failed: `failed` its sentence) */
+  private insertRow(o: { userId: string; threadId: string | null; kind: DeckRequestKind; snap: Snapshot; spec: DeckSpec | null; now: number; dayCounts?: 0 | 1; failed?: string }): string {
+    const { snap, spec, now } = o;
     const { figures, words = {} } = snap.data;
     const id = newId("dk");
     const row = {
@@ -217,24 +228,59 @@ export class DeckJobs {
       symbol: snap.symbol ?? null,
       name: snap.name,
       as_of_day: snap.asOfDay,
-      state: "making",
-      spec_json: JSON.stringify(spec),
-      data_json: JSON.stringify(snap.data),
-      summary_json: JSON.stringify(spec.summary.map((l) => fill(String(l), figures, words).plain)),
-      headline: fill(String(spec.slides[0]!.headline), figures, words).plain,
+      state: o.failed ? "failed" : "making",
+      spec_json: spec ? JSON.stringify(spec) : "{}",
+      data_json: spec ? JSON.stringify(snap.data) : "{}",
+      summary_json: JSON.stringify(spec ? spec.summary.map((l) => fill(String(l), figures, words).plain) : []),
+      headline: spec ? fill(String(spec.slides[0]!.headline), figures, words).plain : "",
       foot: snap.foot,
       // deck-4a-2: the PDF's pages, the dividers counted (the card's N장 and the progress's total)
-      slides: on ? withDividers(spec.slides).length : spec.slides.length,
+      slides: !spec ? 0 : deck4aOn(this.core) ? withDividers(spec.slides).length : spec.slides.length,
       day: kstDay(now),
+      // (a) a scheduled deck is not one of the day's three (team-lead 1728 (a)); a retry the person presses is
+      day_counts: o.dayCounts ?? 1,
+      ...(o.failed ? { fail_reason: o.failed } : {}),
       created_at: now,
       updated_at: now,
     };
     const cols = Object.keys(row);
-    core.db.sql.query(`INSERT INTO invest_decks (${cols.join(", ")}) VALUES (${cols.map((c) => `$${c}`).join(", ")})`).run(row as Record<string, string | number | null>);
-    // the card as the job starts (making 0/N), whatever the job does before the caller reads it
-    const card = this.deckCard(o.userId, id)!;
+    this.core.db.sql.query(`INSERT INTO invest_decks (${cols.join(", ")}) VALUES (${cols.map((c) => `$${c}`).join(", ")})`).run(row as Record<string, string | number | null>);
+    return id;
+  }
+
+  // ───────────────────────────── (a) scheduled decks (deck/scheduled.ts) ─────────────────────────────
+
+  /** why a scheduled deck cannot start now: the person's own deck is making (wait), or this server cannot draw one */
+  scheduledBlock(userId: string): "making" | "env" | null {
+    if (this.making(userId)) return "making";
+    const env = this.env;
+    return env.font.ok && existsSync(env.chrome) ? null : "env";
+  }
+
+  /** a scheduled deck's spec against its snapshot, as the tool's second call checks it (the fails as the tool gives them) */
+  scheduledFails(spec: unknown, snap: Snapshot, personNames: readonly string[]): { slide?: number; rule: string; what: string }[] {
+    return specFails(spec, snap, personNames, deck4aOn(this.core) ? snap.data.edition : undefined).map((f) => ({ ...(f.n ? { slide: f.n } : {}), rule: f.rule, what: f.what }));
+  }
+
+  /**
+   * a scheduled deck from its checked spec: the row (not counted in the day's three), its card posted (`post`: the invest
+   * thread's row), then the job; `onReady` once the PDF is stored. Null when a deck of the person's started meanwhile.
+   */
+  startScheduled(o: { userId: string; threadId: string; snap: Snapshot; spec: DeckSpec; post: (card: InvestDeckCard) => { threadId: string; messageId: string }; onReady?: (at: { threadId: string; messageId: string; deckId: string }) => void }): string | null {
+    if (this.scheduledBlock(o.userId)) return null;
+    const now = this.core.now();
+    const id = this.insertRow({ userId: o.userId, threadId: o.threadId, kind: "daily", snap: o.snap, spec: o.spec, now, dayCounts: 0 });
+    const at = o.post(this.deckCard(o.userId, id)!);
+    if (o.onReady) this.ready.set(id, () => o.onReady!({ ...at, deckId: id }));
     this.launch(id, now);
-    return { ok: true, deckId: id, card };
+    return id;
+  }
+
+  /** a scheduled deck whose model step failed twice: a failed card with the sentence and nothing to retry from */
+  failScheduled(o: { userId: string; threadId: string; snap: Snapshot; sentence: string; post: (card: InvestDeckCard) => { threadId: string; messageId: string } }): string {
+    const id = this.insertRow({ userId: o.userId, threadId: o.threadId, kind: "daily", snap: o.snap, spec: null, now: this.core.now(), dayCounts: 0, failed: o.sentence });
+    o.post(this.deckCard(o.userId, id)!);
+    return id;
   }
 
   /** the card as the job stands (synchronous, the database alone); null for anyone else's deck */
@@ -340,10 +386,14 @@ export class DeckJobs {
     }
     this.rewrite(r.id);
     core.track(core.invest.publish(r.user_id));
+    const ready = this.ready.get(r.id);
+    this.ready.delete(r.id);
+    ready?.();
   }
 
   /** failed with the server's sentence; a retry only where it may help, once per deck */
   private fail(deckId: string, sentence: string, retry: boolean) {
+    this.ready.delete(deckId);
     const r = this.rowById(deckId);
     if (!r || r.state !== "making") return;
     const offer = retry && !r.retried ? 1 : 0;
@@ -428,7 +478,7 @@ export class DeckJobs {
       id: r.id,
       name: r.name,
       headline: r.headline,
-      meta: `${r.kind === "symbol" ? `${r.symbol} 심층판` : "일일 심층판"} · ${r.slides}장 · ${dayWords(r.as_of_day, now)}`,
+      meta: `${r.kind === "symbol" ? `${r.symbol} 심층판` : kindWords(r.name)} · ${r.slides}장 · ${dayWords(r.as_of_day, now)}`,
       attachmentId: r.attachment_id!,
       thumbUrl: `/api/blobs/${r.id}`,
     }));
@@ -456,6 +506,9 @@ export class DeckJobs {
     };
   }
 }
+
+/** a daily deck's kind words as its name has them, the day left off (DD 2153 4: 일일 심층판, 아침 심층판, 미장 전 심층판) */
+export const kindWords = (name: string): string => name.replace(/^(\d+년 )?\d+월 \d+일 /, "");
 
 /** DD 1352: a summary line ends as a sentence does; the server adds the period a line left out */
 export const stopped = (line: string): string => (!line.trim() || /[.?!]$/.test(line.trimEnd()) ? line : `${line.trimEnd()}.`);

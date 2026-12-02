@@ -5,7 +5,7 @@
  */
 import type { InvestNum, InvestRuleChanges, InvestRuleDraft, InvestRulePreview, InvestSettingsPatch } from "@pickle/protocol";
 import { shares } from "@pickle/quant";
-import type { Core } from "../core.ts";
+import { settingsOf, type Core } from "../core.ts";
 import { bad, HttpError, json, notFound, readJson, type Ctx } from "../http.ts";
 import { newId } from "../util.ts";
 import { marketDate, marketOf, normalizeSymbol } from "./calendar.ts";
@@ -465,6 +465,8 @@ export function investRoutes(core: Core) {
       const body = await readJson<InvestSettingsPatch>(c.req);
       const now = core.now();
       const s = idb.ensureSettings(core.db, userId, now);
+      // every field is checked before anything is written: a bad one changes nothing
+      if (body.scheduledDecks !== undefined && typeof body.scheduledDecks !== "boolean") throw bad("정기 심층판 설정은 켜기와 끄기로 정해 주세요.");
       if (body.calls !== undefined) {
         if (!body.calls || typeof body.calls !== "object") throw bad("전화 설정이 올바르지 않아요.");
         const cur = hub().calls(s);
@@ -475,6 +477,15 @@ export function investRoutes(core: Core) {
           cur[k] = v;
         }
         idb.updateSettings(core.db, userId, { calls_json: JSON.stringify(cur) }, now);
+      }
+      // (a) team-lead 2157b: the switch lives in the person's settings (notifications.investDecks, next to investReport);
+      // a change raises their revision and goes to every device, as PATCH /api/settings does
+      if (typeof body.scheduledDecks === "boolean") {
+        const cur = settingsOf(core.db.userById(userId)!);
+        if (cur.notifications.investDecks !== body.scheduledDecks) {
+          const next = { ...cur, notifications: { ...cur.notifications, investDecks: body.scheduledDecks } };
+          core.events.publish(userId, { type: "settings", settings: { ...next, rev: core.db.setUserSettings(userId, JSON.stringify(next), now) } });
+        }
       }
       await hub().publish(userId);
       return json(await hub().settingsView(userId));

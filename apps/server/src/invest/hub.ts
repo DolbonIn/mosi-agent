@@ -100,6 +100,7 @@ import {
 } from "./report.ts";
 import { OrderDesk } from "./orders.ts";
 import { DeckJobs } from "../deck/job.ts";
+import { ScheduledDecks } from "../deck/scheduled.ts";
 import { realBlockerText } from "./real.ts";
 import { judgeDay, stageCallText, stageRowText, stagesView, type FlowRead, type JudgmentRow } from "./stages.ts";
 import { alertLine, chartAria, chartFoot, chartLevels, chartNote } from "./symbol.ts";
@@ -151,6 +152,8 @@ export class InvestHub {
   readonly desk: OrderDesk;
   /** deck-3b: the decks the person asks for (deck/job.ts); its start fails a job a restart left making */
   readonly decks: DeckJobs;
+  /** (a) the morning and pre-open 심층판 for a person who turned them on (deck/scheduled.ts) */
+  readonly scheduled: ScheduledDecks;
   private sent = new Map<string, string>();
   private holdingsByUser = new Map<string, { at: number; list: TossHolding[] }>();
   private ranSlots = new Set<string>();
@@ -169,6 +172,14 @@ export class InvestHub {
     this.gate = new SourceGate(core, f);
     this.toss = new TossClient(core, f);
     this.decks = new DeckJobs(core);
+    this.scheduled = new ScheduledDecks(core, {
+      decks: this.decks,
+      thread: (userId) => this.ensureThread(userId),
+      // the A17 line on the card, as settleInvestCards gives a turn's last invest card (DD 1935 §2; the job keeps it)
+      post: (userId, card, record, title) => this.post(userId, { ...card, disclaimer: true }, record, { title, body: "" }, `deck:${card.deckId}`, false),
+      ready: (userId, title, at) => this.deckReady(userId, title, at),
+      dayOverride: (userId) => this.dayOverride(userId),
+    });
     this.desk = new OrderDesk({
       core,
       toss: this.toss,
@@ -218,7 +229,10 @@ export class InvestHub {
       this.judgeStages(now)
         .catch((err) => this.core.log.error("invest stages failed", { err: errInfo(err) }))
         .then(() => this.sendReports(now))
-        .catch((err) => this.core.log.error("invest report failed", { err: errInfo(err) })),
+        .catch((err) => this.core.log.error("invest report failed", { err: errInfo(err) }))
+        // (a) after the report: the morning edition waits for it
+        .then(() => this.scheduled.run(now))
+        .catch((err) => this.core.log.error("invest scheduled decks failed", { err: errInfo(err) })),
     ]);
   }
 
@@ -310,6 +324,7 @@ export class InvestHub {
     await this.reminding?.catch(() => undefined);
     await this.judging?.catch(() => undefined);
     await this.reporting?.catch(() => undefined);
+    await this.scheduled.idle();
   }
 
   // ───────────────────────────── settings and views ─────────────────────────────
@@ -367,6 +382,7 @@ export class InvestHub {
       openOrders: idb.openOrders(this.core.db, userId),
       realBlockers: blockers,
       realBlockerText: realBlockerText(blockers),
+      scheduledDecks: settingsOf(this.core.db.userById(userId)!).notifications.investDecks,
     };
   }
 
@@ -1157,6 +1173,19 @@ export class InvestHub {
     core.db.touchThread(threadId, now, text);
     publishMessage(core, messageId);
     publishThread(core, threadId);
+  }
+
+  /**
+   * (a) a pre-open 심층판 is ready (team-lead 1949, DD 2153 3): its card's row comes up unread, with the banner and one push
+   * that lands on that row; the lock screen gets the title alone (no amount, no price: DD 2042-b §4)
+   */
+  private deckReady(userId: string, title: string, at: { threadId: string; messageId: string; deckId: string }): void {
+    const { core } = this;
+    core.db.setUnread(at.threadId, userId, true);
+    core.db.touchThread(at.threadId, core.now(), title);
+    publishThread(core, at.threadId);
+    core.events.publish(userId, { type: "notification", title, body: "", threadId: at.threadId, messageId: at.messageId, icon: "chart" });
+    core.track(core.push.send(userId, { title, tag: `deck:${at.deckId}`, threadId: at.threadId, messageId: at.messageId }));
   }
 
   /** the banner and push of a row already stored (a real order's next step: B3a); its thread comes up unread */

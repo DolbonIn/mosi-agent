@@ -134,6 +134,23 @@ const valueText = (kind: Kind, v: number) => (kind === "rate" ? rate(v, 2) : kin
 const changeText = (kind: Kind, last: number, prev: number) => (kind === "rate" || kind === "spread" ? pp(last - prev, 2) : prev !== 0 ? pct((last / prev - 1) * 100, 2) : null);
 
 /** market-table's ten rows (A15 §2's, as the daily report has them), or null when fewer than six have a value */
+/**
+ * the deck table's names (DD 2354): one line each in its 118 px cell, as the deck's chart titles and headlines say them;
+ * the report and the app keep MARKET's
+ */
+export const MARKET_SHORT: Readonly<Record<string, string>> = {
+  spx: "S&P500",
+  ndx: "나스닥100",
+  sox: "반도체(SOX)",
+  kospi: "코스피",
+  vix: "VIX",
+  dgs10: "미 10년물",
+  dgs2: "미 2년물",
+  hy: "하이일드",
+  usdjpy: "엔/달러",
+  usdkrw: "원/달러",
+};
+
 export function marketFor(
   core: Core,
   figures: Readonly<Record<string, DeckFigure>>,
@@ -149,11 +166,11 @@ export function marketFor(
     const pts = values.filter((p): p is Point & { v: number } => isNum(p.v) && p.t <= (f?.asOf ?? day));
     const last = pts.at(-1);
     if (!last || (rf?.same && f && (!isNum(f.value) || last.t !== f.asOf || !same(last.v, f.value))))
-      return { id: d.key, name: d.name, value: null, change: null, spark: [], asOf: null, source: null };
+      return { id: d.key, name: MARKET_SHORT[d.key] ?? d.name, value: null, change: null, spark: [], asOf: null, source: null };
     const prev = pts.at(-2);
     return {
       id: d.key,
-      name: d.name,
+      name: MARKET_SHORT[d.key] ?? d.name,
       value: valueText(d.kind, last.v),
       change: prev ? changeText(d.kind, last.v, prev.v) : null,
       spark: pts.slice(-MARKET_SPARK).map((p) => p.v),

@@ -152,7 +152,9 @@ export const DECK_SLIDE_BASE = "every slide: kind; section (one of sections; her
  */
 export const DECK_MENU_NOTE = `Write the deck from this menu alone: ${DECK_MIN} to ${DECK_MAX} slides (count them before you call), hero first and disclaimer last, sections and summary within their limits, only the kinds listed with their fields. No kind is more than a quarter of the slides (6 of 24, 7 of 28), nor are appendix and sources together; no three slides in a row are one kind (appendix aside); the deck uses at least 8 kinds, puts a numbers3 among its first three slides and has a risks slide. Tab names are distinct, each at most 8 characters and all of them at most 45 together. Each section's slides come together, in the order of sections, and every section has a slide. Every text is in the polite style whose sentences end in -yo, never one that ends in -da; a slide has at most two sentences over 40 characters; no emoji, no exclamation mark, no intensifying adverb or hype word, and no advice to buy or sell. Never write a value in digits, in any field: not a reading, a change, a stage, a count or a level. A value is a figure id in braces, a stage is a word from words in braces, and a count with no figure id is left out (boards, gauges and charts show their own numbers). A word in braces begins with its own first word: never write that word just before it. Call a figure by its name in the menu, written exactly as it is there, digits and all, and never by a name of your own; a ticker and a period word (a tenor, a window, a moving average) are written as they are too. No person's name anywhere in the deck. Say each thing once: no text names what a drawn slide of the deck draws (a slide whose board, chart or list the deck draws from the data: signal-board, grid11, gauges, level-chart, timeline, sources), no table or appendix cell names a figure a drawn slide of the deck shows, no two slides have the same note, and a figure is a numbers3 number at most once. Each figure goes in at most one table or appendix, and no table repeats a figure a numbers3 slide shows. A stop is drawn by its symbol's level-chart. Call it on another slide only when the stop is that slide's point, as an if-then on it. A stop's distance (_stop_gap) prints with its side (25.0% below the close): use it to say where the stop line sits, never as an amount still left. No text mentions the server: to point to another slide, name it by its kicker. No text says whether a condition is met (the gauges slides draw it), and no table or appendix row is a condition's state. signalSide: the side of a line where its signal turns on. A condition's words fit where its reading is now (compare the reading's text with the line's): never 'crosses', 'nears', 'reaches' or 'turns on' for a line its reading is already past, never 'stays below' a line it is above, nor 'stays above' one it is below. A summary line or a risk item that says a reading is above or below a line says what the menu's values show now. Then call invest_report again with the same kind and symbol and sections, summary and slides. Tell the person nothing about the menu.`;
 /** deck-4a (MF 1938 3): beside the edition at the head's right the tabs have 40 characters together (1152 less its room) */
-export const DECK_MENU_NOTE_4A = DECK_MENU_NOTE.replace("all of them at most 45 together", "all of them at most 40 together");
+export const DECK_MENU_NOTE_4A = DECK_MENU_NOTE.replace("all of them at most 45 together", "all of them at most 39 together");
+/** DD 2231 2: to a deck that may use stat-cards, FA4-12's other way in (its fail says the same: validate.ts) */
+export const DECK_FIRST3_STAT = (note: string) => note.replace("puts a numbers3 among its first three slides", "puts a numbers3 or a stat-cards among its first three slides");
 /** a server sentence the model passes on as it is */
 export const DECK_RELAY_NOTE = "Say data.sentence as given, once, and stop: offer no other way, and promise nothing for later.";
 /** after a start: the card shows the deck being made */
@@ -166,6 +168,30 @@ export const deckFixNote = (left: 1 | 2): string =>
 
 /** the tool's chip line for a refusal or a fix (the person sees chips) */
 const DECK_FIX_SUMMARY = "심층판 초안을 고치고 있어요";
+
+/** the second call's fields (`four`: deck-4a drawn, its kinds in the enum); a scheduled deck's model answers with them */
+export function deckSpecProperties(four: boolean): Record<"sections" | "summary" | "slides", JsonSchemaProp> {
+  return {
+    sections: { type: "array", description: "the second call: 4–8 tab names", items: { type: "string" } },
+    summary: { type: "array", description: "the second call: 3–5 lines ≤60, figure ids in braces", items: { type: "string" } },
+    slides: {
+      type: "array",
+      description: "the second call: 24–30 slides, each with the fields the menu's shapes give for its kind",
+      items: {
+        type: "object",
+        properties: { kind: { type: "string", enum: DECK_KINDS.filter((k) => four || !DECK4A_KINDS.includes(k)) }, section: str, kicker: str, headline: str },
+        required: ["kind", "kicker", "headline"],
+      },
+    },
+  };
+}
+
+/** the menu as the tool's first call gives it (data), and as a scheduled deck's model reads it (deck/scheduled.ts) */
+export function deckMenuData(m: DeckMenu, four: boolean) {
+  const shapes = Object.fromEntries(m.kinds.map((k) => [k, DECK_SHAPES[k] ?? ""]));
+  const note = four ? DECK_MENU_NOTE_4A : DECK_MENU_NOTE;
+  return { menu: m, slide: DECK_SLIDE_BASE, shapes, ...(four ? { takeaway: DECK_TAKEAWAY } : {}), note: m.kinds.includes("stat-cards") ? DECK_FIRST3_STAT(note) : note };
+}
 
 export function investTools(core: Core, userId: string | undefined, o: { person?: boolean } = {}): ToolDef[] {
   if (!userId || !usesInvest(core, userId)) return [];
@@ -439,17 +465,7 @@ export function investTools(core: Core, userId: string | undefined, o: { person?
       properties: {
         kind: { type: "string", enum: ["daily", "symbol"] },
         symbol: { type: "string", description: "a watched symbol, with kind symbol" },
-        sections: { type: "array", description: "the second call: 4–8 tab names", items: { type: "string" } },
-        summary: { type: "array", description: "the second call: 3–5 lines ≤60, figure ids in braces", items: { type: "string" } },
-        slides: {
-          type: "array",
-          description: "the second call: 24–30 slides, each with the fields the menu's shapes give for its kind",
-          items: {
-            type: "object",
-            properties: { kind: { type: "string", enum: DECK_KINDS.filter((k) => four || !DECK4A_KINDS.includes(k)) }, section: str, kicker: str, headline: str },
-            required: ["kind", "kicker", "headline"],
-          },
-        },
+        ...deckSpecProperties(four),
       },
       required: ["kind"],
       additionalProperties: false,
@@ -471,8 +487,7 @@ export function investTools(core: Core, userId: string | undefined, o: { person?
         const m: DeckMenu | DeckRefusal = await hub.decks.deckData(ctx.userId, kind, symbol);
         if (!m.ok) return refused(m);
         menus.add(key);
-        const shapes = Object.fromEntries(m.kinds.map((k) => [k, DECK_SHAPES[k] ?? ""]));
-        return { ok: true, summary: `${m.name} 자료를 받았어요`, data: { menu: m, slide: DECK_SLIDE_BASE, shapes, ...(four ? { takeaway: DECK_TAKEAWAY } : {}), note: four ? DECK_MENU_NOTE_4A : DECK_MENU_NOTE } };
+        return { ok: true, summary: `${m.name} 자료를 받았어요`, data: deckMenuData(m, four) };
       }
       if (!menus.has(key)) return { ok: false, summary: DECK_FIX_SUMMARY, data: { error: "menu_first", note: "First call invest_report in this turn with the same kind and symbol alone, and write the deck from its menu." } };
       const spec = { sections: a.sections, summary: a.summary, slides: a.slides };

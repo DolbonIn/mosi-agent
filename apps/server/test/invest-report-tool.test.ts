@@ -12,7 +12,7 @@ import { modelTexts } from "../src/deck/validate.ts";
 import { DECK4A_KINDS, DECK_KINDS, type DeckKind, type Slide } from "../src/deck/types.ts";
 import { compactDeckCalls, DECK_MENU_REPLAY } from "../src/history.ts";
 import * as idb from "../src/invest/db.ts";
-import { deckFixNote, DECK_MENU_NOTE, DECK_MENU_NOTE_4A, DECK_RELAY_NOTE, DECK_SHAPES, DECK_SLIDE_BASE, DECK_STARTED_NOTE, DECK_TAKEAWAY, investTools } from "../src/invest/tools.ts";
+import { deckFixNote, DECK_FIRST3_STAT, DECK_MENU_NOTE, DECK_MENU_NOTE_4A, DECK_RELAY_NOTE, DECK_SHAPES, DECK_SLIDE_BASE, DECK_STARTED_NOTE, DECK_TAKEAWAY, investTools } from "../src/invest/tools.ts";
 import { buildTools, executeTurn } from "../src/turns.ts";
 import { deckFixture } from "./deck-fixtures.ts";
 import { cardsOf, closeWorlds, dailySpec, EIGHT, FONT_PATH, judge, world, type World } from "./deck-world.ts";
@@ -94,7 +94,9 @@ describe("the menu, then the deck", () => {
     expect(Object.keys(d.shapes)).toEqual(d.menu.kinds);
     for (const k of d.menu.kinds) expect(d.shapes[k]).toBe(DECK_SHAPES[k]!);
     // deck-4a drawn (on since 4a-3): the 4a note (deck-4a2.test holds the one without)
-    expect([d.slide, d.note]).toEqual([DECK_SLIDE_BASE, DECK_MENU_NOTE_4A]);
+    // the daily world offers stat-cards: the note names it beside numbers3 (DD 2231 2)
+    expect(d.menu.kinds).toContain("stat-cards");
+    expect([d.slide, d.note]).toEqual([DECK_SLIDE_BASE, DECK_FIRST3_STAT(DECK_MENU_NOTE_4A)]);
     expect(new TextEncoder().encode(JSON.stringify(menu.data)).length).toBeLessThanOrEqual(t.maxResultBytes!);
     // nothing started by the menu
     expect(w.h.db.sql.query("SELECT COUNT(*) AS n FROM invest_decks").get()).toEqual({ n: 0 });

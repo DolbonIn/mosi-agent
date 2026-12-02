@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { num } from "@pickle/quant";
 import { deckSnapshot } from "../src/deck/data.ts";
 import { DECK_ICONS, DIVIDER_ICONS, DIVIDER_ISSUE, DIVIDER_LEVEL_LINE, figureIcon, heroIcon, levelDividerTitle } from "../src/deck/icons.ts";
-import { barOf, editionLabel, MARKET_SPARK, pathWords, RISK_FIGURES, riskIds, seriesFor, SERIES_FEEDS, SERIES_LENGTH, THRESHOLD_RULES } from "../src/deck/series.ts";
+import { barOf, editionLabel, MARKET_SHORT, MARKET_SPARK, pathWords, RISK_FIGURES, riskIds, seriesFor, SERIES_FEEDS, SERIES_LENGTH, THRESHOLD_RULES } from "../src/deck/series.ts";
 import { THRESHOLDS } from "../src/deck/data.ts";
 import type { DeckFigure } from "../src/deck/types.ts";
 import { cachePut } from "../src/invest/db.ts";
@@ -119,7 +119,7 @@ describe("deck-4a-1: series (line-threshold)", () => {
     expect(d.series!.vix!.points.at(-1)).toEqual(["2026-11-30", 20]);
     expect(d.market!.rows.find((r) => r.id === "vix")!.value).toBe("20.00");
     expect(d.series!.ust10y).toBeUndefined();
-    expect(d.market!.rows.find((r) => r.id === "dgs10")).toEqual({ id: "dgs10", name: "미국 10년물 금리", value: null, change: null, spark: [], asOf: null, source: null });
+    expect(d.market!.rows.find((r) => r.id === "dgs10")).toEqual({ id: "dgs10", name: "미 10년물", value: null, change: null, spark: [], asOf: null, source: null });
   });
 
   test("at 18:10 the 08:00 bodies have expired: still drawn from them, with no request; the edition says 18:10", async () => {
@@ -175,10 +175,14 @@ describe("deck-4a-1: series (line-threshold)", () => {
 });
 
 describe("deck-4a-1: market rows (market-table)", () => {
-  test("A15 §2's ten in the daily report's order, the server's words, 60 days of spark; what the reading did not read is 확인 불가", async () => {
+  test("A15 §2's ten in the daily report's order, the deck table's short names (DD 2354), the server's words, 60 days of spark; what the reading did not read is 확인 불가", async () => {
     const { data } = await daily();
     const rows = data.market!.rows;
-    expect(rows.map((r) => [r.id, r.name])).toEqual(MARKET.map((d) => [d.key, d.name]));
+    expect(rows.map((r) => r.id)).toEqual(MARKET.map((d) => d.key));
+    expect(rows.map((r) => r.name)).toEqual(["S&P500", "나스닥100", "반도체(SOX)", "코스피", "VIX", "미 10년물", "미 2년물", "하이일드", "엔/달러", "원/달러"]);
+    // only the deck's: the report and the app keep MARKET's own
+    expect(MARKET.map((d) => MARKET_SHORT[d.key] !== undefined)).toEqual(Array(10).fill(true));
+    expect(MARKET.find((d) => d.key === "sox")!.name).toBe("필라델피아 반도체 지수");
     const by = Object.fromEntries(rows.map((r) => [r.id, r]));
     // the stage reading reads no 나스닥100 and no 반도체 지수: nothing cached, so no number
     expect([by.ndx!.value, by.sox!.value]).toEqual([null, null]);

@@ -117,6 +117,8 @@ export interface InvestSettingsView {
   realBlockers: InvestRealBlocker[];
   /** the one sentence the 실제 주문 row's foot gives for the first blocker (DD 2044 §4 order); null with none */
   realBlockerText: string | null;
+  /** (a) 정기 심층판 (team-lead 2157b): the person's notifications.investDecks, off by default; PATCH scheduledDecks sets it */
+  scheduledDecks: boolean;
 }
 
 export interface InvestWatch {
@@ -805,6 +807,8 @@ export interface InvestEventDraft {
 /** PATCH /api/invest/settings */
 export interface InvestSettingsPatch {
   calls?: Partial<InvestSettingsView["calls"]>;
+  /** (a) the morning and pre-open 심층판, one switch (written to the person's settings: notifications.investDecks) */
+  scheduledDecks?: boolean;
 }
 
 /** one sell stop the real-order sheet lists (DD 1935 §3-5, 2042-b §2): a held symbol's watched stop, per rule */
