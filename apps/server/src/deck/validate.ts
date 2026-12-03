@@ -113,6 +113,11 @@ const hasJong = (name: string): boolean => {
 };
 /** 은/는 and 이에요/예요 after a name (S&P500은, VIX는; SOXL이에요, TQQQ예요), which josa leaves as written for digits and letters */
 const topic = (name: string): string => (hasJong(name) ? "은" : "는");
+/**
+ * team-lead 1735 1-3 (real-2: a note over 40 came back over 40, the model cannot count the filled figures): a limit fail says
+ * the length now, filled, and how many characters come off
+ */
+const cut = (len: number, max: number): string => `(지금 ${len}자, ${len - max}자 줄여요)`;
 const copula = (name: string): string => (hasJong(name) ? "이에요" : "예요");
 const objp = (name: string): string => (hasJong(name) ? "을" : "를");
 const reWords = (name: string) => name.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
@@ -575,7 +580,7 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
   spec.sections.forEach((name, i) => {
     if (typeof name !== "string" || !name.trim()) fail("schema", `sections[${i}]가 비었어요`);
     else {
-      if (chars(name) > 8) fail("limit", `sections[${i}] "${name}"은 8자까지예요`);
+      if (chars(name) > 8) fail("limit", `sections[${i}] "${name}"은 8자까지예요${cut(chars(name), 8)}`);
       for (const f of lintModelText(name)) fail(f.rule, `sections[${i}]: ${f.what}`);
       if (named(name)) fail("B2-person", `sections[${i}]: 사람 이름은 쓰지 않아요`);
     }
@@ -587,7 +592,7 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
   spec.summary.forEach((line, i) => {
     const f = fill(String(line ?? ""), data.figures, words);
     if (f.missing.length) fail("schema", `summary[${i}]: 없는 데이터 id ${f.missing.map((m) => `{${m}}`).join(", ")}`);
-    if (chars(f.plain) > 60) fail("limit", `summary[${i}]는 60자까지예요(지금 ${chars(f.plain)}자)`);
+    if (chars(f.plain) > 60) fail("limit", `summary[${i}]는 60자까지예요${cut(chars(f.plain), 60)}`);
     for (const x of lintModelText(String(line ?? ""))) fail(x.rule, `summary[${i}]: ${x.what}`);
     const v = voiceEnd(String(line ?? ""));
     if (v) fail("B2-voice", `summary[${i}]: 해요체로 써요("${v}")`);
@@ -735,7 +740,7 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
       const f = fill(t.text, data.figures, words);
       if (f.missing.length) at("schema", `${t.field}: 없는 데이터 id ${f.missing.map((m) => `{${m}}`).join(", ")}`);
       const len = chars(f.plain);
-      if (len > t.max) at("limit", `${t.field}는 ${t.max}자까지예요(지금 ${len}자)`);
+      if (len > t.max) at("limit", `${t.field}는 ${t.max}자까지예요${cut(len, t.max)}`);
       // snap-x-search (DD 1051 2): a talk line has its own length and its own rule for digits (talkLineFaults)
       const talkLine = kind === "talk" && /^rows\[\d+\]\.line$/.test(t.field);
       if (len > 40 && isSentence(f.plain) && !talkLine) long++;
@@ -767,7 +772,7 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
         if (em !== undefined) {
           if (typeof em !== "string" || !em.trim()) at("schema", "takeaway.em은 글로 써요(없으면 빼요)");
           else {
-            if (chars(em) > TAKEAWAY_EM) at("limit", `takeaway.em은 ${TAKEAWAY_EM}자까지예요(지금 ${chars(em)}자)`);
+            if (chars(em) > TAKEAWAY_EM) at("limit", `takeaway.em은 ${TAKEAWAY_EM}자까지예요${cut(chars(em), TAKEAWAY_EM)}`);
             if (/[0-9０-９{}]/.test(em)) at("B2-takeaway", "takeaway.em에는 숫자도 {id}도 넣지 않아요");
             if (typeof text === "string" && !text.trimEnd().endsWith(em.trim())) at("B2-takeaway", "takeaway.em은 text의 끝 조각이에요(text가 em과 같은 글자로 끝나요)");
           }
@@ -803,7 +808,7 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
           if (!label.trim()) return at("schema", `items[${k}].label가 비었어요`);
           const t = fill(label, data.figures, words);
           if (t.missing.length) at("schema", `items[${k}].label: 없는 데이터 id ${t.missing.map((m) => `{${m}}`).join(", ")}`);
-          if (chars(t.plain) > 10) at("limit", `items[${k}].label는 10자까지예요(지금 ${chars(t.plain)}자)`);
+          if (chars(t.plain) > 10) at("limit", `items[${k}].label는 10자까지예요${cut(chars(t.plain), 10)}`);
           for (const x of lintModelText(label)) at(x.rule, `items[${k}].label: ${x.what}`);
         });
         break;
@@ -815,10 +820,14 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
         if (!["escape", "severe", "recovery"].includes(s.focus)) at("schema", "focus는 escape, severe, recovery 중 하나예요");
         else if (data.stages) {
           for (const f of noteNames(String(s.note ?? ""), s.focus, data.stages)) at("B2-note", f);
+          // DD 1944, team-lead 1735 1-4 (real-2's 게이지 headline: A1부터 A8까지의 조건): the headline names no condition id
+          // at all, a drawn one either (the rows are the slide's); the headline is B2-note's alone, so B2-rows skips it
+          const headIds = rowTokens(String(s.headline ?? ""));
+          if (headIds.length) at("B2-note", `headline에는 조건 id를 쓰지 않아요(${headIds.map((t) => t.text).join(", ")}). 빼요`);
           // DD 1455, team-lead 1456: the rows a gauges slide names are rows it draws (real-3: 악화 신호 D1~D5 over A1–A8)
           const rows = (data.stages.conditions[s.focus] ?? []).map((c) => c.id);
           const span = rows.length ? `${rows[0]}–${rows.at(-1)}` : "없음";
-          for (const [field, text] of [["kicker", s.kicker], ["headline", s.headline], ["note", s.note]] as const)
+          for (const [field, text] of [["kicker", s.kicker], ["note", s.note]] as const)
             for (const t of rowTokens(String(text ?? ""))) if (t.ids.some((id) => !rows.includes(id))) at("B2-rows", `${field}: 이 장에 없는 줄 ${t.text}(이 장은 ${span})`);
         }
         break;

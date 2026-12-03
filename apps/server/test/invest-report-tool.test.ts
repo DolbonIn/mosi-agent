@@ -12,7 +12,7 @@ import { modelTexts } from "../src/deck/validate.ts";
 import { DECK4A_KINDS, DECK_KINDS, type DeckKind, type Slide } from "../src/deck/types.ts";
 import { compactDeckCalls, DECK_MENU_REPLAY } from "../src/history.ts";
 import * as idb from "../src/invest/db.ts";
-import { deckFixNote, DECK_FIRST3_STAT, DECK_MENU_NOTE, DECK_MENU_NOTE_4A, DECK_RELAY_NOTE, DECK_SHAPES, DECK_SLIDE_BASE, DECK_STARTED_NOTE, DECK_TAKEAWAY, investTools } from "../src/invest/tools.ts";
+import { deckFixNote, DECK_FIRST3_STAT, DECK_MENU_NOTE, DECK_MENU_NOTE_4A, DECK_RELAY_NOTE, DECK_SHAPES, DECK_SLIDE_BASE, DECK_STARTED_NOTE, DECK_TAKEAWAY, DECK_VOICE, investTools } from "../src/invest/tools.ts";
 import { buildTools, executeTurn } from "../src/turns.ts";
 import { deckFixture } from "./deck-fixtures.ts";
 import { cardsOf, closeWorlds, dailySpec, EIGHT, FONT_PATH, judge, world, type World } from "./deck-world.ts";
@@ -421,7 +421,10 @@ describe("the notes the model reads (real-1, 11-30: 17 slides, digits for a stag
     // apology, no promise
     expect(DECK_INVALID).toBe("심층판 초안이 검사를 통과하지 못해서 이번에는 만들지 못했어요. 다시 말해 주면 새로 만들어요.");
     expect(DECK_INVALID).not.toMatch(/게요|미안|죄송|지금 바로|나중에/);
-    for (const note of [DECK_MENU_NOTE, deckFixNote(2), deckFixNote(1), DECK_RELAY_NOTE, DECK_STARTED_NOTE, DECK_SLIDE_BASE]) expect(note).not.toMatch(/[가-힣]/);
+    // the voice line is the menu's one line in Hangul: the endings themselves (team-lead 1735 1-1, DD 1944)
+    expect(DECK_MENU_NOTE.split(DECK_VOICE)).toHaveLength(2);
+    expect(DECK_VOICE).toBe("Korean text ends in 해요체 (…해요, …이에요, …있어요), never 합니다체 (…합니다, …입니다, …있습니다) nor any other sentence end in -da");
+    for (const note of [DECK_MENU_NOTE.replace(DECK_VOICE, ""), DECK_MENU_NOTE_4A.replace(DECK_VOICE, ""), deckFixNote(2), deckFixNote(1), DECK_RELAY_NOTE, DECK_STARTED_NOTE, DECK_SLIDE_BASE]) expect(note).not.toMatch(/[가-힣]/);
   });
 });
 
@@ -435,7 +438,7 @@ describe("the shapes say what B2-repeat and B2-threshold hold (DD 1309-b 2, 4)",
     expect(DECK_MENU_NOTE).toContain("No text says whether a condition is met (the gauges slides draw it), and no table or appendix row is a condition's state.");
     expect(DECK_SHAPES["if-then"]).toContain("if names a figure id in braces only if it is a line (role threshold, or a figure with of: a 200-day line, a stop), never a reading: a reading goes in basis");
     // B2-rows (team-lead 1456 s2 1)
-    expect(DECK_SHAPES.gauges).toContain("its kicker, headline and note name only the condition ids it draws (escape A1–A8, recovery R1–R6)");
+    expect(DECK_SHAPES.gauges).toContain("its headline names no condition id, and its kicker and note name only the condition ids it draws (escape A1–A8, recovery R1–R6)");
     expect(DECK_SHAPES["level-chart"]).toContain("symbol: one of charts, one per symbol;");
     expect(DECK_SHAPES.risks).toContain("ref: a figure id some line of the menu is of (none, no risk item), thresholdRef: the id of a line whose of is this ref (a threshold or a 200-day line)");
   });
@@ -493,8 +496,8 @@ const RULES_TOLD: Readonly<Record<string, readonly string[]>> = {
   "B2-once": ["in no other numbers3", "a figure is a numbers3 number at most once"],
   "B2-label": ["a figure id whose name is 15 characters or fewer", "label: left empty (the deck writes the figure's name) or that name exactly"],
   "B2-levels": ["symbol: one of charts"],
-  "B2-note": ["its note names ids only from the menu's notMetForNextStage for its focus"],
-  "B2-rows": ["its kicker, headline and note name only the condition ids it draws"],
+  "B2-note": ["its note names ids only from the menu's notMetForNextStage for its focus", "its headline names no condition id"],
+  "B2-rows": ["its kicker and note name only the condition ids it draws"],
   "B2-risks": ["items: 3 to 5 of", "has a risks slide"],
   "B2-source": ["never a source's name (the deck writes the sources)"],
   // deck-3c-1 (team-lead 1852, 1857; DD 1856)
@@ -504,7 +507,7 @@ const RULES_TOLD: Readonly<Record<string, readonly string[]>> = {
   "B2-then": ["then ends in 관찰 or 검토"],
   "B2-threshold": ["ref: a figure id some line of the menu is of", "thresholdRef: the id of a line whose of is this ref"],
   "B2-trigger": ["each a condition: a figure id in braces only if it is a line", "if names a figure id in braces only if it is a line"],
-  "B2-voice": ["Every text is in the polite style whose sentences end in -yo, never one that ends in -da"],
+  "B2-voice": ["Every text is in the polite style: Korean text ends in 해요체 (…해요, …이에요, …있어요), never 합니다체 (…합니다, …입니다, …있습니다) nor any other sentence end in -da;"],
   "B2-word": ["A word in braces begins with its own first word: never write that word just before it."],
   "FA4-1": ["a slide has at most two sentences over 40 characters"],
   "FA4-6": ["no intensifying adverb or hype word"],

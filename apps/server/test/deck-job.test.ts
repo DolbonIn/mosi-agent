@@ -1005,7 +1005,7 @@ describe("real-2's fixes: the person's name, a stage said twice, the numbers3 la
     expect(items.map((it) => [it.ref, it.label, data.figures[it.ref]!.name])).toEqual([["hy", "", "하이일드 스프레드"], ["vix", "VIX", undefined], ["ust10y", "미 10년물", undefined]]);
     const withLabel = (label: string | undefined) => ({ ...spec, slides: spec.slides.map((x, i) => (i === n3 ? { ...x, items: items.map((it, k) => (k === 1 ? { ...it, label } : it)) } : x)) }) as DeckSpec;
     expect(validateDeck(withLabel(""), data).map((f) => `${f.rule} ${f.what}`)).toEqual(["schema items[1].label가 비었어요"]);
-    expect(validateDeck(withLabel("열한 글자가 넘는 이름표"), data).map((f) => `${f.rule} ${f.what}`)).toEqual(["limit items[1].label는 10자까지예요(지금 13자)"]);
+    expect(validateDeck(withLabel("열한 글자가 넘는 이름표"), data).map((f) => `${f.rule} ${f.what}`)).toEqual(["limit items[1].label는 10자까지예요(지금 13자, 3자 줄여요)"]);
     const html = renderSlide(spec, data, spec.slides[n3]!, n3 + 1, spec.slides.length);
     expect(html.match(/<div class="label t-body">[^<]*<\/div>/g)).toEqual(['<div class="label t-body">하이일드 스프레드</div>', '<div class="label t-body">VIX</div>', '<div class="label t-body">미 10년물</div>']);
     // the 15-character name (nearly all Hangul, the widest kind) on the second numbers3: the sample's page check holds it
@@ -1236,7 +1236,9 @@ describe("real-2's fixes: the person's name, a stage said twice, the numbers3 la
     });
     const e = dailySpec().slides.findIndex((x) => x.kind === "gauges" && (x as { focus?: string }).focus === "escape") + 1;
     const rv = dailySpec().slides.findIndex((x) => x.kind === "gauges" && (x as { focus?: string }).focus === "recovery") + 1;
-    expect(rule(fails, "B2-rows")).toEqual([`${e} headline: 이 장에 없는 줄 D1~D5(이 장은 A1–A8)`, `${e} note: 이 장에 없는 줄 R2(이 장은 A1–A8)`, `${e} note: 이 장에 없는 줄 A9(이 장은 A1–A8)`, `${rv} kicker: 이 장에 없는 줄 D3(이 장은 R1–R6)`]);
+    // a headline names no condition id, a drawn one either: B2-note's alone (DD 1944, team-lead 1735 1-4); B2-rows keeps the kicker and the note
+    expect(rule(fails, "B2-rows")).toEqual([`${e} note: 이 장에 없는 줄 R2(이 장은 A1–A8)`, `${e} note: 이 장에 없는 줄 A9(이 장은 A1–A8)`, `${rv} kicker: 이 장에 없는 줄 D3(이 장은 R1–R6)`]);
+    expect(rule(fails, "B2-note").filter((x) => x.includes("headline"))).toEqual([`${e} headline에는 조건 id를 쓰지 않아요(D1~D5). 빼요`, `${rv} headline에는 조건 id를 쓰지 않아요(R1~R6). 빼요`]);
     expect(rule(fails, "B2-word")).toEqual(['1 lead: {escape_label} 앞의 "탈출": 같은 낱말이 두 번이에요(빼요)']);
     expect(fails.filter((f) => !["B2-rows", "B2-word", "B2-note"].includes(f.rule))).toEqual([]);
   });

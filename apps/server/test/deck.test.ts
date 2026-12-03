@@ -136,7 +136,7 @@ describe("what the model may not write (FA4 #6, #9, #10; DD 1935 §0-6)", () => 
   test("a slide's text over its limit, a missing reference and a number go back with the field named", () => {
     const { spec, data } = withSlide(2, (s) => ({ ...s, headline: "가".repeat(31), kicker: "숫자 {nope}" }));
     const f = validateDeck(spec, data);
-    expect(f).toContainEqual({ n: 2, kind: "numbers3", rule: "limit", what: "headline는 30자까지예요(지금 31자)" });
+    expect(f).toContainEqual({ n: 2, kind: "numbers3", rule: "limit", what: "headline는 30자까지예요(지금 31자, 1자 줄여요)" });
     expect(f).toContainEqual({ n: 2, kind: "numbers3", rule: "schema", what: "kicker: 없는 데이터 id {nope}" });
     const g = validateDeck(...(Object.values(withSlide(3, (s) => ({ ...s, note: "탈출 조건이 3개 켜졌어요" }))) as [DeckSpec, never]));
     expect(g.map((x) => [x.n, x.rule])).toContainEqual([3, "FA4-9"]);
@@ -149,14 +149,23 @@ describe("what the model may not write (FA4 #6, #9, #10; DD 1935 §0-6)", () => 
     const at30 = withSlide(2, (s) => ({ ...s, headline: "가".normalize("NFD").repeat(30) }));
     expect(validateDeck(at30.spec, at30.data)).toEqual([]);
     const at31 = withSlide(2, (s) => ({ ...s, headline: "가".normalize("NFD").repeat(31) }));
-    expect(validateDeck(at31.spec, at31.data).map((x) => x.what)).toEqual(["headline는 30자까지예요(지금 31자)"]);
+    expect(validateDeck(at31.spec, at31.data).map((x) => x.what)).toEqual(["headline는 30자까지예요(지금 31자, 1자 줄여요)"]);
+  });
+  test("a limit fail says the length now, filled, and how many characters come off: a tab name and a summary line too (team-lead 1735 1-3)", () => {
+    const { spec, data } = deckFixture("a");
+    const old = spec.sections[0]!;
+    spec.sections[0] = "결론과핵심정리해요";
+    for (const x of spec.slides) if (x.section === old) x.section = spec.sections[0];
+    spec.summary[0] = "지금{hy}" + "가".repeat(57);
+    const limits = validateDeck(spec, data).filter((x) => x.rule === "limit").map((x) => x.what);
+    expect(limits).toEqual(['sections[0] "결론과핵심정리해요"은 8자까지예요(지금 9자, 1자 줄여요)', "summary[0]는 60자까지예요(지금 65자, 5자 줄여요)"]);
   });
   test("limits count what is read: a reference counts as its formatted figure", () => {
     // 2 + "3.76%p" (6) + 22 = 30 characters: at the limit; one more is over
     const { spec, data } = withSlide(2, (s) => ({ ...s, headline: "지금{hy}" + "가".repeat(22) }));
     expect(validateDeck(spec, data)).toEqual([]);
     const over = withSlide(2, (s) => ({ ...s, headline: "지금{hy}" + "가".repeat(23) }));
-    expect(validateDeck(over.spec, over.data).map((x) => x.what)).toEqual(["headline는 30자까지예요(지금 31자)"]);
+    expect(validateDeck(over.spec, over.data).map((x) => x.what)).toEqual(["headline는 30자까지예요(지금 31자, 1자 줄여요)"]);
   });
   test("three sentences over 40 characters on one slide is a text wall (FA4 #1)", () => {
     const long = "하이일드 스프레드가 넓어지는 동안 회사채 발행도 함께 줄어들었다는 보도가 이어졌어요";
@@ -818,6 +827,19 @@ describe("the stage cell is the 투자 screen's (DD 1704 1·2·3)", () => {
     expect(noteNames("D1이 켜질 수 있어요.", "severe", deckFixture("a").data.stages!)).toEqual(["note의 D1은 다음 단계가 세는 조건이 아니에요(탈출 3단계까지: 악화 신호 1개 더). 빼요. 이 장의 note는 조건 id 없이 써요"]);
   });
 
+  test("a gauges headline names no condition id, a drawn one either: one B2-note per headline, not B2-rows too (DD 1944, team-lead 1735 1-4; real-2: A1부터 A8까지의 조건)", () => {
+    const head = (kind: "a" | "c", focus: string, headline: string) => {
+      const { spec, data } = deckFixture(kind);
+      const i = spec.slides.findIndex((x) => x.kind === "gauges" && (x as { focus?: string }).focus === focus);
+      (spec.slides[i] as { headline: string }).headline = headline;
+      return validateDeck(spec, data).filter((f) => f.rule === "B2-note" || f.rule === "B2-rows").map((f) => `${f.n === i + 1 ? "this" : f.n} ${f.rule} ${f.what}`);
+    };
+    expect(head("a", "escape", "A1부터 A8까지의 조건")).toEqual(["this B2-note headline에는 조건 id를 쓰지 않아요(A1, A8). 빼요"]);
+    expect(head("a", "recovery", "회복 신호 R1–R6 중 둘")).toEqual(["this B2-note headline에는 조건 id를 쓰지 않아요(R1–R6). 빼요"]);
+    // a row the slide does not draw: still B2-note's alone
+    expect(head("c", "escape", "D3가 켜졌어요")).toEqual(["this B2-note headline에는 조건 id를 쓰지 않아요(D3). 빼요"]);
+    expect(head("a", "escape", "악화 신호를 하나씩 봐요")).toEqual([]);
+  });
   test("a particle right after a filled {ref} agrees with the text's last syllable when that is Hangul; a number, % or Latin end keeps the model's (team-lead 1443 a)", () => {
     const words = { a: "방어 준비", b: "위험", c: "서울", d: "회복 최소 1단계" };
     const figs = { n: { value: 2, format: "count", unit: "개" }, k: { value: 5906, format: "index", digits: 2 }, p: { value: 3.6, format: "spread", digits: 1 } } as never as Record<string, Parameters<typeof figureText>[0]>;

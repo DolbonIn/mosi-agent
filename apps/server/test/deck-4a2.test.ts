@@ -102,7 +102,7 @@ describe("deck-4a-2: stat-cards (agent-runtime 1800 2, DD 1734 2, DD 1814 B1)", 
     const fit = at(spec4a(), 3, { cards: [{ ref: "kospi", line: big }, { ref: "unrate", line: small }, { ref: "spx", line: small }] });
     expect(whats(validateDeck(fit, data), "limit")).toEqual([]);
     const over = at(spec4a(), 3, { cards: [{ ref: "kospi", line: `${big}가` }, { ref: "unrate", line: `${small}나` }, { ref: "spx", line: small }] });
-    expect(whats(validateDeck(over, data), "limit")).toEqual([`cards[0].line는 ${CARD_LINE_BIG}자까지예요(지금 ${CARD_LINE_BIG + 1}자)`, `cards[1].line는 ${CARD_LINE_SMALL}자까지예요(지금 ${CARD_LINE_SMALL + 1}자)`]);
+    expect(whats(validateDeck(over, data), "limit")).toEqual([`cards[0].line는 ${CARD_LINE_BIG}자까지예요(지금 ${CARD_LINE_BIG + 1}자, 1자 줄여요)`, `cards[1].line는 ${CARD_LINE_SMALL}자까지예요(지금 ${CARD_LINE_SMALL + 1}자, 1자 줄여요)`]);
     const none = at(spec4a(), 3, { cards: [{ ref: "nope", line: "없는 지표예요" }, { ref: "unrate", line: "실업률은 오를까요?" }, { ref: "spx", line: "S&P500은 버틸까요?" }] });
     expect(whats(validateDeck(none, data), "schema")).toEqual(["cards[0].ref: 없는 데이터 id {nope}"]);
     expect([CARD_LINE_BIG, CARD_LINE_SMALL]).toEqual([24, 28]);
@@ -125,9 +125,9 @@ describe("deck-4a-2: line-threshold (agent-runtime 1800 2, DD 1814 C2)", () => {
     again.slides[15] = s({ kind: "line-threshold", kicker: "다시 선", headline: "신용을 한 번 더 봐요", panels: [{ ref: "hy", note: "반년의 흐름이에요." }] } as never, "대응");
     expect(validateDeck(again, data).filter((f) => f.rule === "B2-repeat").map((f) => [f.n, f.what])).toEqual([[16, "line-threshold(hy)는 한 장만 써요(13장과 같은 그림)"]]);
     const one = at(spec4a(), 12, { panels: [{ ref: "hy", note: "가".repeat(PANEL_NOTE_ONE + 1) }] });
-    expect(whats(validateDeck(one, data), "limit")).toEqual([`panels[0].note는 ${PANEL_NOTE_ONE}자까지예요(지금 ${PANEL_NOTE_ONE + 1}자)`]);
+    expect(whats(validateDeck(one, data), "limit")).toEqual([`panels[0].note는 ${PANEL_NOTE_ONE}자까지예요(지금 ${PANEL_NOTE_ONE + 1}자, 1자 줄여요)`]);
     const two = at(spec4a(), 12, { panels: [{ ref: "hy", note: "가".repeat(PANEL_NOTE_TWO) }, { ref: "vix", note: "나".repeat(PANEL_NOTE_TWO + 1) }] });
-    expect(whats(validateDeck(two, data), "limit")).toEqual([`panels[1].note는 ${PANEL_NOTE_TWO}자까지예요(지금 ${PANEL_NOTE_TWO + 1}자)`]);
+    expect(whats(validateDeck(two, data), "limit")).toEqual([`panels[1].note는 ${PANEL_NOTE_TWO}자까지예요(지금 ${PANEL_NOTE_TWO + 1}자, 1자 줄여요)`]);
     expect([PANEL_NOTE_ONE, PANEL_NOTE_TWO]).toEqual([60, 40]);
   });
 
@@ -196,9 +196,9 @@ describe("deck-4a-2: the takeaway band (DD 1734 3)", () => {
   test("text ≤40 and its checks; em ≤16, the text's end letter for letter, no digit and no id; the shape is an object", async () => {
     const { data } = await daily();
     const tk = (takeaway: unknown) => validateDeck(at(spec4a(), 1, { takeaway }), data);
-    expect(whats(tk({ text: "가".repeat(TAKEAWAY_TEXT + 1) }), "limit")).toEqual([`takeaway.text는 ${TAKEAWAY_TEXT}자까지예요(지금 ${TAKEAWAY_TEXT + 1}자)`]);
+    expect(whats(tk({ text: "가".repeat(TAKEAWAY_TEXT + 1) }), "limit")).toEqual([`takeaway.text는 ${TAKEAWAY_TEXT}자까지예요(지금 ${TAKEAWAY_TEXT + 1}자, 1자 줄여요)`]);
     expect(whats(tk({ text: "" }), "schema")).toEqual(["takeaway.text가 비었어요"]);
-    expect(whats(tk({ text: "신용 쪽을 먼저 봐요", em: "가".repeat(TAKEAWAY_EM + 1) }), "limit")).toEqual([`takeaway.em은 ${TAKEAWAY_EM}자까지예요(지금 ${TAKEAWAY_EM + 1}자)`]);
+    expect(whats(tk({ text: "신용 쪽을 먼저 봐요", em: "가".repeat(TAKEAWAY_EM + 1) }), "limit")).toEqual([`takeaway.em은 ${TAKEAWAY_EM}자까지예요(지금 ${TAKEAWAY_EM + 1}자, 1자 줄여요)`]);
     expect(whats(tk({ text: "신용 쪽을 먼저 봐요", em: "먼저" }), "B2-takeaway")).toEqual(["takeaway.em은 text의 끝 조각이에요(text가 em과 같은 글자로 끝나요)"]);
     expect(whats(tk({ text: "신용 쪽을 먼저 봐요.", em: "먼저 봐요" }), "B2-takeaway")).toEqual(["takeaway.em은 text의 끝 조각이에요(text가 em과 같은 글자로 끝나요)"]);
     expect(whats(tk({ text: "스프레드는 {hy}예요", em: "{hy}예요" }), "B2-takeaway")).toEqual(["takeaway.em에는 숫자도 {id}도 넣지 않아요"]);

@@ -33,6 +33,11 @@ export const SCHEDULED_RETRY_MS = 15 * 60_000;
 export const SCHEDULED_TRIES = 2;
 /** model calls per try: the first and two fixes (the tool's turn has three drafts too) */
 export const SCHEDULED_CALLS_MAX = 3;
+/**
+ * team-lead 1735 1-2 (real-2: the last fix sent the draft back unchanged): an answer that is the draft it was sent is not
+ * one of the three, once a try; a second one is (so four calls at most)
+ */
+export const SCHEDULED_SAME_FREE = 1;
 /** a spec of 24–30 slides is longer than the report's words */
 export const SCHEDULED_MAX_TOKENS = 16_000;
 export const SCHEDULED_TIMEOUT_MS = 180_000;
@@ -45,6 +50,14 @@ export const SCHEDULED_NOTE = `You write the person's scheduled deep-dive deck, 
 /** the fix call's line, beside the draft and its fails */
 export const SCHEDULED_FIX = `Your draft (draft) failed the server's checks (fails; slide is 1-based). Fix exactly what each names and send the whole deck again as one JSON object, every slide in place: hero first and only once, disclaimer last with playbook false, ${DECK_MIN} to ${DECK_MAX} slides, any slide you add before the disclaimer and none a second copy of a drawn slide.`;
 
+/** the next fix's first line when the answer was the draft it was sent (DD 1944's words) */
+export const SCHEDULED_SAME = "Your answer was the draft unchanged. Change each place the fails name, and only those.";
+
+/** a draft's key: the same deck whatever its keys' order */
+export function draftKey(v: unknown): string {
+  return JSON.stringify(v, (_k, x: unknown) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
+}
+
 /** kv `invest:deck_edition:<edition>` (per person, as schedules.ts's sys:briefing_try): the day's tries */
 interface EditionTry {
   day: string;
@@ -53,7 +66,10 @@ interface EditionTry {
   state: "running" | "failed" | "done";
   /** when the latest try started */
   at: number;
-  /** the latest try's model calls, a record (ask's loop makes three at most; a restart starts a new try, two a day) */
+  /**
+   * the latest try's model calls, a record (ask's loop makes three at most, four with an unchanged answer; a restart
+   * starts a new try, two a day)
+   */
   calls: number;
   /** when the next try may start */
   next: number | null;
@@ -234,7 +250,10 @@ export class ScheduledDecks {
     return false;
   }
 
-  /** the model step: SCHEDULED_CALLS_MAX calls at most, each recorded on the try's mark first; a spec that passes, or null */
+  /**
+   * the model step: SCHEDULED_CALLS_MAX calls at most (SCHEDULED_SAME_FREE more for an answer that was its draft unchanged),
+   * each recorded on the try's mark first; a spec that passes, or null
+   */
   private async ask(userId: string, e: Edition, t: EditionTry, snap: Snapshot): Promise<DeckSpec | null> {
     const { core } = this;
     const chat = core.deps.llm?.chat;
@@ -243,14 +262,17 @@ export class ScheduledDecks {
     const system = `${SCHEDULED_NOTE}\nSchema: ${JSON.stringify({ type: "object", properties: deckSpecProperties(four, snap.kinds.includes("talk")), required: ["sections", "summary", "slides"] })}`;
     const base = { ...deckMenuData(menuOf("daily", snap), four), edition: snap.data.edition };
     const me = core.db.userById(userId);
-    let fix: { draft: unknown; fails: { slide?: number; rule: string; what: string }[] } | null = null;
-    for (let i = 0; i < SCHEDULED_CALLS_MAX; i++) {
+    // keys: the draft as the model wrote it and as it was sent (the checks take a takeaway's period off in place)
+    let fix: { draft: unknown; fails: { slide?: number; rule: string; what: string }[]; keys: string[]; same: boolean } | null = null;
+    let free = SCHEDULED_SAME_FREE;
+    for (let left = SCHEDULED_CALLS_MAX; left > 0; ) {
+      left--;
       const cur = this.read(userId, e) ?? t;
       this.write(userId, e, { ...cur, calls: cur.calls + 1 });
       let text = "";
       let tokens = 0;
       try {
-        const user = JSON.stringify(fix ? { ...base, draft: fix.draft, fails: fix.fails, fix: SCHEDULED_FIX } : base);
+        const user = JSON.stringify(fix ? { ...base, draft: fix.draft, fails: fix.fails, fix: fix.same ? `${SCHEDULED_SAME} ${SCHEDULED_FIX}` : SCHEDULED_FIX } : base);
         for await (const d of chat({ system, user, maxTokens: SCHEDULED_MAX_TOKENS, temperature: 0.3, signal: AbortSignal.timeout(SCHEDULED_TIMEOUT_MS), onUsage: (n) => (tokens = n) })) text += d;
       } catch (err) {
         core.log.warn("invest scheduled deck words failed", { edition: e, err: errInfo(err) });
@@ -261,12 +283,18 @@ export class ScheduledDecks {
       }
       const spec = parseSpec(text);
       if (!spec) {
-        fix = { draft: null, fails: [{ rule: "schema", what: "답이 JSON 객체 하나가 아니에요" }] };
+        fix = { draft: null, fails: [{ rule: "schema", what: "답이 JSON 객체 하나가 아니에요" }], keys: [], same: false };
         continue;
       }
+      const key = draftKey(spec);
       const fails = this.o.decks.scheduledFails(spec, snap, me ? [me.display_name] : []);
       if (!fails.length) return spec as unknown as DeckSpec;
-      fix = { draft: spec, fails };
+      const same: boolean = fix !== null && fix.keys.includes(key);
+      if (same && free > 0) {
+        free--;
+        left++;
+      }
+      fix = { draft: spec, fails, keys: [key, draftKey(spec)], same };
     }
     // team-lead 1137 4 (real-1: the last try's fails were nowhere): why the try ends with no deck, in one line — the rule
     // ids of the last fails it got, counted (ruleCounts: the code's ids only), never the model's words, a name or a value
