@@ -105,8 +105,8 @@ export interface World {
   person(handle: string): Promise<{ id: string; token: string; threadId: string }>;
 }
 
-/** deck4a: deps.deck4a, deck-4a drawn before the renderer draws it (deck-4a-2's tests) */
-export async function world(o: { sources?: boolean; font?: DeckFont; chrome?: string; judge?: boolean; deck4a?: boolean } = {}): Promise<World> {
+/** deck4a: deps.deck4a, deck-4a drawn before the renderer draws it (deck-4a-2's tests); x: PICKLE_INVEST_X on (snap-x-search) */
+export async function world(o: { sources?: boolean; font?: DeckFont; chrome?: string; judge?: boolean; deck4a?: boolean; x?: boolean } = {}): Promise<World> {
   const up = makeInvestUpstream();
   for (const [k, v] of calm()) up.state.fred.set(k, v);
   up.state.yahooDaily.set("^KS11", syntheticBars("2026-12-01", 260, 2500, 30));
@@ -120,7 +120,7 @@ export async function world(o: { sources?: boolean; font?: DeckFont; chrome?: st
   const chrome = o.chrome ?? process.execPath; // a file that is there: "Chrome is installed"
   const h = await makeHarness({
     now: EIGHT,
-    config: { invest: { sources: o.sources ?? true, tossBase: null, outboundIp: null }, deck: { font: o.font ?? FONT, chrome } },
+    config: { invest: { sources: o.sources ?? true, tossBase: null, outboundIp: null, ...(o.x ? { x: true } : {}) }, deck: { font: o.font ?? FONT, chrome } },
     deps: () => ({
       investFetch: up.fetch,
       ...(o.deck4a !== undefined ? { deck4a: o.deck4a } : {}),

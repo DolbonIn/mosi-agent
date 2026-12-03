@@ -42,7 +42,7 @@ function personVault(v: ReturnType<typeof makeFakeVault>): ReturnType<typeof mak
 
 type Answer = (input: { company: { symbol: string; name?: string; market: string } }, call: number) => string | Error;
 
-async function world(o: { search?: boolean; chat?: boolean } = {}) {
+async function world(o: { search?: boolean; chat?: boolean; x?: boolean } = {}) {
   const up = makeInvestUpstream();
   up.state.fedreg = JSON.stringify({ count: 0, results: [] });
   up.state.bls = ICS0;
@@ -58,7 +58,7 @@ async function world(o: { search?: boolean; chat?: boolean } = {}) {
   };
   const h = await makeHarness({
     now: SEVEN - 60_000,
-    config: { invest: { sources: true, tossBase: FAKE_TOSS_BASE, outboundIp: null } },
+    config: { invest: { sources: true, tossBase: FAKE_TOSS_BASE, outboundIp: null, ...(o.x ? { x: true } : {}) } },
     deps: ({ vault }) => ({
       investFetch: up.fetch,
       vault: personVault(vault),
@@ -483,6 +483,20 @@ describe("the earnings step of the 07:00 run (B2d-2c)", () => {
     expect((await w.events(bob)).map(shape)).toEqual([["2027-01-07", null, "earnings", "Samsung Electronics 실적 발표", "Samsung Electronics 실적 발표", "Samsung Electronics 공시", "T1", "A", KIND, "code"]]);
     expect(Object.keys(w.company("2026-12-01").units).sort()).toEqual(["005930 005930", "005930 Samsung Electronics", "005930 삼성전자"]);
     expect(await w.events(dave)).toEqual([]);
+  });
+});
+
+describe("the X step, the 07:00 run's last (snap-x-search)", () => {
+  test("with PICKLE_INVEST_X on: the morning's searches after the earnings step, their counts in the run's result", async () => {
+    const w = await world({ x: true });
+    const alice = await w.person("alice");
+    w.watch(alice, "NVDA", "NVIDIA");
+    await w.run(SEVEN);
+    const result = JSON.parse((w.h.db.sql.query("SELECT result FROM invest_discovery WHERE day = '2026-12-01'").get() as { result: string }).result);
+    expect(result.x).toEqual({ slot: "morning", searches: 1, waiting: 0, kept: 0, dropped: 0, failed: 0 });
+    const last = w.searches.at(-1)!;
+    expect([last.query, last.domains?.length]).toEqual(["NVDA stock", 22]);
+    expect(w.searches.findIndex((q) => q.domains)).toBe(w.searches.length - 1);
   });
 });
 

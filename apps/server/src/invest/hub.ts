@@ -27,6 +27,7 @@ import {
   type Slot,
 } from "./calendar.ts";
 import { discoverDay, type DiscoveryResult } from "./discovery.ts";
+import { searchX, xEveningDue, xOn } from "./xposts.ts";
 import { claimReminder, dueReminders, eventCard, eventRecord, noteReminderMessage } from "./events.ts";
 import { writeLedger } from "./ledger.ts";
 import { expireProposals } from "./proposals.ts";
@@ -165,6 +166,7 @@ export class InvestHub {
   private judging: Promise<number> | null = null;
   private reporting: Promise<number> | null = null;
   private discovering: Promise<DiscoveryResult | null> | null = null;
+  private xEvening: Promise<unknown> | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
 
   constructor(private core: Core) {
@@ -226,6 +228,7 @@ export class InvestHub {
         .catch((err) => this.core.log.error("invest orders failed", { err: errInfo(err) })),
       this.remindEvents(now).catch((err) => this.core.log.error("invest D-1 failed", { err: errInfo(err) })),
       this.discover(now).catch((err) => this.core.log.error("invest discovery failed", { err: errInfo(err) })),
+      this.searchXEvening(now).catch((err) => this.core.log.error("invest x evening failed", { err: errInfo(err) })),
       this.judgeStages(now)
         .catch((err) => this.core.log.error("invest stages failed", { err: errInfo(err) }))
         .then(() => this.sendReports(now))
@@ -241,6 +244,17 @@ export class InvestHub {
     if (this.discovering) return this.discovering;
     this.discovering = discoverDay(this.core, this.gate, now).finally(() => (this.discovering = null));
     return this.discovering;
+  }
+
+  /**
+   * the evening's X search, 30 minutes before the pre-open edition's window (xposts.ts; PICKLE_INVEST_X=on only; one run
+   * at a time, once a day)
+   */
+  searchXEvening(now = this.core.now()): Promise<unknown> {
+    if (this.xEvening) return this.xEvening;
+    if (!xOn(this.core) || !xEveningDue(now)) return Promise.resolve(null);
+    this.xEvening = searchX(this.core, now, { slot: "evening" }).finally(() => (this.xEvening = null));
+    return this.xEvening;
   }
 
   /** after the day's readings: each person's 08:00 report whose row is not taken yet (report.ts; one run at a time) */

@@ -10,7 +10,7 @@ import { Collector, placeholderPhone, scrubPlaceholderPhones, textContacts } fro
 import { decodeBody, displayHost, displayUrl, phoneValue, readMarkdown, readPage } from "../src/web/extract";
 import { buttonLabel, joinTexts, linkGroupItems, MAX_ITEMS, placeKey, statedCount, telKey } from "../src/web/items";
 import { BLOCK_MS, fetchPage, normalizeInputUrl, resetWebReadState, setWebLookup, WEB_USER_AGENT } from "../src/web/net";
-import { configuredProviders, isoDay, providerOrder, resetWebSearchState } from "../src/web/providers";
+import { configuredProviders, isoDay, providerOrder, resetWebSearchState, searchWeb } from "../src/web/providers";
 import { readUrl } from "../src/web/read";
 import { READ_DATA_MAX, READ_NOTICE, SEARCH_DATA_MAX, webRead, webSearch } from "../src/web/tools";
 import { fakeCtx } from "./helpers";
@@ -3110,5 +3110,65 @@ describe("web_search: Exa", () => {
     expect(dataOf(await search({ query: "a" })).error).toBe("rate_limited");
     expect(dataOf(await search({ query: "b" })).error).toBe("rate_limited");
     expect(requests).toHaveLength(1);
+  });
+});
+
+// ───────────────────────────── searchWeb: domains and since (snap-x-search) ─────────────────────────────
+
+describe("searchWeb held to given hosts (domains) and a time (since)", () => {
+  const X = ["x.com/Reuters", "twitter.com/Reuters"];
+  const exaHit = json({ results: [{ title: "Reuters on X", url: "https://x.com/Reuters/status/1863000000000000000", highlights: ["chip stocks fell"], publishedDate: "2026-12-01T14:00:00.000Z" }] });
+
+  test("only Exa, with includeDomains and startPublishedDate; never another provider, not even when Exa finds nothing or fails", async () => {
+    setKeys({ EXA_API_KEY: BOGUS.EXA_API_KEY, BRAVE_SEARCH_API_KEY: BOGUS.BRAVE_SEARCH_API_KEY, TAVILY_API_KEY: BOGUS.TAVILY_API_KEY });
+    const t = mockWeb({ "api.exa.ai/search": exaHit });
+    const r = await searchWeb({ query: "semiconductor stocks", kind: "web", lang: "en", limit: 8, page: 1, domains: X, since: "2026-11-30T23:00:00.000Z" }, AbortSignal.timeout(5_000));
+    expect(r.ok).toBe(true);
+    expect(t.requests.map((q) => q.host)).toEqual(["api.exa.ai"]);
+    expect(JSON.parse(t.requests[0]!.body)).toEqual({ query: "semiconductor stocks", numResults: 8, type: "auto", userLocation: "US", contents: { highlights: { maxCharacters: 320 } }, includeDomains: X, startPublishedDate: "2026-11-30T23:00:00.000Z" });
+    resetWebSearchState();
+    const empty = mockWeb({ "api.exa.ai/search": json({ results: [] }) });
+    expect((await searchWeb({ query: "nothing here", kind: "web", lang: "en", limit: 8, page: 1, domains: X }, AbortSignal.timeout(5_000))).ok).toBe(true);
+    expect(empty.requests.map((q) => q.host)).toEqual(["api.exa.ai"]);
+    resetWebSearchState();
+    const failed = mockWeb({ "api.exa.ai/search": json({ error: "slow down" }, 429) });
+    const f = await searchWeb({ query: "too many", kind: "web", lang: "en", limit: 8, page: 1, domains: X }, AbortSignal.timeout(5_000));
+    expect(f.ok).toBe(false);
+    if (!f.ok) expect(f.error.kind).toBe("rate");
+    expect(failed.requests.map((q) => q.host)).toEqual(["api.exa.ai"]);
+  });
+
+  test("no Exa key: not configured, and nothing is asked of another provider", async () => {
+    setKeys({ BRAVE_SEARCH_API_KEY: BOGUS.BRAVE_SEARCH_API_KEY, NAVER_CLIENT_ID: BOGUS.NAVER_CLIENT_ID, NAVER_CLIENT_SECRET: BOGUS.NAVER_CLIENT_SECRET });
+    const t = mockWeb({});
+    const r = await searchWeb({ query: "semiconductor stocks", kind: "web", lang: "en", limit: 8, page: 1, domains: X }, AbortSignal.timeout(5_000));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.kind).toBe("not_configured");
+    expect(t.requests).toHaveLength(0);
+  });
+
+  test("without domains and since, a search is what it was: Exa's body has neither, and the others are still fallen back to", async () => {
+    setKeys({ EXA_API_KEY: BOGUS.EXA_API_KEY, BRAVE_SEARCH_API_KEY: BOGUS.BRAVE_SEARCH_API_KEY });
+    const t = mockWeb({ "api.exa.ai/search": json({ results: [] }), "api.search.brave.com/res/v1/web/search": json({ web: { results: [{ title: "B", url: "https://b.example/", description: "b" }] } }) });
+    for (const kind of ["web", "news"] as const) {
+      resetWebSearchState();
+      await searchWeb({ query: `plain ${kind}`, kind, lang: "en", limit: 8, page: 1 }, AbortSignal.timeout(5_000));
+    }
+    const exa = t.requests.filter((q) => q.host === "api.exa.ai").map((q) => JSON.parse(q.body) as Record<string, unknown>);
+    expect(exa).toHaveLength(2);
+    for (const b of exa) {
+      expect(b).not.toHaveProperty("includeDomains");
+      expect(b).not.toHaveProperty("startPublishedDate");
+    }
+    expect(t.requests.some((q) => q.host === "api.search.brave.com")).toBe(true);
+  });
+
+  test("the same words held to other hosts are another search (not answered from memory)", async () => {
+    setKeys({ EXA_API_KEY: BOGUS.EXA_API_KEY });
+    const t = mockWeb({ "api.exa.ai/search": exaHit });
+    await searchWeb({ query: "rates", kind: "web", lang: "en", limit: 8, page: 1, domains: X }, AbortSignal.timeout(5_000));
+    await searchWeb({ query: "rates", kind: "web", lang: "en", limit: 8, page: 1, domains: ["x.com/federalreserve"] }, AbortSignal.timeout(5_000));
+    await searchWeb({ query: "rates", kind: "web", lang: "en", limit: 8, page: 1, domains: X }, AbortSignal.timeout(5_000));
+    expect(t.requests).toHaveLength(2);
   });
 });

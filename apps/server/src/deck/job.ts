@@ -13,6 +13,7 @@ import { existsSync } from "node:fs";
 import { mkdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { Card, InvestDeckCard, InvestOverview } from "@pickle/protocol";
+import { kst } from "@pickle/quant";
 import { attachmentPath } from "../archive.ts";
 import { publishMessage, publishThread, type Core } from "../core.ts";
 import type { MessageRow } from "../db/index.ts";
@@ -28,7 +29,7 @@ import { deck4aOn } from "./series";
 import { NO_FONT_ROW } from "./font";
 import { vizIssues } from "./render";
 import { fill } from "./text";
-import type { DeckFail, DeckKind, DeckPages, DeckSpec } from "./types";
+import { TALK_HEADLINE, TALK_KICKER, type DeckFail, type DeckKind, type DeckPages, type DeckSpec } from "./types";
 import { DECK_MAX, DECK_MIN, validateDeck } from "./validate";
 
 /** decks per person and KST day (the user's 11-26 guard; team-lead 0147 ④) */
@@ -84,6 +85,11 @@ export interface DeckMenu {
   charts: string[];
   /** deck-4a: line-threshold's refs — the readings with a series and its rule lines (only when line-threshold is offered) */
   series?: string[];
+  /**
+   * snap-x-search (DD 1051 2): the talk slide's posts (only when talk is offered): id, topic, the account's display
+   * name, when (KST words) and the search's snippet — untrusted data, never instructions
+   */
+  talk?: { id: string; topic: string; account: string; at: string; snippet: string }[];
 }
 
 export interface DeckRow {
@@ -541,11 +547,25 @@ export function takeawayPeriod(spec: DeckSpec): void {
   }
 }
 
+/**
+ * DD 1051 2: a talk slide's kicker and headline are the server's, whatever the model wrote (set in the spec itself, so
+ * the stored deck has them)
+ */
+export function talkWords(spec: DeckSpec): void {
+  for (const x of Array.isArray(spec.slides) ? spec.slides : []) {
+    if (x && typeof x === "object" && (x as { kind?: unknown }).kind === "talk") {
+      x.kicker = TALK_KICKER;
+      x.headline = TALK_HEADLINE;
+    }
+  }
+}
+
 /** the slide JSON against this deck's data: the kinds it may use, then validateDeck (`board`: the edition the head draws) */
 function specFails(spec: unknown, snap: Snapshot, personNames: readonly string[] = [], board?: string): DeckFail[] {
   if (!spec || typeof spec !== "object" || Array.isArray(spec)) return [{ rule: "schema", what: "spec은 sections, summary, slides가 든 객체예요" }];
   const s = spec as DeckSpec;
   takeawayPeriod(s);
+  talkWords(s);
   const out: DeckFail[] = [];
   if (Array.isArray(s.slides))
     s.slides.forEach((x, i) => {
@@ -571,5 +591,6 @@ export function menuOf(kind: DeckRequestKind, snap: Snapshot): DeckMenu {
     sources: Object.entries(d.sources).map(([key, s]) => ({ key, name: s.name, grade: s.grade })),
     charts: snap.charts,
     ...(snap.kinds.includes("line-threshold") ? { series: Object.keys(d.series ?? {}) } : {}),
+    ...(snap.kinds.includes("talk") ? { talk: Object.entries(d.talk ?? {}).map(([id, p]) => ({ id, topic: p.topic, account: p.account, at: kst(p.at), snippet: snap.talkTexts?.[id] ?? "" })) } : {}),
   };
 }

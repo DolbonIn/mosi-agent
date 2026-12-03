@@ -35,7 +35,7 @@ import { sparkSvg, thresholdChart } from "./linechart";
 import { deckCss, FA3 } from "./style";
 import { esc, figureParts, figureText, fill, narrowDots, REF_RE, unknownText } from "./text";
 import { APPENDIX_ROWS, presentCaptures } from "./validate";
-import type { DeckData, DeckFigure, DeckPage, DeckPages, DeckStageHead, LineThresholdSlide, Slide, StatCardsSlide, TableSlide, Takeaway } from "./types";
+import { TALK_LEAD, TALK_SOURCE, talkLink, type DeckData, type DeckFigure, type DeckPage, type DeckPages, type DeckStageHead, type LineThresholdSlide, type Slide, type StatCardsSlide, type TableSlide, type Takeaway } from "./types";
 
 export const PAGE_W = 1280;
 export const PAGE_H = 720;
@@ -559,6 +559,19 @@ function body(c: Ctx, s: DeckPage, n: number): string {
         })
         .join("")}</div>`;
     }
+    case "talk": {
+      // DD 1051 2: what was not checked first; then a dashed cell a post (topic chip, the model's line as plain text — no
+      // figure is filled in someone else's words —, X · the table's name · when · C, the time and the grade one piece)
+      const posts = d.talk ?? {};
+      const cells = s.rows
+        .filter((r) => posts[r.id])
+        .map((r) => {
+          const p = posts[r.id]!;
+          c.sources.add(`talk:${r.id}`);
+          return `<div class="xt-r" data-talk="${esc(r.id)}"><span class="chip xt-c">${esc(p.topic)}</span><p class="xt-l t-body">${esc(r.line)}</p><div class="xt-m">X · ${esc(p.account)} · <span class="nw">${esc(kst(p.at))} · C</span></div></div>`;
+        });
+      return `<div class="xt-w"><p class="xt-h t-body">${esc(TALK_LEAD)}</p><div class="xt" style="grid-template-rows:repeat(${cells.length},minmax(0,1fr))">${cells.join("")}</div></div>`;
+    }
     case "if-then":
       return `<table class="tbl"><colgroup><col style="width:38%"><col style="width:36%"><col style="width:26%"></colgroup><thead><tr><th>조건</th><th>그러면</th><th>근거</th></tr></thead><tbody>${s.rows
         .map((r) => `<tr><td class="t-table">${c.t(r.if)}</td><td class="t-table">${c.t(r.then)}</td><td class="t-table">${c.t(r.basis)}</td></tr>`)
@@ -570,6 +583,11 @@ function body(c: Ctx, s: DeckPage, n: number): string {
         if (x.startsWith("capture:")) {
           const a = d.captures[x.slice(8)]!;
           return { grade: a.grade, text: [a.outlet, a.account, `캡처 ${kst(a.capturedAt)}`, a.url].filter(Boolean).join(" · ") };
+        }
+        // DD 1051 3: X · Reuters · 2026-12-01 23:10 · x.com/i/web/status/<id> (no title, no snippet, no handle)
+        if (x.startsWith("talk:")) {
+          const p = d.talk![x.slice(5)]!;
+          return { grade: "C", text: ["X", p.account, kstStamp(p.at).slice(0, 16), talkLink(p.statusId)].join(" · ") };
         }
         const v = d.sources[x]!;
         return { grade: v.grade, text: [v.name, v.title, v.publisher, v.date, v.url].join(" · ") };
@@ -593,10 +611,10 @@ function body(c: Ctx, s: DeckPage, n: number): string {
 
 /** every source the deck's pages use, in first-use order (the sources page lists them by grade) */
 export function usedSources(spec: DeckPages, data: DeckData): string[] {
-  return used(spec, data).filter((x) => !x.startsWith("capture:"));
+  return used(spec, data).filter((x) => !x.startsWith("capture:") && !x.startsWith("talk:"));
 }
 
-/** every source and capture ("capture:<id>") the deck's pages draw on, in the order they first appear */
+/** every source, capture ("capture:<id>") and X post ("talk:<id>") the deck's pages draw on, in the order they first appear */
 function used(spec: DeckPages, data: DeckData): string[] {
   const seen = new Set<string>();
   for (const s of spec.slides) {
@@ -604,7 +622,7 @@ function used(spec: DeckPages, data: DeckData): string[] {
     const c = new Ctx(spec, data);
     body(c, s, 0);
     if (s.kind !== "divider") renderTexts(c, s);
-    for (const x of c.sources) if (x.startsWith("capture:") ? data.captures[x.slice(8)] : data.sources[x]) seen.add(x);
+    for (const x of c.sources) if (x.startsWith("capture:") ? data.captures[x.slice(8)] : x.startsWith("talk:") ? data.talk?.[x.slice(5)] : data.sources[x]) seen.add(x);
   }
   return [...seen];
 }
@@ -687,8 +705,8 @@ export function renderSlide(spec: DeckPages, data: DeckData, s: DeckPage, n: num
     const tk = takeawayHtml(c, takeawayOf(s));
     main = `<div class="kicker">${t.kicker}</div><h2 class="headline">${t.headline}</h2><div class="body"${tk ? ` style="height:${bodyH(s)}px"` : ""}>${body(c, s, n)}</div>${tk}`;
   }
-  // a capture is named by its outlet; two captures from one outlet name it once
-  const names = [...new Set([...c.sources].map((x) => (x.startsWith("capture:") ? (data.captures[x.slice(8)]?.outlet ?? x.slice(8)) : c.srcName(x))))];
+  // a capture is named by its outlet; two captures from one outlet name it once; X posts by their search, once (DD 1051 2)
+  const names = [...new Set([...c.sources].map((x) => (x.startsWith("capture:") ? (data.captures[x.slice(8)]?.outlet ?? x.slice(8)) : x.startsWith("talk:") ? TALK_SOURCE : c.srcName(x))))];
   const left = s.kind === "disclaimer" ? FONT_LICENCE : footLeft(c, [...new Set(names)]);
   const foot = `<footer class="foot"><span class="l" data-role="foot-left">${esc(left)}</span><span class="r" data-role="page-no">${n} / ${total}</span></footer>`;
   return narrowDots(`<section class="page" data-n="${n}" data-kind="${s.kind}">${tabs}${board}${main}${foot}</section>`);

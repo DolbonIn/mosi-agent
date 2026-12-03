@@ -48,10 +48,11 @@ describe("v18 (live DB migration): invest_decks on a schema-17 database", () => 
     const w = await world();
     const a = await w.person("alice");
     const before = w.h.db.sql.query("SELECT COUNT(*) AS n FROM messages").get() as { n: number };
-    w.h.db.sql.exec("DROP TABLE invest_decks; PRAGMA user_version = 17;");
+    // and without v19's tables (snap-x-search), which run again after v18
+    w.h.db.sql.exec("DROP TABLE invest_decks; DROP TABLE invest_x_posts; DROP TABLE invest_x_searched; DROP TABLE invest_x_days; PRAGMA user_version = 17;");
     const again = new Db(join(w.h.dir, "pickle.db"));
-    expect(MIGRATIONS.length).toBe(18);
-    expect(again.schemaVersion).toBe(18);
+    expect(MIGRATIONS.length).toBe(19);
+    expect(again.schemaVersion).toBe(19);
     const cols = (again.sql.query("PRAGMA table_info(invest_decks)").all() as { name: string }[]).map((c) => c.name);
     expect(cols).toEqual(["id", "user_id", "thread_id", "kind", "symbol", "name", "as_of_day", "state", "spec_json", "data_json", "summary_json", "headline", "foot", "slides", "done", "fail_reason", "retry", "retried", "day", "day_counts", "retry_day", "retry_counts", "attachment_id", "thumb", "pdf_deleted", "created_at", "updated_at", "ready_at"]);
     const idx = (again.sql.query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'invest_decks' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);

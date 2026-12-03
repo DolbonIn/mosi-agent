@@ -76,14 +76,14 @@ interface Person {
   pushes: { title: string; tag?: string; body?: string }[];
 }
 
-async function world(fred = calm(), o: { sources?: boolean; twilio?: boolean } = {}) {
+async function world(fred = calm(), o: { sources?: boolean; twilio?: boolean; x?: boolean } = {}) {
   const up = makeInvestUpstream();
   for (const [k, v] of fred) up.state.fred.set(k, v);
   up.state.yahooDaily.set("^KS11", syntheticBars("2026-12-01", 260, 2500, 30));
   up.state.yahooDaily.set("^SOX", syntheticBars("2026-12-01", 260, 5000, 50));
   const h = await makeHarness({
     now: EIGHT - 3_600_000,
-    config: { invest: { sources: o.sources ?? true, tossBase: null, outboundIp: null }, ...(o.twilio ? { twilio: { accountSid: "AC123", authToken: "tok", from: "+15550000000" } } : {}) },
+    config: { invest: { sources: o.sources ?? true, tossBase: null, outboundIp: null, ...(o.x ? { x: true } : {}) }, ...(o.twilio ? { twilio: { accountSid: "AC123", authToken: "tok", from: "+15550000000" } } : {}) },
     deps: () => ({ investFetch: up.fetch }),
   });
   harnesses.push(h);
@@ -351,6 +351,28 @@ describe("the 08:00 report", () => {
     const ov = (await w.get<InvestOverview>(a, "/api/invest")).body;
     const unread = w.h.db.sql.query("SELECT unread FROM thread_members WHERE thread_id = $t AND user_id = $u").get({ t: ov.reports[0]!.threadId, u: a.id }) as { unread: number };
     expect(unread.unread).toBe(1);
+  });
+});
+
+describe("no X post in the report (DD 1051 1, snap-x-search)", () => {
+  test("with the switch on and posts kept for the person's topics, the report's model input has none of them: no snippet, no account, no link", async () => {
+    const w = await world(calm(), { x: true });
+    const a = await w.person("alice");
+    idb.addWatch(w.h.db, { user_id: a.id, symbol: "SOXL", market: "US", name: "SOXL", added_at: EIGHT - 86_400_000 });
+    const sid = (at: number, seq: number) => (((BigInt(at) - 1288834974657n) << 22n) | BigInt(seq)).toString();
+    const put = w.h.db.sql.query("INSERT INTO invest_x_posts (status_id, topic, handle, at, snippet, found_at) VALUES ($i, $t, $h, $a, $s, $a)");
+    for (const [i, topic] of ["반도체", "하이일드", "변동성", "S&P500"].entries())
+      for (const [j, handle] of ["morganstanley", "federalreserve"].entries()) put.run({ i: sid(EIGHT - (i * 2 + j + 1) * 600_000, i * 2 + j), t: topic, h: handle, a: EIGHT - (i * 2 + j + 1) * 600_000, s: `X-SNIPPET-${i}-${j} spreads widen` });
+    w.answers.push(GOOD, GOOD);
+    await w.beat(EIGHT);
+    expect(w.reportRows().map((r) => r.state)).toEqual(["sent"]);
+    expect(w.chats.length).toBeGreaterThan(0);
+    for (const c of w.chats) {
+      const all = `${c.system}\n${c.user}`;
+      for (const x of ["X-SNIPPET", "Morgan Stanley", "morganstanley", "x.com", "talk_", "트윗"]) expect(all).not.toContain(x);
+    }
+    // nor on the card the person reads
+    expect(JSON.stringify(w.cards(a))).not.toContain("X-SNIPPET");
   });
 });
 

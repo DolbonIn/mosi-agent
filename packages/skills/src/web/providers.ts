@@ -44,6 +44,13 @@ export interface SearchQuery {
   page: number;
   /** "more sites like this one": an http(s) URL (only Exa can) */
   like?: string;
+  /**
+   * hold the search to these hosts, host/path prefixes or wildcard subdomains (x.com/Reuters, *.example.com): only a
+   * provider that can (Exa's includeDomains) is tried, and no other is fallen back to (invest's X search, snap-x-search)
+   */
+  domains?: readonly string[];
+  /** only what was published from this time on (ISO 8601; Exa's startPublishedDate); another provider ignores it */
+  since?: string;
 }
 
 export type ProviderErrorKind = "auth" | "rate" | "input" | "upstream" | "timeout" | "network";
@@ -62,6 +69,8 @@ export interface Provider {
   kinds: readonly WebKind[];
   /** can find sites similar to a URL (SearchQuery.like) */
   similar?: boolean;
+  /** can hold a search to given hosts (SearchQuery.domains) */
+  domains?: boolean;
   /** env names this provider needs (all of them, first alias that is set wins) */
   env: readonly (readonly string[])[];
   run(q: SearchQuery, keys: string[], signal: AbortSignal): Promise<SearchOutcome>;
@@ -345,6 +354,7 @@ export const exa: Provider = {
   name: "Exa",
   kinds: ["web", "news", "blog", "cafe"],
   similar: true,
+  domains: true,
   env: [["EXA_API_KEY"]],
   async run(q, [key], signal) {
     const want = q.page * q.limit;
@@ -371,9 +381,11 @@ export const exa: Provider = {
     }
     const body: Record<string, unknown> = { query: q.query, numResults: n, type: "auto", userLocation: EXA_COUNTRY[q.lang], contents: { highlights: EXA_HIGHLIGHTS } };
     if (q.kind === "news") body.category = "news";
-    const domains = EXA_DOMAINS[q.kind]?.[q.lang];
+    // the caller's own domains win over a kind's (a blog search held to given hosts is held to those)
+    const domains = q.domains?.length ? [...q.domains] : EXA_DOMAINS[q.kind]?.[q.lang];
     if (domains) body.includeDomains = domains;
     else if (excludeDomains) body.excludeDomains = excludeDomains;
+    if (q.since && !Number.isNaN(Date.parse(q.since))) body.startPublishedDate = new Date(q.since).toISOString();
     const r = await post("/search", body);
     if (!r.ok) return r;
     return done((r.body as { results?: unknown }).results);
@@ -462,9 +474,9 @@ export async function searchWeb(q: SearchQuery, signal: AbortSignal): Promise<Se
   const candidates = providerOrder(q.kind, q.lang)
     .map((id) => byId.get(id)!)
     .map((p) => ({ p, keys: providerKeys(p) }))
-    .filter((x): x is { p: Provider; keys: string[] } => x.keys !== null && x.p.kinds.includes(q.kind) && (!q.like || x.p.similar === true));
+    .filter((x): x is { p: Provider; keys: string[] } => x.keys !== null && x.p.kinds.includes(q.kind) && (!q.like || x.p.similar === true) && (!q.domains?.length || x.p.domains === true));
   if (candidates.length === 0) {
-    const message = q.like ? "비슷한 사이트 찾기가 아직 연결되지 않았어요 (Exa 키 필요)" : q.kind === "blog" || q.kind === "cafe" ? "블로그·카페 검색이 아직 연결되지 않았어요 (Exa, 네이버 또는 다음 검색 키 필요)" : "일반 웹 검색이 아직 연결되지 않았어요";
+    const message = q.like ? "비슷한 사이트 찾기가 아직 연결되지 않았어요 (Exa 키 필요)" : q.domains?.length ? "사이트를 정한 검색이 아직 연결되지 않았어요 (Exa 키 필요)" : q.kind === "blog" || q.kind === "cafe" ? "블로그·카페 검색이 아직 연결되지 않았어요 (Exa, 네이버 또는 다음 검색 키 필요)" : "일반 웹 검색이 아직 연결되지 않았어요";
     return { ok: false, tried, error: { kind: "not_configured", message } };
   }
   for (const { p, keys } of candidates) {
@@ -474,7 +486,7 @@ export async function searchWeb(q: SearchQuery, signal: AbortSignal): Promise<Se
       lastError = pause.error;
       continue;
     }
-    const cacheKey = `${p.id}|${q.kind}|${q.lang}|${q.page}|${q.limit}|${q.like ?? ""}|${q.query}`;
+    const cacheKey = `${p.id}|${q.kind}|${q.lang}|${q.page}|${q.limit}|${q.like ?? ""}|${q.domains?.join(",") ?? ""}|${q.since ?? ""}|${q.query}`;
     const cached = cache.get(cacheKey);
     if (cached) {
       if (cached.hits.length) return { ok: true, provider: p, hits: cached.hits, more: cached.more, tried: [...tried, p.id] };

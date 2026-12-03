@@ -29,6 +29,8 @@ export const DECK_KINDS = [
   "stat-cards",
   "line-threshold",
   "market-table",
+  // snap-x-search (DD 1051 2): offered only while TALK_DRAWN and with PICKLE_INVEST_X=on
+  "talk",
 ] as const;
 export type DeckKind = (typeof DECK_KINDS)[number];
 /** deck-4a's kinds: the menu offers them, and a deck gets its dividers, only once the renderer draws them (DECK4A_DRAWN) */
@@ -39,6 +41,26 @@ export const DECK4A_KINDS: readonly DeckKind[] = ["stat-cards", "line-threshold"
  * server's deps.deck4a sets it in tests
  */
 export const DECK4A_DRAWN = true;
+/**
+ * snap-x-search (DD 1051 2): whether the renderer draws the talk slide (its rows, the first line under the head, the
+ * dashed cells, the foot) and the sources page's lines for its posts. Off until it does: no deck is offered talk, so none
+ * has a page left blank; the server's deps.talkDrawn sets it in tests
+ */
+export const TALK_DRAWN = true;
+/** DD 1051 2: the talk slide's kicker and headline are the server's (a C claim never becomes a big title) */
+export const TALK_KICKER = "X 검색 · 등급 C";
+export const TALK_HEADLINE = "시장에서 도는 말";
+/** DD 1051 2: a talk line's characters */
+export const TALK_LINE_MAX = 50;
+/** DD 1051 2: a talk slide's rows; a deck with fewer posts than the least has no talk slide */
+export const TALK_ROWS_MIN = 2;
+export const TALK_ROWS_MAX = 4;
+/** DD 1051 2 (E6: what was not checked is said first): the line under a talk slide's head, before its rows */
+export const TALK_LEAD = "X 검색 결과의 조각만 읽었어요. 원문과 답글은 확인하지 못했고, 판정과 가격에는 쓰지 않았어요.";
+/** DD 1051 2: the name a talk slide's foot gives its source (출처: X 검색 결과 · 등급 C · 판정 …) */
+export const TALK_SOURCE = "X 검색 결과 · 등급 C";
+/** DD 1051 2-3: a post's link as the deck writes it — its id only, never the handle the result's link had */
+export const talkLink = (statusId: string): string => `x.com/i/web/status/${statusId}`;
 /** DD 1734 3, DD 1955 1: the kinds that may close on a takeaway band (flows' five lines leave it no room) */
 export const TAKEAWAY_KINDS: readonly DeckKind[] = ["stat-cards", "numbers3", "line-threshold", "table"];
 
@@ -183,7 +205,8 @@ export type Slide =
   | DisclaimerSlide
   | StatCardsSlide
   | LineThresholdSlide
-  | MarketTableSlide;
+  | MarketTableSlide
+  | TalkSlide;
 
 // ---- deck-4a's slides (agent-runtime 1800, DD 1734, DD 1814) ----
 
@@ -207,6 +230,14 @@ export interface LineThresholdSlide extends SlideBase {
 /** the ten rows are the server's (DD 1814 B1: not a drawn slide); no takeaway (DD 1955 1) */
 export interface MarketTableSlide extends SlideBase {
   kind: "market-table";
+}
+/**
+ * snap-x-search (DD 1051 2): what the deck's X posts say, each a line the model wrote of one post (a key of
+ * DeckData.talk), two to four; kicker and headline are the server's (TALK_KICKER, TALK_HEADLINE)
+ */
+export interface TalkSlide extends SlideBase {
+  kind: "talk";
+  rows: { id: string; line: string }[];
 }
 /**
  * the server's own (DD 1814 B3): never in the model's JSON, never counted (24–30, FA4-7); deck/dividers.ts puts it
@@ -427,6 +458,19 @@ export interface DeckData {
   edition?: string;
   /** deck-4a (DD 1814 C3): hero's icon by the escape stage — telescope at 1 (관찰), shield-alert from 2 */
   heroIcon?: DeckIcon;
+  /**
+   * snap-x-search (DD 1051 2): the X posts the talk slide may show, by id (talk_1 …), each T4 · C: the topic chip's
+   * words, the table's display name of the account, the time its status id carries (epoch ms) and its id (the link is
+   * x.com/i/web/status/<id>). Never the snippet, the result's title or the original link
+   */
+  talk?: Record<string, DeckTalk>;
+}
+
+export interface DeckTalk {
+  topic: string;
+  account: string;
+  at: number;
+  statusId: string;
 }
 
 /** an event on the timeline: its amplitude is a figure (a key of figures), written as figureText writes any figure */

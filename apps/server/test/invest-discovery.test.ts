@@ -228,6 +228,7 @@ describe("the 07:00 run", () => {
       moved: 0,
       removed: 0,
       company: { skipped: "no_search" }, // B2d-2c: no search in this harness (team-lead 1813 1)
+      x: { skipped: "off" }, // snap-x-search: PICKLE_INVEST_X is off unless the lead turns it on
     });
 
     // the same day again: nothing read, nothing added

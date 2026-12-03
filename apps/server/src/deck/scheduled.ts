@@ -240,7 +240,7 @@ export class ScheduledDecks {
     const chat = core.deps.llm?.chat;
     if (!chat) return null;
     const four = deck4aOn(core);
-    const system = `${SCHEDULED_NOTE}\nSchema: ${JSON.stringify({ type: "object", properties: deckSpecProperties(four), required: ["sections", "summary", "slides"] })}`;
+    const system = `${SCHEDULED_NOTE}\nSchema: ${JSON.stringify({ type: "object", properties: deckSpecProperties(four, snap.kinds.includes("talk")), required: ["sections", "summary", "slides"] })}`;
     const base = { ...deckMenuData(menuOf("daily", snap), four), edition: snap.data.edition };
     const me = core.db.userById(userId);
     let fix: { draft: unknown; fails: { slide?: number; rule: string; what: string }[] } | null = null;

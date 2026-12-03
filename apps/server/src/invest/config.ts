@@ -21,6 +21,8 @@ export function investConfigFromEnv(env: Record<string, string | undefined>): Se
   return {
     sources: env.PICKLE_INVEST_SOURCES?.trim() === "on",
     orders: env.PICKLE_INVEST_ORDERS?.trim() === "on",
+    // snap-x-search (team-lead 1043): off unless the lead turns it on after asking the person
+    x: env.PICKLE_INVEST_X?.trim() === "on",
     tossBase,
     outboundIp: IPV4.test(ip) || (ip.includes(":") && IPV6.test(ip)) ? ip : null,
   };

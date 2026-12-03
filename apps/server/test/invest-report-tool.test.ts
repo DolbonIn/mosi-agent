@@ -59,7 +59,8 @@ describe("which turns get invest_report", () => {
     const props = (t.parameters as { properties: Record<string, { items?: { properties?: Record<string, { enum?: string[] }>; required?: string[] } }> }).properties;
     expect(Object.keys(props)).toEqual(["kind", "symbol", "sections", "summary", "slides"]);
     // deck-4a-2: its kinds only once the deck draws them — on since 4a-3 (DECK4A_DRAWN; deck-4a2.test holds the enum without)
-    expect(props.slides!.items!.properties!.kind!.enum).toEqual([...DECK_KINDS]);
+    // snap-x-search: talk only with PICKLE_INVEST_X on (off here; deck-talk.test holds the enum with it)
+    expect(props.slides!.items!.properties!.kind!.enum).toEqual(DECK_KINDS.filter((k) => k !== "talk"));
     expect(props.slides!.items!.required).toEqual(["kind", "kicker", "headline"]);
     expect(t.title({ kind: "daily" })).toBe("일일 심층판 자료 확인");
     expect(t.title({ kind: "symbol", symbol: "soxl", slides: [] })).toBe("SOXL 심층판 만들기");
@@ -524,6 +525,15 @@ const RULES_TOLD: Readonly<Record<string, readonly string[]>> = {
   "B2-cards": ["cards: exactly 3 of", "a figure id whose value is a number"],
   "B2-series": ["ref: one of series"],
   "B2-takeaway": ["the end of text, letter for letter", "with no digits and no figure id", "ending with no period"],
+  // snap-x-search (DD 1051 2-3): the talk shape, sent only to a deck offered talk (PICKLE_INVEST_X on, two posts or more)
+  "B2-talk": [
+    "at most one in the deck, not among the first three slides and before sources",
+    "rows: 2 to 4 of {id: one of talk, each once",
+    "told as its account's words in the polite past",
+    "no number with a unit, no percent sign, no currency sign, no figure id, no @, no link",
+    "kicker and headline are the deck's own",
+    "No other slide and no summary line names a talk id or says X posts, tweets or",
+  ],
 };
 const RULES_NOT_IN_3B = ["B2-captures", "B2-conflict", "FA4-11"];
 
@@ -553,7 +563,8 @@ describe("the shapes are types.ts's and validate.ts's (DECK_SHAPES)", () => {
   test("every kind 3b can offer has one; each field's limit in it is modelTexts' limit", () => {
     const offered: DeckKind[] = ["hero", "numbers3", "signal-board", "table", "grid11", "gauges", "level-chart", "scenarios", "timeline", "risks", "if-then", "appendix", "sources", "disclaimer"];
     // deck-4a's three: their limits are held in deck-4a2.test
-    expect(Object.keys(DECK_SHAPES).sort()).toEqual([...offered, ...DECK4A_KINDS].sort());
+    // talk: its limits are held in deck-talk.test (snap-x-search)
+    expect(Object.keys(DECK_SHAPES).sort()).toEqual([...offered, ...DECK4A_KINDS, "talk"].sort());
     const { spec } = deckFixture("a");
     const seen = new Set<string>();
     for (const s of spec.slides as Slide[]) {

@@ -6,7 +6,7 @@
  */
 import { textW, type LevelKind } from "@pickle/quant";
 import { chars, figureText, fill, isSentence, josa, lintModelText, REF_RE } from "./text";
-import { DECK_KINDS, GRADES, TAKEAWAY_KINDS, type DeckData, type DeckFail, type DeckFigure, type DeckSpec, type Slide, type TableSlide } from "./types";
+import { DECK_KINDS, GRADES, TAKEAWAY_KINDS, TALK_HEADLINE, TALK_KICKER, TALK_LINE_MAX, TALK_ROWS_MAX, TALK_ROWS_MIN, type DeckData, type DeckFail, type DeckFigure, type DeckSpec, type Slide, type TableSlide } from "./types";
 
 /**
  * deck-3c (team-lead 1852 I, 1857; DD 1856): the words of a condition against where its reading is now. A phrase that
@@ -114,6 +114,7 @@ const hasJong = (name: string): boolean => {
 /** 은/는 and 이에요/예요 after a name (S&P500은, VIX는; SOXL이에요, TQQQ예요), which josa leaves as written for digits and letters */
 const topic = (name: string): string => (hasJong(name) ? "은" : "는");
 const copula = (name: string): string => (hasJong(name) ? "이에요" : "예요");
+const objp = (name: string): string => (hasJong(name) ? "을" : "를");
 const reWords = (name: string) => name.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
 /** a line's words end where a word does: a particle at most, 선 after 기준 (기준선을) */
 const LINE_END = "(?:선)?(?:을|를|은|는|이|가|에|의|과|와|도|으로|로)?(?=\\s|$|[,.·)]|예요|이에요)";
@@ -415,6 +416,10 @@ export function modelTexts(s: Slide): ModelText[] {
     case "stat-cards":
       (s.cards ?? []).forEach((c, i) => add(`cards[${i}].line`, c?.line, i === 0 ? CARD_LINE_BIG : CARD_LINE_SMALL));
       break;
+    // snap-x-search (DD 1051 2): each row's line (its id is data's: validateDeck)
+    case "talk":
+      (s.rows ?? []).forEach((r, i) => add(`rows[${i}].line`, r?.line, TALK_LINE_MAX));
+      break;
     // DD 1814 C2: a note ≤60 beside one panel, ≤40 each beside two (half of 1120, two lines)
     case "line-threshold": {
       const two = (s.panels ?? []).length > 1;
@@ -462,7 +467,7 @@ export const DECK_RULES: readonly string[] = [
   "B2-captures", "B2-cards", "B2-clip", "B2-column", "B2-conflict", "B2-disclaimer", "B2-dot", "B2-font",
   "B2-hero64", "B2-icon", "B2-label", "B2-levels", "B2-mixed", "B2-name", "B2-next", "B2-note", "B2-ofl", "B2-once",
   "B2-order", "B2-overlap", "B2-pages", "B2-pair", "B2-person", "B2-relation", "B2-repeat", "B2-risks", "B2-rows",
-  "B2-said", "B2-same", "B2-sections", "B2-series", "B2-server", "B2-size", "B2-source", "B2-takeaway", "B2-then",
+  "B2-said", "B2-same", "B2-sections", "B2-series", "B2-server", "B2-size", "B2-source", "B2-takeaway", "B2-talk", "B2-then",
   "B2-threshold", "B2-trigger", "B2-value", "B2-voice", "B2-word", "copy", "FA4-1", "FA4-10", "FA4-11", "FA4-12",
   "FA4-2", "FA4-3", "FA4-4", "FA4-6", "FA4-7", "FA4-8", "FA4-9", "FA7", "limit", "schema",
 ];
@@ -475,6 +480,36 @@ export function ruleCounts(fails: readonly { rule: string }[]): string {
     n.set(r, (n.get(r) ?? 0) + 1);
   }
   return [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([r, c]) => `${r}×${c}`).join(" ") || "none";
+}
+
+/**
+ * snap-x-search (DD 1051 2): how a talk line ends — what the post said, as said (…다고 썼어요, …라고 밝혔어요, …다고
+ * 전했어요)
+ */
+export const TALK_END = /[다라]고 (썼|밝혔|전했)어요$/;
+/** DD 1051 3: a talk id (data.talk's key), and the words that say an X post — both only on the talk slide */
+export const TALK_ID = /(?<![A-Za-z0-9_])talk_\d+(?![A-Za-z0-9_])/;
+export const X_WORDS = /(?<![A-Za-z])X\s*(?:게시글|게시물|에서)|트윗|트위터/;
+
+/**
+ * DD 1051 2: what a talk line may not hold (its length, a person's name and FA4's words are validateDeck's): it ends as
+ * said speech; no figure id (no value of ours in their mouth); no number but inside a name that begins with a letter
+ * (HBM3E, S&P500), no percent and no currency; no handle and no link; in Korean (four Latin words in a row is the post
+ * copied)
+ */
+export function talkLineFaults(line: string): string[] {
+  const out: string[] = [];
+  const t = line.trim();
+  if (!TALK_END.test(t)) out.push("전한 말로 끝내요(…다고 썼어요, …라고 밝혔어요, …다고 전했어요)");
+  if (/[{}]/.test(t)) out.push("{id}는 쓰지 않아요. 게시글이 한 말만 옮겨요");
+  const bare = (t.match(/[A-Za-z0-9０-９&+.\-]+/g) ?? []).find((x) => /[0-9０-９]/.test(x) && !/^[A-Za-z]/.test(x));
+  if (bare) out.push(`숫자는 쓰지 않아요("${bare}"). 이름 속 숫자(HBM3E, S&P500)만 돼요`);
+  if (/[%％‰]|퍼센트|포인트/.test(t)) out.push("퍼센트와 포인트는 쓰지 않아요");
+  if (/[$€£¥₩￦]/.test(t)) out.push("통화 기호는 쓰지 않아요");
+  if (/@/.test(t)) out.push("@와 계정 이름은 쓰지 않아요");
+  if (/https?:|www\.|\.com(?![A-Za-z])|t\.co\//i.test(t)) out.push("링크는 쓰지 않아요");
+  if (/[A-Za-z][A-Za-z'’-]*(?:\s+[A-Za-z][A-Za-z'’-]*){3,}/.test(t)) out.push("원문을 옮기지 말고 한국어로 써요");
+  return out;
 }
 
 /** a capture as the kept page may carry it: the picture itself, never a link (lead 1651 1) */
@@ -701,8 +736,10 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
       if (f.missing.length) at("schema", `${t.field}: 없는 데이터 id ${f.missing.map((m) => `{${m}}`).join(", ")}`);
       const len = chars(f.plain);
       if (len > t.max) at("limit", `${t.field}는 ${t.max}자까지예요(지금 ${len}자)`);
-      if (len > 40 && isSentence(f.plain)) long++;
-      for (const x of lintModelText(t.text)) at(x.rule, `${t.field}: ${x.what}`);
+      // snap-x-search (DD 1051 2): a talk line has its own length and its own rule for digits (talkLineFaults)
+      const talkLine = kind === "talk" && /^rows\[\d+\]\.line$/.test(t.field);
+      if (len > 40 && isSentence(f.plain) && !talkLine) long++;
+      for (const x of lintModelText(t.text)) if (!(talkLine && x.rule === "FA4-9")) at(x.rule, `${t.field}: ${x.what}`);
       const voice = voiceEnd(t.text);
       if (voice) at("B2-voice", `${t.field}: 해요체로 써요("${voice}")`);
       if (named(t.text)) at("B2-person", `${t.field}: 사람 이름은 쓰지 않아요`);
@@ -930,9 +967,42 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
       case "market-table":
         if (!data.market?.rows.length) at("schema", "시장 표 데이터가 없어요");
         break;
+      // snap-x-search (DD 1051 2): two to four rows, each a post of data.talk once, in said speech; the kicker and the
+      // headline the server's; and only in a deck with two posts or more
+      case "talk": {
+        const posts = data.talk ?? {};
+        if (Object.keys(posts).length < TALK_ROWS_MIN) at("B2-talk", `talk 장에 쓸 게시글이 ${TALK_ROWS_MIN}개보다 적어요. talk 장을 빼요`);
+        if (!count(s.rows, TALK_ROWS_MIN, TALK_ROWS_MAX)) at("B2-talk", `rows는 ${TALK_ROWS_MIN}–${TALK_ROWS_MAX}행이에요`);
+        if (s.kicker !== TALK_KICKER || s.headline !== TALK_HEADLINE) at("B2-talk", `kicker와 headline은 "${TALK_KICKER}", "${TALK_HEADLINE}"${copula(TALK_HEADLINE)}`);
+        const seen = new Set<string>();
+        (s.rows ?? []).forEach((r, k) => {
+          const id = typeof r?.id === "string" ? r.id : "";
+          if (!Object.hasOwn(posts, id)) at("B2-talk", `rows[${k}].id ${String(id)}${topic(String(id))} 메뉴의 talk id가 아니에요`);
+          else if (seen.has(id)) at("B2-talk", `rows[${k}].id ${id}${objp(id)} 두 번 썼어요`);
+          seen.add(id);
+          if (typeof r?.line === "string" && r.line.trim()) for (const w of talkLineFaults(r.line)) at("B2-talk", `rows[${k}].line: ${w}`);
+        });
+        break;
+      }
       default:
         break;
     }
+  });
+
+  // snap-x-search (DD 1051 3): an X post is said only on the talk slide — its id in no other slide (any field), and the
+  // words that say an X post in no other slide's text, no summary line and no tab
+  slides.forEach((s, i) => {
+    if (!s || s.kind === "talk" || !(DECK_KINDS as readonly string[]).includes(s.kind)) return;
+    const m = TALK_ID.exec(JSON.stringify(s));
+    if (m) fail("B2-talk", `${m[0]}${topic(m[0])} talk 장의 rows에만 써요`, i + 1, s.kind);
+    for (const t of modelTexts(s)) if (typeof t.text === "string" && X_WORDS.test(t.text)) fail("B2-talk", `${t.field}: X 게시글 이야기는 talk 장에서만 해요`, i + 1, s.kind);
+  });
+  spec.summary.forEach((line, i) => {
+    if (TALK_ID.test(String(line ?? ""))) fail("B2-talk", `summary[${i}]: talk id는 talk 장의 rows에만 써요`);
+    if (X_WORDS.test(String(line ?? ""))) fail("B2-talk", `summary[${i}]: X 게시글 이야기는 talk 장에서만 해요`);
+  });
+  spec.sections.forEach((name, i) => {
+    if (TALK_ID.test(String(name ?? "")) || X_WORDS.test(String(name ?? ""))) fail("B2-talk", `sections[${i}]: X 게시글 이야기는 talk 장에서만 해요`);
   });
 
   // B-2: a figure another source disputes is written with the other value, which only a figure's own slot does
@@ -1024,6 +1094,14 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
         else drawn.set(key, i + 1);
       }
     });
+    // snap-x-search (DD 1051 2): one talk slide at most, not among the first three, and before sources
+    const talks = slides.flatMap((s, i) => (s?.kind === "talk" ? [i] : []));
+    const src = slides.findIndex((s) => s?.kind === "sources");
+    if (talks.length > 1) fail("B2-talk", `talk 장은 한 장까지예요(지금 ${talks.length}장)`, talks[1]! + 1, "talk");
+    for (const i of talks) {
+      if (i < 3) fail("B2-talk", "talk 장은 첫 3장에 두지 않아요", i + 1, "talk");
+      if (src >= 0 && i > src) fail("B2-talk", `talk 장은 sources(${src + 1}장)보다 앞에 둬요`, i + 1, "talk");
+    }
     // deck-3b (team-lead 1022 1): three captures only when the deck has a capture store to draw from; 3b has none
     if (Object.keys(data.captures ?? {}).length && captures < 3) fail("B2-captures", `실제 캡처가 ${captures}장이에요(3장 이상)`);
   }

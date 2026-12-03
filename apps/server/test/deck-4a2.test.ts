@@ -330,7 +330,8 @@ describe("deck-4a-2: behind DECK4A_DRAWN (on since 4a-3 draws deck-4a; deps.deck
     const d = menu.data as { menu: DeckMenu; shapes: Record<string, string>; takeaway?: string; note: string };
     expect([d.menu.series, d.takeaway, d.note]).toEqual([undefined, undefined, DECK_MENU_NOTE]);
     const kinds = enumOf(t);
-    expect(kinds).toEqual(DECK_KINDS.filter((k) => !DECK4A_KINDS.includes(k)));
+    // talk: only with PICKLE_INVEST_X on (snap-x-search; deck-talk.test holds it)
+    expect(kinds).toEqual(DECK_KINDS.filter((k) => !DECK4A_KINDS.includes(k) && k !== "talk"));
     // a deck that writes one anyway is told the kind is not this deck's
     const got = await w.decks.startDeck({ userId: a.id, threadId: a.threadId, kind: "daily", spec: spec4a() });
     expect(isRefusal(got) && got.fails!.filter((f) => f.rule === "schema").map((f) => [f.slide, f.what])).toEqual([
@@ -360,7 +361,7 @@ describe("deck-4a-2: behind DECK4A_DRAWN (on since 4a-3 draws deck-4a; deps.deck
     expect(Buffer.byteLength(JSON.stringify(d.menu))).toBeLessThanOrEqual(12 * 1024);
     expect(Buffer.byteLength(JSON.stringify(menu))).toBeLessThanOrEqual(16 * 1024);
     const kinds = enumOf(t);
-    expect(kinds).toEqual([...DECK_KINDS]);
+    expect(kinds).toEqual(DECK_KINDS.filter((k) => k !== "talk"));
     // the deck starts; the tab row is held beside the edition
     const got = await w.decks.startDeck({ userId: a.id, threadId: a.threadId, kind: "daily", spec: spec4a() });
     if (isRefusal(got)) throw new Error(JSON.stringify(got.fails));

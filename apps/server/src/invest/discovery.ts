@@ -36,6 +36,7 @@ import { etDate, krTableGap, kstDay, marketClock, marketDate, type Market } from
 import { createEvent, EVENT_MAX_DAYS, EVENT_SPAN_DAYS } from "./events.ts";
 import { discoverEarnings, type EarningsResult } from "./earnings.ts";
 import { SOURCE_TABLE, type DiscoverySource, type SourceGate } from "./sources.ts";
+import { searchX, type XRunResult } from "./xposts.ts";
 
 /** team-lead 1550 7: before the 08:00 report and D-1, every day (weekends and holidays too) */
 export const DISCOVERY_AT_KST = "07:00";
@@ -351,6 +352,8 @@ export interface DiscoveryResult {
   removed: number;
   /** B2d-2c: the earnings step's counts (`skipped: "no_search"` without a search, `error` when it threw) */
   company?: EarningsResult | { skipped: "no_search" | "no_model" } | { error: true };
+  /** snap-x-search: the X step's counts (`skipped` when off or nothing can search, `error` when it threw) */
+  x?: XRunResult | { skipped: string } | { error: true };
 }
 
 /** what a source gave that falls in its window, from the market's today */
@@ -490,6 +493,13 @@ export async function discoverDay(core: Core, gate: SourceGate, now: number): Pr
   } catch (err) {
     core.log.error("invest earnings failed", { err: errInfo(err) });
     result.company = { error: true };
+  }
+  // snap-x-search (team-lead 1043): X posts from search results, the last step (PICKLE_INVEST_X=on only)
+  try {
+    result.x = await searchX(core, now);
+  } catch (err) {
+    core.log.error("invest x failed", { err: errInfo(err) });
+    result.x = { error: true };
   }
   core.db.sql.query("UPDATE invest_discovery SET state = 'done', finished_at = $n, result = $r WHERE day = $d").run({ n: core.now(), r: JSON.stringify(result), d: day });
   core.log.info("invest discovery", {

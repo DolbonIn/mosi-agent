@@ -34,8 +34,8 @@ interface Rig {
 }
 
 /** the world judged at 08:00, alice's switch on (or not), the 08:00 report sent (or not) */
-async function rig(o: { on?: boolean; report?: boolean; font?: boolean; sources?: boolean } = {}): Promise<Rig> {
-  const w = await world({ ...(o.font === false ? { font: { ok: false } as never } : {}), ...(o.sources === false ? { sources: false } : {}) });
+async function rig(o: { on?: boolean; report?: boolean; font?: boolean; sources?: boolean; x?: boolean } = {}): Promise<Rig> {
+  const w = await world({ ...(o.font === false ? { font: { ok: false } as never } : {}), ...(o.sources === false ? { sources: false } : {}), ...(o.x ? { x: true } : {}) });
   const p = await w.person("alice");
   if (o.sources !== false) await judge(w);
   const core = w.h.app.core;
@@ -126,6 +126,45 @@ describe("(a) when: the morning after a US session, an hour before the US open (
     expect(SCHEDULED_FAIL).toBe("이번 정기 심층판은 만들지 못했어요. 채팅에서 말해 주면 새로 만들어요.");
     expect([SCHEDULED_NOTE, SCHEDULED_FIX].filter((x) => /[가-힣]/.test(x))).toEqual([]);
     expect([parseSpec("심층판을 만들게요"), parseSpec("[1, 2]"), parseSpec("{not json}")]).toEqual([null, null, null]);
+  });
+});
+
+describe("a scheduled deck may have a talk slide (snap-x-search, DD 1051 2)", () => {
+  test("PICKLE_INVEST_X on and two posts of the person's topics: the schema's enum and the menu offer talk; the deck is made with it", async () => {
+    const r = await rig({ x: true });
+    const core = r.w.h.app.core;
+    core.db.sql.query("INSERT INTO invest_watchlist (user_id, symbol, market, name, added_at) VALUES ($u, 'SOXL', 'US', 'SOXL', $t)").run({ u: r.p.id, t: EIGHT - 86_400_000 });
+    const sid = (at: number, seq: number) => (((BigInt(at) - 1288834974657n) << 22n) | BigInt(seq)).toString();
+    for (const [i, h] of ["morganstanley", "federalreserve"].entries())
+      core.db.sql.query("INSERT INTO invest_x_posts (status_id, topic, handle, at, snippet, found_at) VALUES ($i, '반도체', $h, $a, 'Chip demand stays firm.', $a)").run({ i: sid(EIGHT - (i + 1) * 600_000, i), h, a: EIGHT - (i + 1) * 600_000 });
+    const spec = dailySpec();
+    const at = spec.slides.findIndex((s) => s.kind === "scenarios");
+    spec.slides.splice(at, 0, { kind: "talk", section: spec.slides[at]!.section, kicker: "x", headline: "y", rows: [{ id: "talk_1", line: "메모리 수요가 이어진다고 썼어요" }, { id: "talk_2", line: "금리를 지켜볼 것이라고 밝혔어요" }] } as never);
+    r.answers.push(JSON.stringify(spec));
+    expect(await r.run(PREOPEN)).toBe(1);
+    const call = deckCalls(r)[0]!;
+    const schema = JSON.parse(call.system.slice(call.system.indexOf("Schema: ") + 8)) as { properties: { slides: { items: { properties: { kind: { enum: string[] } } } } } };
+    expect(schema.properties.slides.items.properties.kind.enum).toContain("talk");
+    expect((JSON.parse(call.user) as { menu?: { talk?: { id: string }[] }; talk?: { id: string }[] }).menu?.talk ?? (JSON.parse(call.user) as { talk?: { id: string }[] }).talk).toEqual([expect.objectContaining({ id: "talk_1" }), expect.objectContaining({ id: "talk_2" })]);
+    const row = deckRows(r.w)[0]!;
+    expect(row.state).toBe("ready");
+    expect((JSON.parse(row.spec_json as string) as DeckSpec).slides[at]).toMatchObject({ kind: "talk", kicker: "X 검색 · 등급 C", headline: "시장에서 도는 말" });
+  });
+
+  test("PICKLE_INVEST_X off (posts kept or not): the schema's enum has no talk, the menu no posts", async () => {
+    const r = await rig();
+    const core = r.w.h.app.core;
+    core.db.sql.query("INSERT INTO invest_watchlist (user_id, symbol, market, name, added_at) VALUES ($u, 'SOXL', 'US', 'SOXL', $t)").run({ u: r.p.id, t: EIGHT - 86_400_000 });
+    const sid = (at: number, seq: number) => (((BigInt(at) - 1288834974657n) << 22n) | BigInt(seq)).toString();
+    for (const [i, h] of ["morganstanley", "federalreserve"].entries())
+      core.db.sql.query("INSERT INTO invest_x_posts (status_id, topic, handle, at, snippet, found_at) VALUES ($i, '반도체', $h, $a, 'Chip demand stays firm.', $a)").run({ i: sid(EIGHT - (i + 1) * 600_000, i), h, a: EIGHT - (i + 1) * 600_000 });
+    r.answers.push(JSON.stringify(dailySpec()));
+    expect(await r.run(PREOPEN)).toBe(1);
+    const call = deckCalls(r)[0]!;
+    const schema = JSON.parse(call.system.slice(call.system.indexOf("Schema: ") + 8)) as { properties: { slides: { items: { properties: { kind: { enum: string[] } } } } } };
+    expect(schema.properties.slides.items.properties.kind.enum).not.toContain("talk");
+    expect(call.user).not.toContain("talk_1");
+    expect(call.user).not.toContain("Chip demand");
   });
 });
 

@@ -115,6 +115,13 @@ export interface WebSearchQuery {
   lang: "ko" | "en";
   limit: number;
   page: number;
+  /**
+   * snap-x-search (agent-runtime 1103): hold the search to these hosts or host/path prefixes (x.com/Reuters); only a
+   * provider that can is tried. Absent: any result
+   */
+  domains?: readonly string[];
+  /** snap-x-search: only what was published from this ISO time on (a provider that cannot holds nothing back) */
+  since?: string;
 }
 export interface WebSearchHit {
   title: string;
@@ -195,7 +202,8 @@ export interface ServerConfig {
    * `outboundIp` from PICKLE_OUTBOUND_IP — shown for the Toss allowed-IP setting, never looked up
    */
   /** `orders` (B3a): real stop orders may go to Toss (PICKLE_INVEST_ORDERS=on); absent = off */
-  invest: { sources: boolean; tossBase: string | null; outboundIp: string | null; orders?: boolean };
+  /** `x` (snap-x-search, team-lead 1043): X posts from web search results (PICKLE_INVEST_X=on); absent = off */
+  invest: { sources: boolean; tossBase: string | null; outboundIp: string | null; orders?: boolean; x?: boolean };
   /**
    * the deck (deck-3b): the font judged once at server start (PICKLE_DECK_FONT, main.ts; never its path in a log) and
    * Chrome's executable (PICKLE_DECK_CHROME, else the default); absent = font off, the default Chrome
@@ -242,6 +250,8 @@ export interface AppDeps {
   deckBuild?: typeof import("./deck/build.ts").buildDeck;
   /** deck-4a's kinds, takeaway, dividers and edition room (tests: on before the renderer draws them); omitted → DECK4A_DRAWN */
   deck4a?: boolean;
+  /** snap-x-search: the talk slide (tests: on before the renderer draws it); omitted → TALK_DRAWN */
+  talkDrawn?: boolean;
 }
 
 export interface Timers {

@@ -741,4 +741,32 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX invest_decks_user ON invest_decks(user_id, state);
   CREATE INDEX invest_decks_attachment ON invest_decks(attachment_id) WHERE attachment_id IS NOT NULL;
   `,
+  // v19 (snap-x-search, team-lead 1043, DD 1051): X posts as web search results gave them, for the table's accounts
+  // only (invest/xposts.ts): the status, its topic, the account's handle, the time its id carries, the snippet; kept
+  // seven days. When each topic was last searched, and each KST day's searches and why they stopped (rate, auth)
+  `
+  CREATE TABLE invest_x_posts (
+    status_id TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    handle TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    snippet TEXT NOT NULL,
+    found_at INTEGER NOT NULL,
+    PRIMARY KEY (status_id, topic)
+  );
+  CREATE INDEX invest_x_posts_topic ON invest_x_posts(topic, at);
+  CREATE TABLE invest_x_searched (
+    topic TEXT NOT NULL,
+    lang TEXT NOT NULL,
+    searched_at INTEGER NOT NULL,
+    PRIMARY KEY (topic, lang)
+  );
+  CREATE TABLE invest_x_days (
+    day TEXT PRIMARY KEY,
+    searches INTEGER NOT NULL,
+    evening INTEGER NOT NULL DEFAULT 0,
+    evening_at INTEGER,
+    stopped TEXT
+  );
+  `,
 ];

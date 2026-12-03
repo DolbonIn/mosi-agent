@@ -22,6 +22,7 @@ import { conditionFigureText, core11ValueText, judgmentBefore, latestJudgment, N
 import { CHART_MIN_BARS, chartAria, chartLevels } from "../invest/symbol.ts";
 import { shortDay } from "./render";
 import { deck4aData, deck4aKinds, deck4aOn, withBarsAndIcons } from "./series";
+import { symbolTopic, talkFor, TALK_ROWS_MIN } from "../invest/xposts.ts";
 import { deckStages, headPhrase } from "./stages";
 import type { DeckData, DeckEvent, DeckFigure, DeckKind, DeckSource, Grade } from "./types";
 import { TIMELINE_EVENTS } from "./validate";
@@ -53,6 +54,11 @@ export interface Snapshot {
   charts: string[];
   /** a symbol deck's symbol, as its name writes it */
   symbol?: string;
+  /**
+   * snap-x-search (DD 1051 2): each talk post's snippet as the search gave it, for the model's menu only (untrusted data:
+   * nothing in it is followed); never stored with the deck nor drawn
+   */
+  talkTexts?: Record<string, string>;
 }
 
 export type SnapshotResult = { ok: true; snap: Snapshot } | { ok: false; code: "not_watched" | "deck_no_data"; sentence: string };
@@ -459,6 +465,11 @@ export async function deckSnapshot(core: Core, userId: string, kind: DeckRequest
     const figures = withBarsAndIcons({ ...(m?.figures ?? {}), ...s.figures }, [symbolPrefix(w.symbol)], m?.met ?? []);
     const four = deck4aData(core, { figures, reading: m ? { at: m.at, day: m.day, escape: m.escape } : null, generatedAt: now, now, keyOf: (k, day) => src.public(k, day) });
     if (deck4aOn(core)) for (const k of deck4aKinds(figures, four)) kinds.add(k);
+    // snap-x-search (DD 1051 2): the symbol's own topic's posts, two or more
+    const topic = symbolTopic(w)?.topic;
+    const talk = topic ? talkFor(core, userId, s.asOf, now, { only: [topic] }) : { posts: {}, texts: {} };
+    const talked = Object.keys(talk.posts).length >= TALK_ROWS_MIN;
+    if (talked) kinds.add("talk");
     const data: DeckData = {
       title: name,
       asOf: s.asOf,
@@ -470,9 +481,10 @@ export async function deckSnapshot(core: Core, userId: string, kind: DeckRequest
       ...(s.chart ? { charts: { [w.symbol]: s.chart } } : {}),
       ...(ev ? { events: ev } : {}),
       ...four,
+      ...(talked ? { talk: talk.posts } : {}),
     };
     const names = [s.sourceName, ...(m?.names ?? []).filter((n) => n !== s.sourceName)];
-    return { ok: true, snap: { data, kinds: ordered(kinds), name, asOfDay: s.day, foot: `기준 ${dayWords(s.day, now)} 종가 · ${sourceList(names)}`, charts: s.chart ? [w.symbol] : [], symbol: w.symbol } };
+    return { ok: true, snap: { data, kinds: ordered(kinds), name, asOfDay: s.day, foot: `기준 ${dayWords(s.day, now)} 종가 · ${sourceList(names)}`, charts: s.chart ? [w.symbol] : [], symbol: w.symbol, ...(talked ? { talkTexts: talk.texts } : {}) } };
   }
 
   const m = marketPart(core, userId, src);
@@ -497,6 +509,10 @@ export async function deckSnapshot(core: Core, userId: string, kind: DeckRequest
   const drawn = withBarsAndIcons(figures, Object.keys(charts).map(symbolPrefix), m.met);
   const four = deck4aData(core, { figures: drawn, reading: { at: m.at, day: m.day, escape: m.escape }, generatedAt: now, now, keyOf: (k, day) => src.public(k, day) });
   if (deck4aOn(core)) for (const k of deck4aKinds(drawn, four)) kinds.add(k);
+  // snap-x-search (DD 1051 2): the person's topics' posts, two or more
+  const talk = talkFor(core, userId, m.asOf, now);
+  const talked = Object.keys(talk.posts).length >= TALK_ROWS_MIN;
+  if (talked) kinds.add("talk");
   const data: DeckData = {
     title: name,
     asOf: m.asOf,
@@ -510,10 +526,11 @@ export async function deckSnapshot(core: Core, userId: string, kind: DeckRequest
     ...(Object.keys(charts).length ? { charts } : {}),
     ...(ev ? { events: ev } : {}),
     ...four,
+    ...(talked ? { talk: talk.posts } : {}),
   };
-  return { ok: true, snap: { data, kinds: ordered(kinds), name, asOfDay: m.day, foot: `기준 ${dayWords(m.day, now)} ${hm(m.asOf)} · ${sourceList(m.names)}`, charts: Object.keys(charts) } };
+  return { ok: true, snap: { data, kinds: ordered(kinds), name, asOfDay: m.day, foot: `기준 ${dayWords(m.day, now)} ${hm(m.asOf)} · ${sourceList(m.names)}`, charts: Object.keys(charts), ...(talked ? { talkTexts: talk.texts } : {}) } };
 }
 
 /** the kinds in the schema's order (DECK_KINDS) */
-const KIND_ORDER: readonly DeckKind[] = ["hero", "numbers3", "signal-board", "issue+capture", "table", "grid11", "gauges", "roe-pbr", "flows", "level-chart", "scenarios", "timeline", "risks", "if-then", "appendix", "sources", "disclaimer", "stat-cards", "line-threshold", "market-table"];
+const KIND_ORDER: readonly DeckKind[] = ["hero", "numbers3", "signal-board", "issue+capture", "table", "grid11", "gauges", "roe-pbr", "flows", "level-chart", "scenarios", "timeline", "risks", "if-then", "appendix", "sources", "disclaimer", "stat-cards", "line-threshold", "market-table", "talk"];
 const ordered = (s: Set<DeckKind>) => KIND_ORDER.filter((k) => s.has(k));

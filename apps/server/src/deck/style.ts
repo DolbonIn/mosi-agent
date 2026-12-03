@@ -188,6 +188,15 @@ mark.hl{background:${c.marker};color:inherit;padding:0 .08em;-webkit-box-decorat
 .rk .txt{margin-top:8px;font-weight:700;color:${c.ink}}
 .rk .now{margin-top:auto;padding-top:10px;font-weight:500;color:${c.ink2}}
 .rk .now .conf{display:block;font-size:15px;color:${c.ink3}}
+/* talk (snap-x-search, DD 1051 2): the first line, then 2–4 cells sharing the rest of the body; dashed and unfilled
+   (the deck's word for 확인 불가), never a fact card's fill and solid rule */
+.xt-w{display:flex;flex-direction:column;gap:16px;height:416px}
+.xt-h{color:${c.ink3}}
+.xt{flex:1;min-height:0;display:grid;gap:12px}
+.xt-r{display:grid;grid-template-columns:148px minmax(0,1fr) 300px;column-gap:24px;align-items:center;min-height:0;padding:0 22px;border:1px dashed ${c.mute};border-radius:10px}
+.xt-c{justify-self:start;background:${c.chipUnknown};color:${c.ink2}}
+.xt-l{font-weight:500;color:${c.ink}}
+.xt-m{font-size:15px;line-height:1.35;color:${c.foot};letter-spacing:-.2px;text-align:right}
 /* sources */
 .src-cols{columns:2;column-gap:48px;height:416px;column-fill:auto}
 .src-g{break-inside:avoid-column}
