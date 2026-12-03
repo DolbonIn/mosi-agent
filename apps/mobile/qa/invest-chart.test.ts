@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { FULL_VIEW, PHONE_CARD, type Bar, type ChartLevel } from "@pickle/quant";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { FULL_VIEW, PHONE_CARD, type Bar, type ChartLevel, type LineKey } from "@pickle/quant";
+import { Legend } from "../src/ui/InvestChart";
 import { chartHeight, chartName, DAYS_MAX, DAYS_MIN, dayWords, daysFor, drawChart, drawnKey, drawnOf, nearestBar, readings, themeAt, type ChartInput } from "../src/ui/investChartFit";
 
 // synthetic weekday bars from 2025-12-01, a slow wave around 30 (no market data)
@@ -128,5 +131,42 @@ describe("InvestChart's arithmetic (DD 2145, DD 0914 D3 / D5)", () => {
     expect(new Set([drawnKey(told), drawnKey(moved), drawnKey(other)]).size).toBe(3);
     // cannot draw: null
     expect([drawnOf(null), drawnKey(null)]).toEqual([null, "none"]);
+  });
+});
+
+describe("the legend names the lines drawn (DD 1746)", () => {
+  const legend = (lines: readonly LineKey[], days: number | null) => renderToStaticMarkup(createElement(Legend, { lines, days }));
+  const words = (html: string) => [...html.matchAll(/<\/svg>([^<]+)<\/span>/g)].map((m) => m[1]);
+  test("only the lines quant drew, in the order 20일 · 50일 · 200일 · VWAP, then the days", () => {
+    expect(words(legend(["ma20", "ma50", "ma200", "vwap"], 60))).toEqual(["20일", "50일", "200일", "VWAP"]);
+    expect(words(legend(["ma20", "ma50", "vwap"], 30))).toEqual(["20일", "50일", "VWAP"]);
+    expect(words(legend(["vwap", "ma20"], null))).toEqual(["20일", "VWAP"]);
+    expect(legend(["ma20", "ma50", "vwap"], 30)).toContain('<span class="ivc-days tnum">일봉 30일</span>');
+    expect(legend(["ma20"], null)).not.toContain("ivc-days");
+  });
+  test("no line drawn: the days alone where they are said, no legend row at all where they are not (days={false})", () => {
+    expect(words(legend([], 30))).toEqual([]);
+    expect(legend([], 30)).toBe('<div class="ivc-legend" aria-hidden="true"><span class="ivc-days tnum">일봉 30일</span></div>');
+    expect(legend([], null)).toBe("");
+  });
+  test("the 30-day won card at 256 × 1.3 (DD 1737's picture): quant draws the 20- and 50-day averages and the VWAP, not the 200-day", () => {
+    // the bars of screens-chat's level-chart fixtures (fixtureBars(260, 189_400, 11_000)): a wave with a small drift
+    const r = (x: number) => Math.round(x * 100) / 100;
+    const bars: Bar[] = barsOf(260).map((b, k) => {
+      const c = 189_400 + 11_000 * Math.sin(k / 9) + 11_000 * 0.35 * Math.sin(k / 2.7) + 55 * k;
+      return { ...b, o: r(c - 550), h: r(c + 1320), l: r(c - 1650), c: r(c) };
+    });
+    const levels: ChartLevel[] = [
+      { kind: "stop", price: 168_000 },
+      { kind: "invalidate", price: 160_000 },
+      { kind: "target1", price: 212_000 },
+      { kind: "buyZone", price: 182_000, hi: 186_500 },
+      { kind: "resistance", price: 201_500 },
+    ];
+    const won: ChartInput = { symbol: "000660", bars, levels, summary: SENTENCE, currency: "KRW" };
+    const d = drawChart(won, 256, 1.3, PHONE_CARD);
+    expect(d.days).toBe(30);
+    expect(d.chart.lines).toEqual(["ma20", "ma50", "vwap"]);
+    expect(words(legend(d.chart.lines, d.days))).toEqual(["20일", "50일", "VWAP"]);
   });
 });

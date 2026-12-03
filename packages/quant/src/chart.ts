@@ -8,7 +8,9 @@
  *
  * Panels:
  * - The main panel holds the candles, MA 20/50/200, the 60-day VWAP, the levels and the buy-review band. The full view
- *   and the deck also draw the top three volume-profile nodes under the candles.
+ *   and the deck also draw the top three volume-profile nodes under the candles. The averages and the VWAP are cut at
+ *   the plot box's top and bottom (DD 1737); a line whose pieces left inside span under 12 px across is not drawn, and
+ *   the legends (the deck's here, the app's from `lines`) name only the lines drawn (DD 1746).
  * - RSI (14) sits below it. The full view and the deck add a MACD histogram panel.
  * - The phone card leaves out the volume profile and MACD (DD 1949 §2).
  *
@@ -251,6 +253,8 @@ export interface LevelChart {
   range: { lo: number; hi: number };
   /** the deck's legend: its row (1: the caption row, 2: a row of its own under it) and its estimated extent */
   legend: { row: 1 | 2; x0: number; x1: number; y: number } | null;
+  /** the lines drawn, in the legend's order (DD 1746: the app's legend names these and no others, as the deck's does) */
+  lines: LineKey[];
 }
 
 /**
@@ -268,6 +272,9 @@ const LEGEND_LINES = [
   ["ma200", "200일"],
   ["vwap", "VWAP"],
 ] as const;
+export type LineKey = (typeof LEGEND_LINES)[number][0];
+/** DD 1746: a line whose pieces inside the plot together span less than this across is neither drawn nor named */
+const LINE_MIN = 12;
 
 const f1 = (x: number) => (Math.round(x * 10) / 10).toString();
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -353,6 +360,40 @@ function path(xs: readonly number[], ys: readonly Num[], y: (p: number) => numbe
     pen = true;
   });
   return d;
+}
+
+/**
+ * The present values cut to the plot's price range [top, bottom] (DD 1737), as pieces of points: a line that leaves the
+ * range stops at its edge and starts again where it comes back, so an average reaching back before the days shown never
+ * crosses the dates or the RSI panel. The range is not widened for it: that would shrink the candles.
+ */
+function bandPieces(xs: readonly number[], ys: readonly Num[], y: (p: number) => number, top: number, bottom: number): [number, number][][] {
+  const out: [number, number][][] = [];
+  let pen: [number, number][] | null = null; // the piece the previous point ended, while it is inside the range
+  ys.forEach((v, i) => {
+    if (v == null) return;
+    const x2 = xs[i]!;
+    const y2 = y(v);
+    const u = ys[i - 1];
+    if (u == null) {
+      pen = y2 >= top && y2 <= bottom ? [[x2, y2]] : null;
+      if (pen) out.push(pen);
+      return;
+    }
+    const x1 = xs[i - 1]!;
+    const y1 = y(u);
+    const dy = y2 - y1;
+    // the part of the segment inside the range, as fractions t0 to t1 of it
+    const a = (top - y1) / dy;
+    const b = (bottom - y1) / dy;
+    const [t0, t1] = dy === 0 ? (y1 < top || y1 > bottom ? [1, 0] : [0, 1]) : [Math.max(0, Math.min(a, b)), Math.min(1, Math.max(a, b))];
+    if (t1 <= t0) return;
+    const at = (t: number): [number, number] => [x1 + (x2 - x1) * t, y1 + dy * t];
+    if (!pen) out.push((pen = [at(t0)]));
+    pen.push(at(t1));
+    if (t1 < 1) pen = null;
+  });
+  return out;
 }
 
 /**
@@ -523,7 +564,7 @@ function drawChart(input: LevelChartInput, theme: ChartTheme, layout: ChartLayou
     }
   }
 
-  // moving averages and VWAP
+  // moving averages and VWAP, cut to the plot's price range (DD 1737)
   const close = bars.map((b) => b.c);
   const cut = (xs: Num[]) => xs.slice(start);
   for (const [k, ys] of [
@@ -532,10 +573,12 @@ function drawChart(input: LevelChartInput, theme: ChartTheme, layout: ChartLayou
     ["ma20", cut(sma(close, 20))],
     ["vwap", cut(vwap(bars, 60))],
   ] as const) {
-    const d = path(xs, ys, y);
-    if (d) s.push(`<path d="${d}" fill="none" ${stroke(theme[k])} data-role="${k}"/>`);
-    // a line in the legend only when one is drawn: two points or more
-    if (d.includes("L")) drawn.add(k);
+    const pieces = bandPieces(xs, ys, y, plot.y0, plot.y1);
+    // drawn, and so in the legend, only when what is left inside spans 12 px or more across (DD 1746)
+    if (pieces.reduce((w, p) => w + p.at(-1)![0] - p[0]![0], 0) < LINE_MIN) continue;
+    const d = pieces.map((p) => p.map(([px, py], j) => `${j ? "L" : "M"}${f1(px)},${f1(py)}`).join("")).join("");
+    s.push(`<path d="${d}" fill="none" ${stroke(theme[k])} data-role="${k}"/>`);
+    drawn.add(k);
   }
 
   // candles
@@ -638,5 +681,6 @@ function drawChart(input: LevelChartInput, theme: ChartTheme, layout: ChartLayou
   }
 
   s.push("</svg>");
-  return { chart: { svg: s.join(""), width: W, height: H, issues, plot, bars: show.map((b, i) => ({ x: xs[i]!, t: b.t })), range: { lo, hi }, legend }, fits };
+  const lines = LEGEND_LINES.map(([k]) => k).filter((k) => drawn.has(k));
+  return { chart: { svg: s.join(""), width: W, height: H, issues, plot, bars: show.map((b, i) => ({ x: xs[i]!, t: b.t })), range: { lo, hi }, legend, lines }, fits };
 }

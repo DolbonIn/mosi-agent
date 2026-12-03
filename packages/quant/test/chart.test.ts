@@ -1,6 +1,7 @@
 /** The level chart (D10, DD 1935 §4 + DD 1949): geometry read back from the SVG string. Synthetic bars only. */
 import { describe, expect, test } from "bun:test";
 import { APP_THEME, DECK_ADVANCE, DECK_CHART, DECK_THEME, FULL_VIEW, LABEL_PRIORITY, LEGEND, PHONE_CARD, advanceEm, labelEm, levelChart, niceTicks, stack, type ChartLevel } from "../src/chart";
+import { sma } from "../src/indicators";
 import type { Bar } from "../src/types";
 import { addDays } from "./fixtures";
 
@@ -454,7 +455,7 @@ describe("the deck's legend (DD 1455)", () => {
     expect(words(d.svg).map((w) => w.text)).toEqual(["20일", "50일", "VWAP", "매물대"]);
   });
 
-  test("no 매물대 when no volume node falls in the plot: the busy days long before, at prices the last 60 never reach", () => {
+  test("no 매물대 when no volume node falls in the plot: the busy days long before, at prices the last 60 never reach; nor 200일, its line all above the plot (DD 1737), nor VWAP, inside it for less than 12 px (DD 1746)", () => {
     const fell = B.map((b, i) => {
       const p = i < 200 ? 90 + 10 * Math.sin(i / 3) : 50 + Math.sin(i);
       return { ...b, o: p, c: p + 0.2, h: p + 0.6, l: p - 0.6, v: i < 200 ? 1000 : 10 };
@@ -462,12 +463,15 @@ describe("the deck's legend (DD 1455)", () => {
     const lv: ChartLevel[] = [{ kind: "stop", price: 47 }];
     const d = levelChart({ bars: fell, levels: lv, summary: "x", ...CAP }, DECK_THEME, DECK_CHART, { note: SHORT });
     expect(d.svg).not.toContain('data-role="profile"');
-    expect(words(d.svg).map((w) => w.text)).toEqual(["20일", "50일", "200일", "VWAP"]);
+    expect(d.svg).not.toContain('data-role="ma200"');
+    expect(d.svg).not.toContain('data-role="vwap"');
+    expect(words(d.svg).map((w) => w.text)).toEqual(["20일", "50일"]);
+    expect(d.lines).toEqual(["ma20", "ma50"]);
   });
 
-  test("a line of one point draws nothing, so it is not in the legend: 200 bars give the 200-day average one", () => {
+  test("a line of one point is not drawn, so it is not in the legend: 200 bars give the 200-day average one", () => {
     const d = deck(SHORT, B.slice(-200));
-    expect(d.svg).toMatch(/<path d="M[-0-9.]+,[-0-9.]+" [^>]*data-role="ma200"/);
+    expect(d.svg).not.toContain('data-role="ma200"');
     expect(words(d.svg).map((w) => w.text)).toEqual(["20일", "50일", "VWAP", "매물대"]);
   });
 
@@ -505,5 +509,161 @@ describe("the deck's legend (DD 1455)", () => {
     for (const [text, px] of [...captions, ...legend, ...notes]) expect(advanceEm(text, DECK_ADVANCE) * 15).toBeGreaterThanOrEqual(px);
     // close enough that the gap after a caption stays near its 24 px: at most 16 px more for these
     for (const [text, px] of captions) expect(advanceEm(text, DECK_ADVANCE) * 15).toBeLessThanOrEqual(px + 16);
+  });
+});
+
+describe("the averages and the VWAP stay inside the plot box (DD 1737: cut at its top and bottom, the range not widened)", () => {
+  /** a line's path data as pieces (one per M), each a list of [x, y]; null when the line has no path */
+  const pieces = (svg: string, k: string) => {
+    const m = svg.match(new RegExp(`<path d="([^"]+)"[^>]*data-role="${k}"`));
+    return m ? m[1]!.split("M").filter(Boolean).map((p) => p.split("L").map((xy) => xy.split(",").map(Number) as [number, number])) : null;
+  };
+  const centres = (c: { bars: readonly { x: number }[] }) => c.bars.map((b) => Math.round(b.x * 10) / 10);
+  /** 260 weekday-ish bars around `base`, the wave screens-chat's level-chart fixtures draw (synthetic) */
+  const wave = (n: number, base: number, amp: number): Bar[] =>
+    Array.from({ length: n }, (_, k) => {
+      const c = base + amp * Math.sin(k / 9) + amp * 0.35 * Math.sin(k / 2.7) + (amp / 200) * k;
+      const r = (x: number) => Math.round(x * 100) / 100;
+      return { t: addDays("2025-11-03", Math.floor(k * 1.4)), o: r(c - amp * 0.05), h: r(c + amp * 0.12), l: r(c - amp * 0.15), c: r(c), v: 1_000_000 + 1000 * k };
+    });
+  /** closes given per day, the candle 0.1 either side (synthetic) */
+  const closes = (cs: readonly number[]): Bar[] => cs.map((c, k) => ({ t: addDays("2025-11-03", Math.floor(k * 1.4)), o: c, h: c + 0.1, l: c - 0.1, c, v: 100 }));
+  const WON = wave(260, 189_400, 11_000);
+  const WON_LV: ChartLevel[] = [
+    { kind: "stop", price: 168_000 },
+    { kind: "invalidate", price: 160_000 },
+    { kind: "target1", price: 212_000 },
+    { kind: "buyZone", price: 182_000, hi: 186_500 },
+    { kind: "resistance", price: 201_500 },
+  ];
+
+  test("a 30-day won card 256 wide (DD 1737's 320 × 1.3 picture): the 200-day average, under every candle, is not drawn; the 20-day line comes in at the box's bottom edge between two days", () => {
+    const c = levelChart({ bars: WON, levels: WON_LV, summary: "x", digits: 0, currency: "KRW" }, APP_THEME, { ...PHONE_CARD, width: 256, days: 30 });
+    expect(c.bars.length).toBe(30);
+    // the 200-day average reaches back before the 30 days shown: lower than every low drawn
+    const lows = Math.min(...WON.slice(-30).map((b) => b.l));
+    expect(sma(WON.map((b) => b.c), 200).slice(-30).every((v) => v != null && v < lows)).toBe(true);
+    expect(pieces(c.svg, "ma200")).toBeNull();
+    expect(c.lines).toEqual(["ma20", "ma50", "vwap"]);
+    for (const k of ["ma20", "ma50", "vwap"]) {
+      const ps = pieces(c.svg, k)!;
+      expect(ps.length).toBe(1);
+      for (const [, y] of ps.flat()) {
+        expect(y).toBeGreaterThanOrEqual(c.plot.y0);
+        expect(y).toBeLessThanOrEqual(c.plot.y1);
+      }
+    }
+    const [first, ...rest] = pieces(c.svg, "ma20")![0]!;
+    const xs = centres(c);
+    expect(first![1]).toBe(Math.round(c.plot.y1 * 10) / 10);
+    const k = xs.findIndex((x) => x > first![0]);
+    expect(k).toBeGreaterThan(0);
+    expect(first![0]).toBeGreaterThan(xs[k - 1]!);
+    // after it, a point at each day's centre to the last day
+    expect(rest.map(([x]) => x)).toEqual(xs.slice(k));
+    // the 50-day line and the VWAP were inside all along: a point at every day's centre
+    expect(pieces(c.svg, "ma50")![0]!.map(([x]) => x)).toEqual(xs);
+  });
+
+  test("a line out for one day: two pieces, the first ending on the top edge and the second starting on it, never a chord across the gap; flat lines inside are one piece through every day", () => {
+    // closes of 100 throughout, but days 30 and 31 are 40 and 160: the 200-day average is 100 except on day 230 (the 40
+    // has left its window, the 160 not yet), 100.3, over the plot's top (100.1 + 5 %)
+    const bars = closes(Array.from({ length: 260 }, (_, k) => (k === 30 ? 40 : k === 31 ? 160 : 100)));
+    const c = levelChart({ bars, levels: [], summary: "x" }, APP_THEME, PHONE_CARD);
+    const avg = sma(bars.map((b) => b.c), 200).slice(-60);
+    expect(avg.filter((v) => v! > 100.11).length).toBe(1);
+    const ps = pieces(c.svg, "ma200")!;
+    expect(ps.length).toBe(2);
+    const top = Math.round(c.plot.y0 * 10) / 10;
+    expect(ps[0]!.at(-1)![1]).toBe(top);
+    expect(ps[1]![0]![1]).toBe(top);
+    const xs = centres(c);
+    expect(ps[0]!.slice(0, -1).map(([x]) => x)).toEqual(xs.slice(0, 30));
+    expect(ps[1]!.slice(1).map(([x]) => x)).toEqual(xs.slice(31));
+    for (const k of ["ma20", "ma50", "vwap"]) {
+      const flat = pieces(c.svg, k)!;
+      expect(flat.length).toBe(1);
+      expect(flat[0]!.map(([x]) => x)).toEqual(xs);
+      expect(new Set(flat[0]!.map(([, y]) => y)).size).toBe(1);
+    }
+  });
+
+  for (const [where, ends, between, flat] of [
+    ["above", 50, 100, 85],
+    ["below", 100, 50, 65],
+  ] as const)
+    test(`a flat line ${where} the range is not drawn either: the 200-day average stays at ${flat} over candles at ${ends}`, () => {
+      // days 0–59 and 200–259 close at `ends`, the days between at `between`: each day the average takes in one `ends`
+      // and lets one go, so it does not move
+      const bars = closes(Array.from({ length: 260 }, (_, k) => (k < 60 || k >= 200 ? ends : between)));
+      const c = levelChart({ bars, levels: [], summary: "x" }, APP_THEME, PHONE_CARD);
+      expect(new Set(sma(bars.map((b) => b.c), 200).slice(-60))).toEqual(new Set([flat]));
+      expect(pieces(c.svg, "ma200")).toBeNull();
+      for (const k of ["ma20", "ma50", "vwap"])
+        for (const [, y] of (pieces(c.svg, k) ?? []).flat()) {
+          expect(y).toBeGreaterThanOrEqual(c.plot.y0);
+          expect(y).toBeLessThanOrEqual(c.plot.y1);
+        }
+    });
+
+  for (const [where, old, mid] of [
+    ["under the candles, falling", 150, 10],
+    ["over the candles, rising", 50, 190],
+  ] as const)
+    test(`a line outside the box moving away from it is not drawn: the 200-day average ${where} as the old ${old}s leave its window`, () => {
+      // days 0–59 close at `old`, 60–199 at `mid`, the 60 days shown at 100
+      const bars = closes(Array.from({ length: 260 }, (_, k) => (k < 60 ? old : k < 200 ? mid : 100)));
+      const c = levelChart({ bars, levels: [], summary: "x" }, APP_THEME, PHONE_CARD);
+      const avg = sma(bars.map((b) => b.c), 200).slice(-60) as number[];
+      const away = old > 100 ? avg.every((v, i) => v < 99.9 && (i === 0 || v < avg[i - 1]!)) : avg.every((v, i) => v > 100.1 && (i === 0 || v > avg[i - 1]!));
+      expect(away).toBe(true);
+      expect(pieces(c.svg, "ma200")).toBeNull();
+    });
+
+  test("inside the box nothing changes: the phone card's four lines are one piece each through all 60 days' centres", () => {
+    const c = levelChart({ bars: B, levels: LV, summary: "x" }, APP_THEME, PHONE_CARD);
+    expect(c.lines).toEqual(["ma20", "ma50", "ma200", "vwap"]);
+    for (const k of ["ma20", "ma50", "ma200", "vwap"]) {
+      const ps = pieces(c.svg, k)!;
+      expect(ps.length).toBe(1);
+      expect(ps[0]!.map(([x]) => x)).toEqual(centres(c));
+    }
+  });
+
+  test("12 px across or more is drawn and named, less is neither (DD 1746): the 200-day average on the last four days, at widths whose three slots fall either side of 12", () => {
+    // 203 bars: the 200-day average has a value on the last four of the 60 days shown, so it spans three slots
+    const bars = B.slice(-203);
+    const spans: number[] = [];
+    for (let width = 360; width <= 384; width++) {
+      const c = levelChart({ bars, levels: LV, summary: "x" }, APP_THEME, { ...PHONE_CARD, width });
+      const xs = c.bars.map((b) => b.x);
+      const span = xs[59]! - xs[56]!;
+      spans.push(span);
+      const ps = pieces(c.svg, "ma200");
+      expect(c.lines.includes("ma200")).toBe(span >= 12);
+      expect(ps !== null).toBe(span >= 12);
+      if (ps) expect(ps.length).toBe(1);
+    }
+    // the sweep crosses the line closely on both sides
+    expect(spans.some((s) => s >= 11.5 && s < 12)).toBe(true);
+    expect(spans.some((s) => s >= 12 && s < 12.5)).toBe(true);
+  });
+
+  test("the pieces are added up: two dips of about 8 px each draw the line and name it, in the deck's legend too", () => {
+    // closes of 100, one old day at 160 keeps the 200-day average at 100.3, over the plot (100.1 + 5 %); two pairs of
+    // old days (160 then 40) pull it to 100 for one day each, days 220 and 240
+    const cs = Array.from({ length: 260 }, (_, k) => (k === 100 || k === 20 || k === 40 ? 160 : k === 21 || k === 41 ? 40 : 100));
+    const bars = closes(cs);
+    const avg = sma(cs, 200).slice(-60) as number[];
+    expect(avg.filter((v) => v < 100.11).length).toBe(2);
+    const cap = { unit: "단위 달러", asOf: "11월 26일 종가", source: "토스증권 · 합성" };
+    const d = levelChart({ bars, levels: [], summary: "x", ...cap }, DECK_THEME, { ...DECK_CHART, width: 760 }, { note: "합성" });
+    const ps = pieces(d.svg, "ma200")!;
+    expect(ps.length).toBe(2);
+    const widths = ps.map((p) => p.at(-1)![0] - p[0]![0]);
+    for (const w of widths) expect(w).toBeLessThan(12);
+    expect(widths[0]! + widths[1]!).toBeGreaterThanOrEqual(12);
+    expect(d.lines).toContain("ma200");
+    expect(d.svg.match(/<g data-role="legend".*?<\/g>/)![0]).toContain(">200일</text>");
   });
 });

@@ -1,6 +1,6 @@
 import { motion } from "framer-motion";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { APP_THEME, FULL_VIEW, type ChartLayout, type Stroke } from "@pickle/quant";
+import { APP_THEME, FULL_VIEW, type ChartLayout, type LineKey, type Stroke } from "@pickle/quant";
 import { SPRING } from "../motion/springs";
 import { useTierValue } from "../motion/tier";
 import { chartHeight, drawChart, drawnKey, drawnOf, nearestBar, readings, type ChartDrawn, type ChartInput } from "./investChartFit";
@@ -11,8 +11,9 @@ import "./InvestChart.css";
  * levelChart drawn as inline SVG at the width this part measures (never scaled), its type at 13 × the person's text
  * size, the days shown fitted to the plot (3 px a bar, 30–60). The SVG's colours are the theme's CSS variables, so a
  * theme change needs no redraw. The legend (short line samples and words) sits above the SVG, outside it, with the
- * days actually shown at its end (일봉 40일: the words say what the picture shows; DD 0914 D5). A card whose header
- * says the days passes `days={false}` and reads them from `onDrawn`.
+ * days actually shown at its end (일봉 40일: the words say what the picture shows; DD 0914 D5). It names only the lines
+ * quant drew (DD 1746: a line cut away by the plot's range, DD 1737, is not named), in their order. A card whose header
+ * says the days passes `days={false}` and reads them from `onDrawn`; with no line drawn there it draws no legend row.
  *
  * `onDrawn` (screens-chat 1055): what was drawn — the days and quant's issues (the levels whose line or price the picture
  * could not show), or null once the width is known and the input cannot be drawn. It is told in a layout effect, before
@@ -92,7 +93,7 @@ export function InvestChart({
   const r = hair.i !== null ? reads[hair.i] : undefined;
   return (
     <figure className={`ivc${className ? ` ${className}` : ""}`}>
-      {!failed && <Legend days={showDays ? days : null} />}
+      {!failed && <Legend lines={drawn?.chart.lines ?? []} days={showDays ? days : null} />}
       <div
         ref={box}
         className={`ivc-plot${crosshair ? " has-crosshair" : ""}`}
@@ -110,17 +111,20 @@ export function InvestChart({
 }
 
 /** the four lines' samples and words (DD 1935 §2-5: 20일 · 50일 · 200일 · VWAP), drawn with the chart's own strokes */
-const KEYS: { word: string; stroke: Stroke }[] = [
-  { word: "20일", stroke: APP_THEME.ma20 },
-  { word: "50일", stroke: APP_THEME.ma50 },
-  { word: "200일", stroke: APP_THEME.ma200 },
-  { word: "VWAP", stroke: APP_THEME.vwap },
+const KEYS: { key: LineKey; word: string; stroke: Stroke }[] = [
+  { key: "ma20", word: "20일", stroke: APP_THEME.ma20 },
+  { key: "ma50", word: "50일", stroke: APP_THEME.ma50 },
+  { key: "ma200", word: "200일", stroke: APP_THEME.ma200 },
+  { key: "vwap", word: "VWAP", stroke: APP_THEME.vwap },
 ];
 
-function Legend({ days }: { days: number | null }) {
+/** the samples and words of the lines drawn (`lines`, quant's), in KEYS' order, then the days; nothing when both are empty */
+export function Legend({ lines, days }: { lines: readonly LineKey[]; days: number | null }) {
+  const keys = KEYS.filter((k) => lines.includes(k.key));
+  if (!keys.length && days === null) return null;
   return (
     <div className="ivc-legend" aria-hidden="true">
-      {KEYS.map((k) => (
+      {keys.map((k) => (
         <span key={k.word} className="ivc-key">
           <svg className="ivc-sample" width="16" height="6" viewBox="0 0 16 6">
             <line x1="1" x2="15" y1="3" y2="3" stroke={k.stroke.color} strokeWidth={k.stroke.width} strokeDasharray={k.stroke.dash} strokeLinecap={k.stroke.round ? "round" : undefined} />
