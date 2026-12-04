@@ -1,13 +1,13 @@
 import type { AvatarSpec, PasswordResetStartResponse } from "@pickle/protocol";
 import { motion } from "framer-motion";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { login, resetStart, resetVerify, signup } from "../../../api/auth";
+import { authBlocked, login, resetStart, resetVerify, signup } from "../../../api/auth";
 import type { ApiError } from "../../../api/client";
 import * as ep from "../../../api/endpoints";
 import { applyAgent, bootstrap, sessionStore, useSession } from "../../../api/store";
 import { ContentSwap } from "../../../motion/ContentSwap";
 import { EXIT, t } from "../../../motion/springs";
-import { useTierValue } from "../../../motion/tier";
+import { getTier, useTierValue } from "../../../motion/tier";
 import { AgentBlobLazy } from "../../../ui/AgentBlobLazy";
 import { Button } from "../../../ui/Button";
 import { Chip } from "../../../ui/Chip";
@@ -245,8 +245,11 @@ function SignupSheet({
     const errs: FieldErrors = {};
     if (!HANDLE_RE.test(handle)) errs.handle = "아이디는 영문 소문자와 숫자, 밑줄(_)로 3~20자여야 해요";
     if (password.length < 8) errs.password = "비밀번호는 8자 이상이어야 해요";
-    setErrors(errs);
-    if (!Object.keys(errs).length) setStep(2);
+    // the fields first, then the address: where this page cannot sign in, step 1 says so instead of leading on to a
+    // step 2 that would fail (DD 1758, 1938-b)
+    const blocked = Object.keys(errs).length ? null : authBlocked("signup");
+    setErrors(blocked ? { form: blocked } : errs);
+    if (!Object.keys(errs).length && !blocked) setStep(2);
   };
 
   const create = async () => {
@@ -634,9 +637,28 @@ function LoginSheet({
 /** the reset sheet's first line: says how the code arrives (the server's channel for the verified phone) */
 const RESET_LEAD = "인증한 전화번호로 전화를 걸어 인증번호를 불러 드려요. 확인하면 새 비밀번호를 만들 수 있어요.";
 
+/** the sheet body's fades at its ends: 12 px each, over what is still above or below (Sheet.css `.sheet-body` mask) */
+const BODY_FADE = 12;
+
+/**
+ * The form's error line. It sits at the end of the form, so in a sheet of fixed height at a large text size it can open
+ * under the body's end, out of sight. When it appears, the sheet body alone (not the page: iOS may be showing the
+ * keyboard) scrolls down just far enough that the line's end clears the bottom fade; a line already in view does not
+ * move it. Smoothly, or at once when motion is reduced (MF 1952, screens-chat 1953). Whole pixels up, as WebKit drops a
+ * scroll position's fraction. Every attempt clears the form's errors before it starts, so each new error is a new line
+ * (mounted again), and this runs once per line.
+ */
 function FormError({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const line = ref.current;
+    const body = line?.closest<HTMLElement>(".sheet-body");
+    if (!line || !body) return;
+    const down = line.getBoundingClientRect().bottom + BODY_FADE - body.getBoundingClientRect().bottom;
+    if (down > 0) body.scrollTo({ top: Math.ceil(body.scrollTop + down), behavior: getTier().reduceMotion ? "auto" : "smooth" });
+  }, []);
   return (
-    <p className="onb-form-error" role="alert">
+    <p ref={ref} className="onb-form-error" role="alert">
       <Icon name="exclamation" size={15} weight="medium" />
       {text}
     </p>
