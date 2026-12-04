@@ -133,6 +133,10 @@ describe("(a) when: the morning after a US session, an hour before the US open (
     // the failed card's sentence (nothing to retry from: the chat makes a new one) and a model note without Hangul
     expect(SCHEDULED_FAIL).toBe("이번 정기 심층판은 만들지 못했어요. 채팅에서 말해 주면 새로 만들어요.");
     expect([SCHEDULED_NOTE, SCHEDULED_FIX, SCHEDULED_SAME].filter((x) => /[가-힣]/.test(x))).toEqual([]);
+    // team-lead 1646 1 (real-5: told to drop its 14, the model sent the deck back unchanged three times): the fix line lets
+    // a slide a fail drops go, in English (DD 1643)
+    expect(SCHEDULED_FIX).toContain("every slide in place, except a slide a fail tells you to drop: leave that slide out and keep the rest in order. The deck keeps hero first and only once, disclaimer last with playbook false, 24 to 30 slides, any slide you add before the disclaimer and none a second copy of a drawn slide.");
+    expect(SCHEDULED_FIX).not.toContain("every slide in place:");
     expect(SCHEDULED_SAME).toBe("Your answer was the draft unchanged. Change each place the fails name, and only those.");
     // a draft's key: the same deck whatever its keys' order, another value another key
     expect(draftKey({ b: [{ y: 1, x: 2 }], a: "가" })).toBe(draftKey({ a: "가", b: [{ x: 2, y: 1 }] }));

@@ -540,6 +540,46 @@ export function presentCaptures(s: Slide, data: DeckData): { assetId: string; ca
 }
 
 /**
+ * team-lead 1646 2 (real-5's 14, DD 1643): the deck rules a dropped slide can break, one key each — numbers3 or
+ * stat-cards in the first three, each run of three of a kind (appendix aside), eight kinds, a quarter a kind, appendix and
+ * sources together, a slide in every section, the sections' first runs in the order of sections (DD 1736: a dropped
+ * slide that was its section's first run moves the section behind a later one), no talk slide in the first three. A slide
+ * is said to drop only when the deck without it has no key the deck with it has not
+ */
+export function deckShapeKeys(slides: readonly (Slide | null | undefined)[], sections: readonly unknown[]): Set<string> {
+  const keys = new Set<string>();
+  const N = slides.length;
+  const first3 = slides.slice(0, 3).map((s) => s?.kind);
+  if (!first3.includes("numbers3") && !first3.includes("stat-cards")) keys.add("first3");
+  if (first3.includes("talk")) keys.add("talk");
+  const runs = new Map<string, number>();
+  for (let i = 0; i < N; ) {
+    const k = slides[i]?.kind;
+    let j = i;
+    while (j + 1 < N && slides[j + 1]?.kind === k) j++;
+    if (typeof k === "string" && k !== "appendix" && j - i + 1 >= 3) {
+      runs.set(k, (runs.get(k) ?? 0) + 1);
+      keys.add(`run ${k} ${runs.get(k)}`);
+    }
+    i = j + 1;
+  }
+  const byKind = new Map<string, number>();
+  for (const s of slides) if (s?.kind) byKind.set(s.kind, (byKind.get(s.kind) ?? 0) + 1);
+  if (byKind.size < 8) keys.add("kinds");
+  for (const [k, c] of byKind) if (c / N > 0.25) keys.add(`quarter ${k}`);
+  if (((byKind.get("appendix") ?? 0) + (byKind.get("sources") ?? 0)) / N > 0.25) keys.add("back");
+  for (const x of sections) if (!slides.some((s) => s && s.kind !== "hero" && s.kind !== "disclaimer" && (s as { section?: unknown }).section === x)) keys.add(`section ${String(x)}`);
+  const order: string[] = [];
+  for (const s of slides) {
+    const x = (s as { section?: unknown } | null | undefined)?.section;
+    if (!s || s.kind === "hero" || s.kind === "disclaimer" || !sections.includes(x) || order.includes(String(x))) continue;
+    order.push(String(x));
+  }
+  if (order.some((x, k) => k > 0 && sections.indexOf(x) < sections.indexOf(order[k - 1]!))) keys.add("order");
+  return keys;
+}
+
+/**
  * `board`: the edition the head draws at its right (deck-4a: DECK4A_DRAWN), whose room the tab row leaves (MF 1938 3)
  */
 export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: readonly string[]; board?: string; kinds?: readonly string[] } = {}): DeckFail[] {
@@ -732,7 +772,8 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
   // a table or an appendix every row of which names only what drawn slides show (real-3's 22: {worse_met}, {severe_met},
   // {recover_met}), and stat-cards or numbers3 every card or item of which is one (team-lead 1031 2, real-4's 3: the met
   // counts, then the core counts, then the met counts again): the slides drawing it; the first ones, as many as the deck
-  // has above DECK_MIN, are to be dropped
+  // has above DECK_MIN and each only when the deck without it (and the ones before it) keeps the deck's rules (team-lead
+  // 1646 2), are to be dropped
   const allSaid = slides.map((s): number[] | null => {
     if (s && (s.kind === "stat-cards" || s.kind === "numbers3")) {
       const list = (s.kind === "stat-cards" ? s.cards : s.items) as readonly ({ ref?: unknown } | null)[] | undefined;
@@ -751,7 +792,14 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
     }
     return [...by].sort((a, b) => a - b);
   });
-  const dropIdx = new Set(allSaid.flatMap((b, i) => (b ? [i] : [])).slice(0, Math.max(0, N - DECK_MIN)));
+  const dropIdx = new Set<number>();
+  const kept = deckShapeKeys(slides, spec.sections);
+  for (const [i, b] of allSaid.entries()) {
+    if (!b) continue;
+    const rest = slides.filter((_, j) => j !== i && !dropIdx.has(j));
+    if (rest.length < DECK_MIN) break;
+    if ([...deckShapeKeys(rest, spec.sections)].every((k) => kept.has(k))) dropIdx.add(i);
+  }
   /** the one fail of a slide allSaid names: `rows: 모든 행이 …`, `cards: 모든 카드가 …`, `items: 모든 항목이 …` */
   const saidWhole = (idx: number, field: string, all: string): string =>
     `${field}: 모든 ${all} ${allSaid[idx]!.join("·")}장 그림에 이미 있는 값이에요. ${dropIdx.has(idx) ? `이 장을 빼요(빼도 ${DECK_MIN}장 이상이에요)` : "이 장을 그림에 없는 값을 쓰는 장으로 바꿔요"}`;

@@ -169,10 +169,11 @@ export const DECK_RELAY_NOTE = "Say data.sentence as given, once, and stop: offe
 export const DECK_STARTED_NOTE = "Say data.sentence as given, once. The card shows the deck as it is made: do not describe its slides or its numbers.";
 /**
  * the turn's first and second deck_invalid: the fails to fix and the tries left (team-lead 1309: the third draft is the
- * last; 1609: real-4 stopped after two and promised a try it never made) and what to say if the turn ends with no deck
+ * last; 1609: real-4 stopped after two and promised a try it never made) and what to say if the turn ends with no deck;
+ * team-lead 1646 1: a slide a fail drops goes (real-5 kept its 14 under "every slide in place")
  */
 export const deckFixNote = (left: 1 | 2): string =>
-  `Fix exactly what fails names (slide is 1-based) and send the whole deck again, every slide in place: hero first and only once, disclaimer last with playbook false, ${DECK_MIN} to ${DECK_MAX} slides, any slide you add before the disclaimer and none a second copy of a drawn slide. ${left === 2 ? "Two tries are" : "One try is"} left in this turn: send the fixed deck now, before any reply to the person; a deck that fails a third time is not made. Tell the person nothing about the fails. If the turn ends with no deck made, say ifNotMade as given, once, and nothing more: no apology, no promise.`;
+  `Fix exactly what fails names (slide is 1-based) and send the whole deck again, every slide in place, except a slide a fail tells you to drop: leave that slide out and keep the rest in order. The deck keeps hero first and only once, disclaimer last with playbook false, ${DECK_MIN} to ${DECK_MAX} slides, any slide you add before the disclaimer and none a second copy of a drawn slide. ${left === 2 ? "Two tries are" : "One try is"} left in this turn: send the fixed deck now, before any reply to the person; a deck that fails a third time is not made. Tell the person nothing about the fails. If the turn ends with no deck made, say ifNotMade as given, once, and nothing more: no apology, no promise.`;
 
 /** the tool's chip line for a refusal or a fix (the person sees chips) */
 const DECK_FIX_SUMMARY = "심층판 초안을 고치고 있어요";

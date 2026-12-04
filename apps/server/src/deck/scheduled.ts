@@ -52,8 +52,11 @@ export const SCHEDULED_FAIL = "이번 정기 심층판은 만들지 못했어요
 
 /** the model's instructions: the tool's second call, answered as JSON (the menu's own note is in the user message) */
 export const SCHEDULED_NOTE = `You write the person's scheduled deep-dive deck, a PDF of ${DECK_MIN} to ${DECK_MAX} slides, from the menu in the user message, with no one to ask: the server makes the deck from your answer alone. Answer with one JSON object and nothing else, no code fence and no words around it: {"sections": [...], "summary": [...], "slides": [...]}, the fields the schema below gives, each slide with the fields the menu's shapes give for its kind. Follow the menu's note; where it says to call invest_report again, this answer is that call, and it tells the person nothing. edition is the head's words at the right of the tab row.`;
-/** the fix call's line, beside the draft and its fails */
-export const SCHEDULED_FIX = `Your draft (draft) failed the server's checks (fails; slide is 1-based). Fix exactly what each names and send the whole deck again as one JSON object, every slide in place: hero first and only once, disclaimer last with playbook false, ${DECK_MIN} to ${DECK_MAX} slides, any slide you add before the disclaimer and none a second copy of a drawn slide.`;
+/**
+ * the fix call's line, beside the draft and its fails; team-lead 1646 1 (real-5: told to drop its 14, the model sent the
+ * deck back unchanged three times under "every slide in place"): a slide a fail drops goes, in English only (DD 1643)
+ */
+export const SCHEDULED_FIX = `Your draft (draft) failed the server's checks (fails; slide is 1-based). Fix exactly what each names and send the whole deck again as one JSON object, every slide in place, except a slide a fail tells you to drop: leave that slide out and keep the rest in order. The deck keeps hero first and only once, disclaimer last with playbook false, ${DECK_MIN} to ${DECK_MAX} slides, any slide you add before the disclaimer and none a second copy of a drawn slide.`;
 
 /** the next fix's first line when the answer was the draft it was sent (DD 1944's words) */
 export const SCHEDULED_SAME = "Your answer was the draft unchanged. Change each place the fails name, and only those.";

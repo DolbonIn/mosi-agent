@@ -433,7 +433,9 @@ describe("the notes the model reads (real-1, 11-30: 17 slides, digits for a stag
     expect(DECK_MENU_NOTE).toContain("No person's name anywhere in the deck.");
     expect(DECK_MENU_NOTE).not.toContain("No digit in anything");
     for (const n of [deckFixNote(2), deckFixNote(1)]) {
-      expect(n).toContain(`every slide in place: hero first and only once, disclaimer last with playbook false, ${count}, any slide you add before the disclaimer and none a second copy of a drawn slide.`);
+      // team-lead 1646 1 (real-5 kept its 14, told to drop it, under "every slide in place"): a slide a fail drops goes
+      expect(n).toContain(`every slide in place, except a slide a fail tells you to drop: leave that slide out and keep the rest in order. The deck keeps hero first and only once, disclaimer last with playbook false, ${count}, any slide you add before the disclaimer and none a second copy of a drawn slide.`);
+      expect(n).not.toContain("every slide in place:");
       expect(n).not.toContain("last check");
       // team-lead 1609: the tries left and the deck sent before any reply; with no deck, the server's sentence and no promise
       expect(n).toContain("left in this turn: send the fixed deck now, before any reply to the person; a deck that fails a third time is not made.");

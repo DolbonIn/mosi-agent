@@ -9,7 +9,7 @@ import { nextLineHtml, renderSlide, ruleHtml, tieBounds, valuePieces, vizIssues 
 import { GRID_BASIS } from "../src/deck/data";
 import { JOSA, josa, narrowDots, particleAt, unknownText } from "../src/deck/text";
 import type { TableSlide } from "../src/deck/types";
-import { CAPTURE_SRC, DECK_RULES, noteNames, ruleCounts } from "../src/deck/validate";
+import { CAPTURE_SRC, DECK_RULES, deckShapeKeys, noteNames, ruleCounts } from "../src/deck/validate";
 import { CONDITION_TEXT, conditionFigureText, escapeHead, gaugesOf, nextLines, recoveryHead, stageChanges, type Assessed, type InputKey, type Missing } from "../src/invest/stages";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -1632,6 +1632,76 @@ describe("deck-3c-3b: what a table's rows may hold, and a note said once (DD 220
     // a table with no rows is the rows check's (schema), no said fail
     (spec.slides[at[0]! - 1] as TableSlide).rows = [];
     expect(validateDeck(spec, data).filter((f) => f.rule === "B2-said" && f.n === at[0]).length).toBe(0);
+  });
+
+  test("the deck rules a dropped slide can break, one key each (team-lead 1646 2, DD 1643)", () => {
+    const keys = (kinds: readonly string[], sections = ["a"], secs: Record<number, string> = {}) =>
+      [...deckShapeKeys(kinds.map((kind, i) => ({ kind, section: secs[i] ?? "a" })) as unknown as Slide[], sections)].sort();
+    const B = "hero numbers3 signal-board table grid11 gauges table risks if-then scenarios table level-chart table risks if-then line-threshold table stat-cards appendix if-then appendix scenarios sources disclaimer".split(" ");
+    const w = (d: readonly string[], at: Record<number, string>) => d.map((x, j) => at[j] ?? x);
+    expect([B.length, keys(B)]).toEqual([24, []]);
+    // numbers3 or stat-cards in the first three; no talk slide there
+    expect(keys(w(B, { 1: "table" }))).toEqual(["first3"]);
+    expect(keys(w(B, { 1: "stat-cards" }))).toEqual([]);
+    expect(keys(w(B, { 2: "talk" }))).toEqual(["talk"]);
+    expect(keys(w(B, { 3: "talk" }))).toEqual([]);
+    // a key each run of three or more of a kind, counted by kind; appendix aside
+    expect(keys(w(B, { 8: "risks", 9: "risks" }))).toEqual(["run risks 1"]);
+    expect(keys(w(B, { 8: "risks", 9: "risks", 14: "risks", 15: "risks" }))).toEqual(["run risks 1", "run risks 2"]);
+    expect(keys(w(B, { 19: "appendix" }))).toEqual([]);
+    // eight kinds
+    const K7 = ["hero", ...Array.from({ length: 22 }, (_, i) => ["numbers3", "table", "grid11", "risks", "appendix"][i % 5]!), "disclaimer"];
+    expect([K7.length, new Set(K7).size, keys(K7)]).toEqual([24, 7, ["kinds"]]);
+    expect(keys(w(K7, { 2: "sources" }))).toEqual([]);
+    // a quarter a kind: six tables of 24 keep it, of 23 (a slide gone) do not
+    const T6 = w(B, { 9: "table" });
+    expect(keys(T6)).toEqual([]);
+    expect(keys(T6.filter((_, i) => i !== 15))).toEqual(["quarter table"]);
+    // appendix and sources together
+    expect(keys(w(B, { 5: "appendix", 9: "appendix", 15: "appendix", 21: "appendix" }))).toEqual(["back"]);
+    // a slide in every section; hero and disclaimer light none
+    expect(keys(B, ["a", "b"])).toEqual(["section b"]);
+    expect(keys(B, ["a", "b"], { 5: "b" })).toEqual([]);
+    expect(keys(B, ["a", "b"], { 0: "b", 23: "b" })).toEqual(["section b"]);
+    // the sections' first runs in the order of sections (DD 1736); hero and disclaimer light none
+    expect(keys(B, ["a", "b"], { 1: "b" })).toEqual(["order"]);
+    expect(keys(B, ["a", "b"], { 0: "b", 5: "b" })).toEqual([]);
+  });
+
+  test("a slide is said to drop only when the deck without it, and without the ones said before it, keeps the deck's rules; else it is to be replaced (team-lead 1646 2, real-5's 14)", () => {
+    const allCore = (t: TableSlide) => (t.rows = [Object.fromEntries((t.columns ?? []).map((c) => [c.key, "{core_risk}"]))]);
+    const said = (spec: DeckSpec) => validateDeck(spec, deckFixture("a").data).filter((f) => f.rule === "B2-said").map((f) => `${f.n} ${f.what}`);
+    const drop = "이 장을 빼요(빼도 24장 이상이에요)";
+    const swap = "이 장을 그림에 없는 값을 쓰는 장으로 바꿔요";
+    // 레벨 holds 19 and 20, both every row a drawn slide's: 19 goes, and 20 without 19 would empty 레벨
+    const a = deckFixture("a").spec;
+    const grid = a.slides.findIndex((x) => x.kind === "grid11") + 1;
+    (a.slides[17] as { section?: string }).section = "수급";
+    a.slides[18] = structuredClone(a.slides[19]!);
+    allCore(a.slides[18] as TableSlide);
+    allCore(a.slides[19] as TableSlide);
+    expect([a.slides.length, said(a)]).toEqual([28, [`19 rows: 모든 행이 ${grid}장 그림에 이미 있는 값이에요. ${drop}`, `20 rows: 모든 행이 ${grid}장 그림에 이미 있는 값이에요. ${swap}`]]);
+    // a numbers3 of the grid's counts between flows: without it 14, 16 and 17 are three flows in a row
+    const b = deckFixture("a").spec;
+    const n3 = b.slides[14] as { items: { ref: string; label?: string; note: string }[] };
+    n3.items = ["core_risk", "core_caution", "core_normal"].map((ref) => ({ ref, label: "", note: "판정 수를 봐요" }));
+    expect(said(b)).toEqual([`15 items: 모든 항목이 ${grid}장 그림에 이미 있는 값이에요. ${drop}`]);
+    b.slides[13] = { ...structuredClone(b.slides[15]!), section: "펀더멘털" } as Slide;
+    expect([b.slides.slice(13, 17).map((x) => x.kind), said(b)]).toEqual([["flows", "numbers3", "flows", "flows"], [`15 items: 모든 항목이 ${grid}장 그림에 이미 있는 값이에요. ${swap}`]]);
+    // team-lead 1733 (D4 lived: the keys the deck has already taken as none): a deck that breaks a rule already, FA4-7 in the
+    // same answer as B2-said as real-4 had (16–18 three flows here), still drops a slide whose leaving breaks nothing more
+    const c = deckFixture("a").spec;
+    c.slides[17] = structuredClone(c.slides[15]!);
+    allCore(c.slides[7] as TableSlide);
+    expect(validateDeck(c, deckFixture("a").data).filter((f) => f.rule === "FA4-7").map((f) => f.what.split(". ")[0])).toEqual(["16–18장이 같은 kind(flows)로 이어져요"]);
+    expect(said(c)).toEqual([`8 rows: 모든 행이 ${grid}장 그림에 이미 있는 값이에요. ${drop}`]);
+    // DD 1736: 지표 / 펀더멘털 / 지표 — 8 is the first 지표 run alone; without it 펀더멘털 (9) comes before 지표 (10)
+    const e = deckFixture("a").spec;
+    (e.slides[8] as { section?: string }).section = "펀더멘털";
+    allCore(e.slides[7] as TableSlide);
+    const ef = validateDeck(e, deckFixture("a").data).filter((f) => f.rule === "B2-sections").map((f) => f.what);
+    expect([ef.some((w) => w.includes("다시 나와요")), ef.some((w) => w.includes("순서"))]).toEqual([true, false]);
+    expect(said(e)).toEqual([`8 rows: 모든 행이 ${grid}장 그림에 이미 있는 값이에요. ${swap}`]);
   });
 
   test("the name cell: a part of the row's figure name, spaces aside; for a line, its reading's name will do; a group's name goes back with the name to write", () => {
