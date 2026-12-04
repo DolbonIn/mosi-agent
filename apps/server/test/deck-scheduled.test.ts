@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { InvestDeckCard, InvestSettingsView, UserSettings } from "@pickle/protocol";
 import { kindWords } from "../src/deck/job.ts";
-import { draftKey, editionAt, parseSpec, scheduledName, SCHEDULED_FAIL, SCHEDULED_FIX, SCHEDULED_NOTE, SCHEDULED_SAME } from "../src/deck/scheduled.ts";
+import { draftKey, editionAt, parseSpec, scheduledName, SCHEDULED_CALLS_MAX, SCHEDULED_FAIL, SCHEDULED_FIX, SCHEDULED_FLAT_MAX, SCHEDULED_NOTE, SCHEDULED_SAME } from "../src/deck/scheduled.ts";
 import type { DeckSpec } from "../src/deck/types.ts";
 import { ruleCounts } from "../src/deck/validate.ts";
 import type { ChatRequest } from "../src/meet.ts";
@@ -85,6 +85,14 @@ const short = (n = 20) => {
   const s = dailySpec();
   return JSON.stringify({ ...s, slides: [...s.slides.slice(0, n), s.slides.at(-1)!] } as DeckSpec);
 };
+/** the daily spec with k headlines that write a number (FA4-9, one fail each) from slide from+1 on: another from, another draft */
+const digits = (k: number, from = 2) => {
+  const s = dailySpec();
+  for (let i = from; i < from + k; i++) s.slides[i] = { ...s.slides[i]!, headline: "VIX는 20이에요" } as DeckSpec["slides"][number];
+  return JSON.stringify(s);
+};
+const sentFails = (r: Rig) => deckCalls(r).slice(1).map((c) => (JSON.parse(c.user) as { fails: unknown[] }).fails.length);
+const refused = (r: Rig) => r.w.logs.filter((l) => l.event === "invest scheduled deck refused").map((l) => l.fields);
 /** a deck of the person's own, as the invest_report tool would have started it */
 const ownDeck = (r: Rig, id: string, state: "making" | "ready") =>
   r.w.h.db.sql
@@ -362,11 +370,13 @@ describe("(a) the model step: fixes, the cap, the unseen retry, the failed card"
     expect((JSON.parse(deckCalls(r)[1]!.user) as { fails: unknown; draft: unknown })).toMatchObject({ draft: null, fails: [{ rule: "schema", what: "답이 JSON 객체 하나가 아니에요" }], fix: SCHEDULED_FIX });
   });
 
-  test("three drafts that fail: no card yet, once more 15 minutes later (unseen); that failing too, the failed card with nothing to retry and no push", async () => {
+  test("drafts whose fixes cut no fail twice in a row: no card yet, once more 15 minutes later (unseen); that failing too, the failed card with nothing to retry and no push", async () => {
     const r = await rig();
     r.answers.push(short(), short(19), short(18));
     expect(await r.run(PREOPEN)).toBe(0);
     expect(deckCalls(r)).toHaveLength(3);
+    // 18 slides lose a section and make a run: more fails, not fewer
+    expect(refused(r)).toEqual([{ edition: "preopen", rules: "B2-pages×1 B2-sections×1 FA4-7×1", stop: "flat" }]);
     expect(r.cards()).toEqual([]);
     expect(deckRows(r.w)).toEqual([]);
     expect(r.kv("preopen")).toMatchObject({ n: 1, state: "failed", calls: 3, next: PREOPEN + MIN15 });
@@ -386,6 +396,59 @@ describe("(a) the model step: fixes, the cap, the unseen retry, the failed card"
     expect(deckCalls(r)).toHaveLength(6);
   });
 
+  test("five calls when each fix cuts the fails (team-lead 1949 4: the first and four fixes); the line says the calls ran out", async () => {
+    expect([SCHEDULED_CALLS_MAX, SCHEDULED_FLAT_MAX]).toEqual([5, 2]);
+    const r = await rig();
+    r.answers.push(digits(5), digits(4), digits(3), digits(2), digits(1), good());
+    expect(await r.run(PREOPEN)).toBe(0);
+    expect(deckCalls(r)).toHaveLength(5);
+    expect(sentFails(r)).toEqual([5, 4, 3, 2]);
+    expect(r.kv("preopen")).toMatchObject({ n: 1, state: "failed", calls: 5 });
+    expect(refused(r)).toEqual([{ edition: "preopen", rules: "FA4-9×1", stop: "calls" }]);
+    // the same with the last one fixed: the deck
+    const ok = await rig();
+    ok.answers.push(digits(5), digits(4), digits(3), digits(2), good());
+    expect(await ok.run(PREOPEN)).toBe(1);
+    expect(ok.kv("preopen")).toMatchObject({ calls: 5, end: "started" });
+  });
+
+  test("two fixes in a row that cut no fail end the try there; a fix that cuts some starts the count again", async () => {
+    // 5, 3, then 3 and 4: two that cut none, four calls
+    const r = await rig();
+    r.answers.push(digits(5), digits(3), digits(3, 3), digits(4), good());
+    expect(await r.run(PREOPEN)).toBe(0);
+    expect(deckCalls(r)).toHaveLength(4);
+    expect(sentFails(r)).toEqual([5, 3, 3]);
+    expect(refused(r)).toEqual([{ edition: "preopen", rules: "FA4-9×4", stop: "flat" }]);
+    // 5, 3, 3, 2, 2: the cut to 2 starts it again, so the calls run out first
+    const q = await rig();
+    q.answers.push(digits(5), digits(3), digits(3, 3), digits(2), digits(2, 3), good());
+    expect(await q.run(PREOPEN)).toBe(0);
+    expect(deckCalls(q)).toHaveLength(5);
+    expect(refused(q)).toEqual([{ edition: "preopen", rules: "FA4-9×2", stop: "calls" }]);
+    // an answer that is no JSON cuts nothing: two of them after a draft end the try
+    const j = await rig();
+    j.answers.push(digits(5), "심층판이에요", "다시 써요", good());
+    expect(await j.run(PREOPEN)).toBe(0);
+    expect(deckCalls(j)).toHaveLength(3);
+    expect(refused(j)).toEqual([{ edition: "preopen", rules: "schema×1", stop: "flat" }]);
+    // the first answer is no fix: no JSON twice from the start is one fix that cut nothing, so a third call
+    const k = await rig();
+    k.answers.push("", "심층판이에요", good());
+    expect(await k.run(PREOPEN)).toBe(1);
+    expect(deckCalls(k)).toHaveLength(3);
+  });
+
+  test("six calls at most: the five and one unchanged answer", async () => {
+    const r = await rig();
+    r.answers.push(digits(5), digits(5), digits(4), digits(3), digits(2), digits(1), good());
+    expect(await r.run(PREOPEN)).toBe(0);
+    expect(deckCalls(r)).toHaveLength(6);
+    expect(deckCalls(r).slice(1).map((c) => (JSON.parse(c.user) as { fix: string }).fix)).toEqual([SCHEDULED_FIX, `${SCHEDULED_SAME} ${SCHEDULED_FIX}`, SCHEDULED_FIX, SCHEDULED_FIX, SCHEDULED_FIX]);
+    expect(r.kv("preopen")).toMatchObject({ state: "failed", calls: 6 });
+    expect(refused(r)).toEqual([{ edition: "preopen", rules: "FA4-9×1", stop: "calls" }]);
+  });
+
   test("an answer that is the draft it was sent is not one of the three, once a try: the next fix says so; a second one counts (team-lead 1735 1-2, DD 1944)", async () => {
     const r = await rig();
     // the same deck with its keys in another order is the same draft
@@ -399,13 +462,13 @@ describe("(a) the model step: fixes, the cap, the unseen retry, the failed card"
     expect(r.kv("preopen")).toMatchObject({ n: 1, calls: 4, state: "done", end: "started" });
   });
 
-  test("four calls at most: the same draft four times ends the try with no deck, and its retry 15 minutes later", async () => {
+  test("the same draft again and again: one is free, then two that cut no fail end the try (four calls), and its retry 15 minutes later", async () => {
     const r = await rig();
     r.answers.push(short(), short(), short(), short(), good());
     expect(await r.run(PREOPEN)).toBe(0);
     expect(deckCalls(r)).toHaveLength(4);
     expect(r.kv("preopen")).toMatchObject({ n: 1, state: "failed", calls: 4, next: PREOPEN + MIN15 });
-    expect(r.w.logs.filter((l) => l.event === "invest scheduled deck refused").map((l) => l.fields)).toEqual([{ edition: "preopen", rules: "B2-pages×1" }]);
+    expect(refused(r)).toEqual([{ edition: "preopen", rules: "B2-pages×1", stop: "flat" }]);
   });
 
   test("an unchanged answer is the draft as the model wrote it or as it was sent (a takeaway's period comes off in the checks)", async () => {
@@ -455,21 +518,22 @@ describe("(a) the model step: fixes, the cap, the unseen retry, the failed card"
     const sent = (JSON.parse(deckCalls(r)[2]!.user) as { fails: { rule: string }[] }).fails;
     expect(lines).toHaveLength(1);
     expect(lines[0]!.level).toBe("warn");
-    expect(lines[0]!.fields).toEqual({ edition: "preopen", rules: expect.stringMatching(/^[A-Za-z0-9-]+×\d+( [A-Za-z0-9-]+×\d+)*$/) });
+    expect(lines[0]!.fields).toEqual({ edition: "preopen", rules: expect.stringMatching(/^[A-Za-z0-9-]+×\d+( [A-Za-z0-9-]+×\d+)*$/), stop: "flat" });
     const rules = (lines[0]!.fields as { rules: string }).rules;
     expect(rules).toContain("B2-person×1");
     expect(rules).not.toBe(ruleCounts(sent));
     expect(JSON.stringify(lines)).not.toMatch(/[가-힣]|alice|%|\d+\.\d+/);
   });
 
-  test("three calls that throw: the line says none", async () => {
+  test("calls that throw: five, and the line says none and that the calls ran out", async () => {
     const r = await rig();
     r.w.h.app.core.deps.llm!.chat = async function* (i: ChatRequest) {
       r.chats.push(i);
       throw new Error("upstream 500");
     };
     expect(await r.run(PREOPEN)).toBe(0);
-    expect(r.w.logs.filter((l) => l.event === "invest scheduled deck refused").map((l) => l.fields)).toEqual([{ edition: "preopen", rules: "none" }]);
+    expect(deckCalls(r)).toHaveLength(5);
+    expect(refused(r)).toEqual([{ edition: "preopen", rules: "none", stop: "calls" }]);
   });
 
   test("a retry that would fall past the window: the failed card at once", async () => {
@@ -488,8 +552,8 @@ describe("(a) the model step: fixes, the cap, the unseen retry, the failed card"
       throw new Error("upstream 500");
     };
     expect(await r.run(PREOPEN)).toBe(0);
-    expect(deckCalls(r)).toHaveLength(3);
-    expect(r.w.logs.filter((l) => l.event === "invest scheduled deck words failed")).toHaveLength(3);
+    expect(deckCalls(r)).toHaveLength(5);
+    expect(r.w.logs.filter((l) => l.event === "invest scheduled deck words failed")).toHaveLength(5);
     // a try a restart left running: failed; the next starts 15 minutes after the one that died
     const t0 = PREOPEN + 20 * 60_000 - MIN15;
     r.w.h.db.kvSet(r.p.id, "invest:deck_edition:preopen", JSON.stringify({ day: "2026-12-01", n: 1, state: "running", at: t0, calls: 1, next: null }), t0);

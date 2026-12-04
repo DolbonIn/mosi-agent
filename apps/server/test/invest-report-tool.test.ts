@@ -189,10 +189,35 @@ describe("the menu, then the deck", () => {
     expect(two).toEqual({ ok: false, summary: "심층판 초안을 고치고 있어요", data: { error: "deck_invalid", fails: [{ slide: 4, rule: "FA4-9", what: 'kicker: 숫자는 데이터 id로 써요: "11개"' }], note: deckFixNote(1), ifNotMade: DECK_INVALID } });
     const three = await t.run(deckArgs(bad), ctxOf(w, a));
     expect(three).toEqual({ ok: false, summary: DECK_INVALID, data: { error: "deck_invalid", sentence: DECK_INVALID, note: DECK_RELAY_NOTE } });
+    // team-lead 1935: each failed draft leaves one log line, its number and the rule ids counted; no words, name or value
+    const lines = w.logs.filter((l) => l.event === "invest report deck refused");
+    expect(lines.map((l) => [l.level, l.fields])).toEqual([1, 2, 3].map((n) => ["warn", { kind: "daily", draft: n, rules: "FA4-9×1" }]));
+    expect(JSON.stringify(lines)).not.toMatch(/[가-힣]|alice|VIX|\d+\.\d+/);
     expect(w.h.db.sql.query("SELECT COUNT(*) AS n FROM invest_decks").get()).toEqual({ n: 0 });
     expect(w.decks.dayCount(a.id, "2026-12-01")).toBe(0);
     // a fixed deck in the same turn still starts
     expect((await t.run(deckArgs(), ctxOf(w, a))).ok).toBe(true);
+  });
+
+  test("a symbol deck that fails logs its kind and no symbol (team-lead 1935); a deck that starts logs no refusal", async () => {
+    const w = await world();
+    const a = await w.person("alice");
+    await judge(w);
+    idb.addWatch(w.h.db, { user_id: a.id, symbol: "SOXL", market: "US", name: "SOXL", added_at: EIGHT });
+    const t = tool(w, a.id)!;
+    expect((await t.run({ kind: "symbol", symbol: "SOXL" }, ctxOf(w, a))).ok).toBe(true);
+    const bad = { ...deckArgs(), kind: "symbol", symbol: "SOXL", summary: ["VIX는 20이에요", ...dailySpec().summary.slice(1)] };
+    const got = await t.run(bad, ctxOf(w, a));
+    expect((got.data as { error: string }).error).toBe("deck_invalid");
+    const lines = w.logs.filter((l) => l.event === "invest report deck refused");
+    expect(lines).toHaveLength(1);
+    expect((lines[0]!.fields as { kind: string; draft: number }).kind).toBe("symbol");
+    expect((lines[0]!.fields as { draft: number }).draft).toBe(1);
+    expect(JSON.stringify(lines)).not.toMatch(/SOXL|[가-힣]|alice/);
+    const d = tool(w, a.id)!;
+    expect((await d.run({ kind: "daily" }, ctxOf(w, a))).ok).toBe(true);
+    expect((await d.run(deckArgs(), ctxOf(w, a))).ok).toBe(true);
+    expect(w.logs.filter((l) => l.event === "invest report deck refused")).toHaveLength(1);
   });
 
   test("a person's turn has room for the menu, three drafts and the reply, and no more: the loop's default eight steps (team-lead 1339 D)", async () => {

@@ -31,11 +31,16 @@ export const PREOPEN_LAST_MS = 15 * 60_000;
 export const SCHEDULED_RETRY_MS = 15 * 60_000;
 /** tries per edition and day: the first and the one retry */
 export const SCHEDULED_TRIES = 2;
-/** model calls per try: the first and two fixes (the tool's turn has three drafts too) */
-export const SCHEDULED_CALLS_MAX = 3;
+/**
+ * model calls per try: the first and four fixes (team-lead 1949 4, real-3: 23, 11, 10 fails in three calls, still going
+ * down); the tool's turn keeps its three drafts
+ */
+export const SCHEDULED_CALLS_MAX = 5;
+/** team-lead 1949 4: fixes in a row that leave the fails no fewer end the try there */
+export const SCHEDULED_FLAT_MAX = 2;
 /**
  * team-lead 1735 1-2 (real-2: the last fix sent the draft back unchanged): an answer that is the draft it was sent is not
- * one of the three, once a try; a second one is (so four calls at most)
+ * one of the calls, once a try; a second one is (so six calls at most)
  */
 export const SCHEDULED_SAME_FREE = 1;
 /** a spec of 24–30 slides is longer than the report's words */
@@ -67,8 +72,8 @@ interface EditionTry {
   /** when the latest try started */
   at: number;
   /**
-   * the latest try's model calls, a record (ask's loop makes three at most, four with an unchanged answer; a restart
-   * starts a new try, two a day)
+   * the latest try's model calls, a record (ask's loop makes five at most, six with an unchanged answer; a restart starts
+   * a new try, two a day)
    */
   calls: number;
   /** when the next try may start */
@@ -252,7 +257,8 @@ export class ScheduledDecks {
 
   /**
    * the model step: SCHEDULED_CALLS_MAX calls at most (SCHEDULED_SAME_FREE more for an answer that was its draft unchanged),
-   * each recorded on the try's mark first; a spec that passes, or null
+   * each recorded on the try's mark first, ending early after SCHEDULED_FLAT_MAX fixes in a row with no fewer fails (an
+   * answer that is no JSON is one); a spec that passes, or null
    */
   private async ask(userId: string, e: Edition, t: EditionTry, snap: Snapshot): Promise<DeckSpec | null> {
     const { core } = this;
@@ -265,6 +271,10 @@ export class ScheduledDecks {
     // keys: the draft as the model wrote it and as it was sent (the checks take a takeaway's period off in place)
     let fix: { draft: unknown; fails: { slide?: number; rule: string; what: string }[]; keys: string[]; same: boolean } | null = null;
     let free = SCHEDULED_SAME_FREE;
+    // the fails of the last draft the checks read, and the fixes in a row since that cut none
+    let last: number | null = null;
+    let flat = 0;
+    let stop: "calls" | "flat" = "calls";
     for (let left = SCHEDULED_CALLS_MAX; left > 0; ) {
       left--;
       const cur = this.read(userId, e) ?? t;
@@ -283,7 +293,12 @@ export class ScheduledDecks {
       }
       const spec = parseSpec(text);
       if (!spec) {
+        if (fix) flat++;
         fix = { draft: null, fails: [{ rule: "schema", what: "답이 JSON 객체 하나가 아니에요" }], keys: [], same: false };
+        if (flat >= SCHEDULED_FLAT_MAX) {
+          stop = "flat";
+          break;
+        }
         continue;
       }
       const key = draftKey(spec);
@@ -293,12 +308,18 @@ export class ScheduledDecks {
       if (same && free > 0) {
         free--;
         left++;
-      }
+      } else if (last !== null) flat = fails.length < last ? 0 : flat + 1;
+      last = fails.length;
       fix = { draft: spec, fails, keys: [key, draftKey(spec)], same };
+      if (flat >= SCHEDULED_FLAT_MAX) {
+        stop = "flat";
+        break;
+      }
     }
     // team-lead 1137 4 (real-1: the last try's fails were nowhere): why the try ends with no deck, in one line — the rule
-    // ids of the last fails it got, counted (ruleCounts: the code's ids only), never the model's words, a name or a value
-    core.log.warn("invest scheduled deck refused", { edition: e, rules: fix ? ruleCounts(fix.fails) : "none" });
+    // ids of the last fails it got, counted (ruleCounts: the code's ids only), never the model's words, a name or a value;
+    // and why it stopped: the calls ran out, or the fixes stopped cutting the fails (team-lead 1949 4)
+    core.log.warn("invest scheduled deck refused", { edition: e, rules: fix ? ruleCounts(fix.fails) : "none", stop });
     return null;
   }
 }

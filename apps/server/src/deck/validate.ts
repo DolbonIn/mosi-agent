@@ -120,6 +120,13 @@ const topic = (name: string): string => (hasJong(name) ? "은" : "는");
 const cut = (len: number, max: number): string => `(지금 ${len}자, ${len - max}자 줄여요)`;
 const copula = (name: string): string => (hasJong(name) ? "이에요" : "예요");
 const objp = (name: string): string => (hasJong(name) ? "을" : "를");
+/** 로 after a vowel or ㄹ, 으로 after another final consonant, as hasJong reads it (봐요로, 길로, SOXL로; 쪽으로, S&P500으로) */
+const ro = (word: string): string => {
+  const t = word.trimEnd();
+  const code = (t.at(-1) ?? "").charCodeAt(0) - 0xac00;
+  const rieul = code >= 0 && code < 11172 ? code % 28 === 8 : /[178LRlr]$/.test(t);
+  return hasJong(t) && !rieul ? "으로" : "로";
+};
 const reWords = (name: string) => name.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
 /** a line's words end where a word does: a particle at most, 선 after 기준 (기준선을) */
 const LINE_END = "(?:선)?(?:을|를|은|는|이|가|에|의|과|와|도|으로|로)?(?=\\s|$|[,.·)]|예요|이에요)";
@@ -580,7 +587,7 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
   spec.sections.forEach((name, i) => {
     if (typeof name !== "string" || !name.trim()) fail("schema", `sections[${i}]가 비었어요`);
     else {
-      if (chars(name) > 8) fail("limit", `sections[${i}] "${name}"은 8자까지예요${cut(chars(name), 8)}`);
+      if (chars(name) > 8) fail("limit", `sections[${i}] "${name}"${topic(name)} 8자까지예요${cut(chars(name), 8)}`);
       for (const f of lintModelText(name)) fail(f.rule, `sections[${i}]: ${f.what}`);
       if (named(name)) fail("B2-person", `sections[${i}]: 사람 이름은 쓰지 않아요`);
     }
@@ -631,15 +638,20 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
    */
   const isLine = (id: string) => data.figures[id]?.role === "threshold" || !!data.figures[id]?.of;
   const nameOf = (id: string) => squeeze(data.figures[id]?.name ?? "");
-  const tableRows = (s: TableSlide, at: (rule: string, what: string) => void) => {
+  const tableRows = (s: TableSlide, at: (rule: string, what: string) => void, idx: number) => {
     const cols = s.columns ?? [];
     const c0 = cols[0]?.key;
     const cell = (r: Record<string, string> | undefined, key: string) => refsOf(String(r?.[key] ?? ""));
+    // team-lead 1949 1 (real-3: 22 and 23, every row a drawn slide's count, sent back row by row twice and left as they
+    // were: taking each row out empties the table): one fail for the slide, to drop it while the deck stays at DECK_MIN or
+    // more, else to make it another slide of values no picture shows
+    const whole = allSaid[idx];
+    if (whole) at("B2-said", `rows: 모든 행이 ${whole.join("·")}장 그림에 이미 있는 값이에요. ${dropIdx.has(idx) ? `이 장을 빼요(빼도 ${DECK_MIN}장 이상이에요)` : "이 장을 그림에 없는 값의 다른 장으로 바꿔요"}`);
     (s.rows ?? []).forEach((r, k) => {
       // K5 (Say it once): a cell naming what a drawn slide of the deck draws says it twice
       for (const c of cols) for (const id of cell(r, c.key)) {
         const by = drawnAt.get(id);
-        if (by) at("B2-said", `rows[${k}].${c.key}: {${id}}는 ${by}장 그림에 이미 있어요. 이 행을 빼거나, 그림에 없는 값을 써요`);
+        if (by && !whole) at("B2-said", `rows[${k}].${c.key}: {${id}}는 ${by}장 그림에 이미 있어요. 이 행을 빼거나, 그림에 없는 값을 써요`);
       }
       const figs = [...new Set(cols.slice(1).flatMap((c) => cell(r, c.key)).filter((id) => data.figures[id]))];
       const vals = figs.filter((id) => !isLine(id));
@@ -705,6 +717,21 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
   slides.forEach((s, i) => {
     for (const id of DRAWN_IDS[String(s?.kind)] ?? []) if (!drawnAt.has(id)) drawnAt.set(id, i + 1);
   });
+  // a table or an appendix every row of which names only what drawn slides show (real-3's 22: {worse_met}, {severe_met},
+  // {recover_met}): the slides drawing it; the first ones, as many as the deck has above DECK_MIN, are to be dropped
+  const allSaid = slides.map((s): number[] | null => {
+    if (!s || (s.kind !== "table" && s.kind !== "appendix")) return null;
+    const t = s as TableSlide;
+    if (!Array.isArray(t.rows) || !t.rows.length) return null;
+    const by = new Set<number>();
+    for (const r of t.rows) {
+      const ids = (t.columns ?? []).flatMap((c) => refsOf(String(r?.[c.key] ?? "")));
+      if (!ids.length || ids.some((id) => !drawnAt.has(id))) return null;
+      for (const id of ids) by.add(drawnAt.get(id)!);
+    }
+    return [...by].sort((a, b) => a - b);
+  });
+  const dropIdx = new Set(allSaid.flatMap((b, i) => (b ? [i] : [])).slice(0, Math.max(0, N - DECK_MIN)));
   // deck-4a (DD 1814 B1): a big number once — numbers3 and stat-cards together
   const n3Used = new Map<string, { n: number; kind: string }>();
   // deck-3c-3b K1 (DD 2208): a note said twice says nothing new on its second slide; the first slide that wrote each
@@ -774,7 +801,11 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
           else {
             if (chars(em) > TAKEAWAY_EM) at("limit", `takeaway.em은 ${TAKEAWAY_EM}자까지예요${cut(chars(em), TAKEAWAY_EM)}`);
             if (/[0-9０-９{}]/.test(em)) at("B2-takeaway", "takeaway.em에는 숫자도 {id}도 넣지 않아요");
-            if (typeof text === "string" && !text.trimEnd().endsWith(em.trim())) at("B2-takeaway", "takeaway.em은 text의 끝 조각이에요(text가 em과 같은 글자로 끝나요)");
+            // team-lead 1949 2 (real-3: 기준선 아래에서, the middle of its text, sent back twice): the fail shows the text's end
+            if (typeof text === "string" && !text.trimEnd().endsWith(em.trim())) {
+              const tail = text.trim().split(/\s+/).at(-1) ?? "";
+              at("B2-takeaway", `takeaway.em "${em.trim()}"${topic(em.trim())} text의 끝이 아니에요. "…${tail}"${ro(tail)} 끝나는 조각으로 써요`);
+            }
           }
         }
         // DD 1734 3: where it says a reading is now, as a summary line
@@ -855,7 +886,7 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
         });
         for (const key of keys) if ((s.rows ?? []).some((r) => sourceNames.has(squeeze(String(r?.[key] ?? ""))))) at("B2-source", `${key} 칸: 출처는 서버가 적어요`);
         if (s.highlightRow != null && !(Number.isInteger(s.highlightRow) && s.highlightRow >= 0 && s.highlightRow < (s.rows ?? []).length)) at("schema", "highlightRow가 행 밖이에요");
-        tableRows(s, at);
+        tableRows(s, at, n - 1);
         break;
       }
       case "grid11":
@@ -1047,8 +1078,18 @@ export function validateDeck(spec: DeckSpec, data: DeckData, o: { personNames?: 
       let j = i;
       while (j + 1 < N && slides[j + 1]?.kind === k) j++;
       const len = j - i + 1;
-      if (typeof k === "string" && k !== "appendix" && len >= 3)
-        fail("FA4-7", `${i + 1}–${j + 1}장 ${len}장이 모두 같은 kind(${k})예요. 같은 kind는 2장 연속까지예요. 사이에 다른 kind 장을 ${Math.floor((len - 1) / 2)}장 끼워요(옮길 때는 앞뒤 장과 같은 kind가 이어지지 않게 해요)`, i + 1, k);
+      if (typeof k === "string" && k !== "appendix" && len >= 3) {
+        // team-lead 1949 3 (real-3: told to put slides between, the model left 10–12 a run): the slides to change, every
+        // third one (the middle of three; each stays inside the run), and the menu's content kinds to change them to
+        // (addWith's): not the run's, with room under the quarter for all of them
+        const off = len % 3 === 0 ? 1 : 2;
+        const change = Array.from({ length: Math.floor(len / 3) }, (_, q) => i + off + 3 * q);
+        const cap = Math.floor(N / 4);
+        const kinds = (["risks", "scenarios", "if-then"] as const).filter(
+          (x) => x !== k && (!o.kinds || o.kinds.includes(x)) && slides.filter((t) => t?.kind === x).length + change.length <= cap,
+        );
+        fail("FA4-7", `${i + 1}–${j + 1}장이 같은 kind(${k})로 이어져요. 같은 kind는 2장 연속까지예요. ${change.map((p) => p + 1).join("·")}장을 다른 kind${kinds.length ? `(${kinds.join(", ")})` : ""}로 바꿔요`, i + 1, k);
+      }
       i = j + 1;
     }
     const byKind = new Map<string, number>();

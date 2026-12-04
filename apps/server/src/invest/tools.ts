@@ -23,7 +23,7 @@ import type { DeckRequestKind } from "../deck/data.ts";
 import { deck4aOn } from "../deck/series.ts";
 import { DECK4A_KINDS, DECK_KINDS, TALK_LINE_MAX, type DeckKind } from "../deck/types.ts";
 import { talkOn } from "./xposts.ts";
-import { DECK_MAX, DECK_MIN } from "../deck/validate.ts";
+import { DECK_MAX, DECK_MIN, ruleCounts } from "../deck/validate.ts";
 import { money } from "./rules.ts";
 import { STAGES_OFF_AGAIN, stagesDetail } from "./stages.ts";
 import { SOURCE_TABLE } from "./sources.ts";
@@ -508,6 +508,10 @@ export function investTools(core: Core, userId: string | undefined, o: { person?
       // team-lead 1309 (after real-1, where the one fix brought new fails): the turn's first two give the fails, the
       // third the sentence alone; a draft that fails starts nothing, so none counts toward the day's three
       invalids++;
+      // team-lead 1935 (live 12-03: a chat deck the checks stopped left no trace): each draft that fails logs one line, its
+      // number in the turn (3: the sentence was said) and the rule ids counted (ruleCounts: the code's ids only), never
+      // the model's words, a name, a symbol or a value
+      core.log.warn("invest report deck refused", { kind, draft: invalids, rules: ruleCounts(got.fails ?? []) });
       if (invalids >= 3) return refused({ ok: false, code: "deck_invalid", sentence: DECK_INVALID });
       return { ok: false, summary: DECK_FIX_SUMMARY, data: { error: "deck_invalid", fails: got.fails ?? [], note: deckFixNote(invalids === 1 ? 2 : 1), ifNotMade: DECK_INVALID } };
     },

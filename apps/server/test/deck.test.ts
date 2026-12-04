@@ -158,7 +158,13 @@ describe("what the model may not write (FA4 #6, #9, #10; DD 1935 §0-6)", () => 
     for (const x of spec.slides) if (x.section === old) x.section = spec.sections[0];
     spec.summary[0] = "지금{hy}" + "가".repeat(57);
     const limits = validateDeck(spec, data).filter((x) => x.rule === "limit").map((x) => x.what);
-    expect(limits).toEqual(['sections[0] "결론과핵심정리해요"은 8자까지예요(지금 9자, 1자 줄여요)', "summary[0]는 60자까지예요(지금 65자, 5자 줄여요)"]);
+    expect(limits).toEqual(['sections[0] "결론과핵심정리해요"는 8자까지예요(지금 9자, 1자 줄여요)', "summary[0]는 60자까지예요(지금 65자, 5자 줄여요)"]);
+    // the particle is the name's (DD 1812-b): 은 after a final consonant
+    const b = deckFixture("a");
+    const was = b.spec.sections[0]!;
+    b.spec.sections[0] = "핵심정리와지표점검";
+    for (const x of b.spec.slides) if (x.section === was) x.section = b.spec.sections[0];
+    expect(validateDeck(b.spec, b.data).filter((x) => x.rule === "limit").map((x) => x.what)).toEqual(['sections[0] "핵심정리와지표점검"은 8자까지예요(지금 9자, 1자 줄여요)']);
   });
   test("limits count what is read: a reference counts as its formatted figure", () => {
     // 2 + "3.76%p" (6) + 22 = 30 characters: at the limit; one more is over
@@ -228,22 +234,39 @@ describe("the deck's shape (FA4 #7, #12; B-2; FA7)", () => {
     const three = [...spec.slides];
     three.splice(19, 1, spec.slides[18]!); // level-chart ×3 at 18–20
     const f = validateDeck({ ...spec, slides: three }, data);
-    // team-lead 1137 2: one fail a run, at its first slide, naming the run and how many slides go between
-    expect(f.filter((x) => x.rule === "FA4-7")).toEqual([{ n: 18, kind: "level-chart", rule: "FA4-7", what: "18–20장 3장이 모두 같은 kind(level-chart)예요. 같은 kind는 2장 연속까지예요. 사이에 다른 kind 장을 1장 끼워요(옮길 때는 앞뒤 장과 같은 kind가 이어지지 않게 해요)" }]);
-    // five in a row (16–20): one fail, two slides between (it was three fails, one for each three)
+    // team-lead 1137 2: one fail a run, at its first slide; team-lead 1949 3 (real-3: told to put slides between, the model
+    // left 10–12 a run): the slides to change, every third one (the middle of three), and the content kinds to change them to
+    const to = "다른 kind(risks, scenarios, if-then)로 바꿔요";
+    expect(f.filter((x) => x.rule === "FA4-7")).toEqual([{ n: 18, kind: "level-chart", rule: "FA4-7", what: `18–20장이 같은 kind(level-chart)로 이어져요. 같은 kind는 2장 연속까지예요. 19장을 ${to}` }]);
+    // five in a row (16–20): one fail, the middle one (it was three fails, one for each three)
     const five = spec.slides.map((x, i) => (i === 15 || i === 16 || i === 19 ? spec.slides[17]! : x));
     expect(validateDeck({ ...spec, slides: five }, data).filter((x) => x.rule === "FA4-7")).toEqual([
-      { n: 16, kind: "level-chart", rule: "FA4-7", what: "16–20장 5장이 모두 같은 kind(level-chart)예요. 같은 kind는 2장 연속까지예요. 사이에 다른 kind 장을 2장 끼워요(옮길 때는 앞뒤 장과 같은 kind가 이어지지 않게 해요)" },
+      { n: 16, kind: "level-chart", rule: "FA4-7", what: `16–20장이 같은 kind(level-chart)로 이어져요. 같은 kind는 2장 연속까지예요. 18장을 ${to}` },
     ]);
-    // real-1's third draft: two runs of two joined into four (17–20) is one fail, one slide between (team-lead 1225 2: an
-    // even run is where ⌊(n−1)/2⌋ and ⌊n/2⌋ part — four takes one, six takes two)
+    // real-1's third draft: two runs of two joined into four (17–20) is one fail, one slide to change (⌊n/3⌋: four takes
+    // one, its third, six takes two, its second and fifth)
     const four = spec.slides.map((x, i) => (i === 16 || i === 19 ? spec.slides[17]! : x));
     expect(validateDeck({ ...spec, slides: four }, data).filter((x) => x.rule === "FA4-7")).toEqual([
-      { n: 17, kind: "level-chart", rule: "FA4-7", what: "17–20장 4장이 모두 같은 kind(level-chart)예요. 같은 kind는 2장 연속까지예요. 사이에 다른 kind 장을 1장 끼워요(옮길 때는 앞뒤 장과 같은 kind가 이어지지 않게 해요)" },
+      { n: 17, kind: "level-chart", rule: "FA4-7", what: `17–20장이 같은 kind(level-chart)로 이어져요. 같은 kind는 2장 연속까지예요. 19장을 ${to}` },
     ]);
     const six = spec.slides.map((x, i) => (i === 14 || i === 15 || i === 16 || i === 19 ? spec.slides[17]! : x));
     expect(validateDeck({ ...spec, slides: six }, data).filter((x) => x.rule === "FA4-7")).toEqual([
-      { n: 15, kind: "level-chart", rule: "FA4-7", what: "15–20장 6장이 모두 같은 kind(level-chart)예요. 같은 kind는 2장 연속까지예요. 사이에 다른 kind 장을 2장 끼워요(옮길 때는 앞뒤 장과 같은 kind가 이어지지 않게 해요)" },
+      { n: 15, kind: "level-chart", rule: "FA4-7", what: `15–20장이 같은 kind(level-chart)로 이어져요. 같은 kind는 2장 연속까지예요. 16·19장을 ${to}` },
+    ]);
+    // the kinds: never the run's own (a run of if-then), and one with no room under the quarter left out (28 slides: 7)
+    const ifs = [...spec.slides];
+    ifs.splice(18, 3, spec.slides[23]!, spec.slides[23]!, spec.slides[23]!); // 19–21 if-then (21's scenarios gone)
+    expect(validateDeck({ ...spec, slides: ifs }, data).filter((x) => x.rule === "FA4-7").map((x) => x.what)).toEqual(["19–21장이 같은 kind(if-then)로 이어져요. 같은 kind는 2장 연속까지예요. 20장을 다른 kind(risks, scenarios)로 바꿔요"]);
+    // and only the kinds this deck's menu has
+    expect(validateDeck({ ...spec, slides: three }, data, { kinds: ["risks", "if-then"] as never }).filter((x) => x.rule === "FA4-7").map((x) => x.what)).toEqual(["18–20장이 같은 kind(level-chart)로 이어져요. 같은 kind는 2장 연속까지예요. 19장을 다른 kind(risks, if-then)로 바꿔요"]);
+    // six scenarios and one more is the cap (7 of 28): still offered
+    const six7 = three.map((x, i) => ([1, 3, 5, 7, 9].includes(i) ? spec.slides[20]! : x));
+    expect(validateDeck({ ...spec, slides: six7 }, data).filter((x) => x.rule === "FA4-7" && x.n === 18).map((x) => x.what)).toEqual([
+      "18–20장이 같은 kind(level-chart)로 이어져요. 같은 kind는 2장 연속까지예요. 19장을 다른 kind(risks, scenarios, if-then)로 바꿔요",
+    ]);
+    const full = three.map((x, i) => ([1, 3, 5, 7, 9, 13].includes(i) ? spec.slides[20]! : x)); // scenarios ×7 with slide 21
+    expect(validateDeck({ ...spec, slides: full }, data).filter((x) => x.rule === "FA4-7" && x.n === 18).map((x) => x.what)).toEqual([
+      "18–20장이 같은 kind(level-chart)로 이어져요. 같은 kind는 2장 연속까지예요. 19장을 다른 kind(risks, if-then)로 바꿔요",
     ]);
     const apx = [...spec.slides];
     apx.splice(26, 1, spec.slides[25]!); // appendix ×3 at 25–27, sources gone
@@ -1566,18 +1589,47 @@ describe("deck-3c-3b: what a table's rows may hold, and a note said once (DD 220
     const grid = spec.slides.findIndex((x) => x?.kind === "grid11") + 1;
     const board = spec.slides.findIndex((x) => x?.kind === "signal-board") + 1;
     expect([grid > 0, board > 0]).toEqual([true, true]);
-    expect(got([{ a: "위험 지표", b: "{core_risk}", c: "" }, { a: "단계", b: "{escape_label}", c: "" }]).filter((x) => x.includes("B2-said"))).toEqual([
+    expect(got([{ a: "위험 지표", b: "{core_risk}", c: "" }, { a: "단계", b: "{escape_label}", c: "" }, { a: "VIX", b: "{vix}", c: "" }]).filter((x) => x.includes("B2-said"))).toEqual([
       `${n()} B2-said rows[0].b: {core_risk}는 ${grid}장 그림에 이미 있어요. 이 행을 빼거나, 그림에 없는 값을 써요`,
       `${n()} B2-said rows[1].b: {escape_label}는 ${board}장 그림에 이미 있어요. 이 행을 빼거나, 그림에 없는 값을 써요`,
     ]);
     // the first column too
     expect(got([{ a: "{core_risk}", b: "{vix}", c: "" }]).filter((x) => x.includes("B2-said"))).toEqual([`${n()} B2-said rows[0].a: {core_risk}는 ${grid}장 그림에 이미 있어요. 이 행을 빼거나, 그림에 없는 값을 써요`]);
+    // team-lead 1949 1 (real-3: 22 and 23, every row a drawn slide's count, sent back row by row twice and left): taking
+    // each row out empties the table, so one fail for the slide — drop it, the deck being over DECK_MIN (28 here)
+    const both = [board, grid].sort((a, b) => a - b).join("·");
+    expect(got([{ a: "위험 지표", b: "{core_risk}", c: "" }, { a: "단계", b: "{escape_label}", c: "" }]).filter((x) => x.includes("B2-said"))).toEqual([`${n()} B2-said rows: 모든 행이 ${both}장 그림에 이미 있는 값이에요. 이 장을 빼요(빼도 24장 이상이에요)`]);
+    // real-3's 23: a name and a count a row
+    expect(got([{ a: "위험", b: "{core_risk}", c: "" }, { a: "주의", b: "{core_caution}", c: "" }]).filter((x) => x.includes("B2-said"))).toEqual([`${n()} B2-said rows: 모든 행이 ${grid}장 그림에 이미 있는 값이에요. 이 장을 빼요(빼도 24장 이상이에요)`]);
+    // a row with no figure (words only) keeps the table: row by row
+    expect(got([{ a: "위험", b: "{core_risk}", c: "" }, { a: "메모", b: "자료 없음", c: "" }]).filter((x) => x.includes("B2-said"))).toEqual([`${n()} B2-said rows[0].b: {core_risk}는 ${grid}장 그림에 이미 있어요. 이 행을 빼거나, 그림에 없는 값을 써요`]);
+    // a row with a value no picture shows beside one ({vix} with {core_risk}): row by row, the table keeps that row
+    expect(got([{ a: "위험", b: "{core_risk}", c: "" }, { a: "VIX", b: "{vix}", c: "{core_caution}" }]).filter((x) => x.includes("B2-said"))).toEqual([
+      `${n()} B2-said rows[0].b: {core_risk}는 ${grid}장 그림에 이미 있어요. 이 행을 빼거나, 그림에 없는 값을 써요`,
+      `${n()} B2-said rows[1].c: {core_caution}는 ${grid}장 그림에 이미 있어요. 이 행을 빼거나, 그림에 없는 값을 써요`,
+    ]);
     // no grid in the deck: its counts are no picture's
     const noGrid = got([{ a: "위험 지표", b: "{core_risk}", c: "" }], cols3, (sp) => {
       const g = sp.slides.findIndex((x) => x?.kind === "grid11");
       sp.slides[g] = { ...(sp.slides[named().at] as TableSlide) };
     });
     expect(noGrid.filter((x) => x.includes("B2-said"))).toEqual([]);
+  });
+
+  test("tables whose every row a drawn slide shows: one fail each, the first ones as many as the deck has over 24 to drop, the rest to replace (team-lead 1949 1)", () => {
+    const { spec, data } = deckFixture("a");
+    const grid = spec.slides.findIndex((x) => x.kind === "grid11") + 1;
+    const at = spec.slides.flatMap((x, i) => (x.kind === "table" || x.kind === "appendix" ? [i + 1] : []));
+    for (const n of at) {
+      const t = spec.slides[n - 1] as TableSlide;
+      t.rows = [Object.fromEntries((t.columns ?? []).map((c) => [c.key, "{core_risk}"]))];
+    }
+    expect([spec.slides.length, at.length]).toEqual([28, 6]);
+    const said = validateDeck(spec, data).filter((f) => f.rule === "B2-said").map((f) => `${f.n} ${f.what}`);
+    expect(said).toEqual(at.map((n, k) => `${n} rows: 모든 행이 ${grid}장 그림에 이미 있는 값이에요. ${k < 4 ? "이 장을 빼요(빼도 24장 이상이에요)" : "이 장을 그림에 없는 값의 다른 장으로 바꿔요"}`));
+    // a table with no rows is the rows check's (schema), no said fail
+    (spec.slides[at[0]! - 1] as TableSlide).rows = [];
+    expect(validateDeck(spec, data).filter((f) => f.rule === "B2-said" && f.n === at[0]).length).toBe(0);
   });
 
   test("the name cell: a part of the row's figure name, spaces aside; for a line, its reading's name will do; a group's name goes back with the name to write", () => {

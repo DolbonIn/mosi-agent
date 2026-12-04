@@ -199,8 +199,15 @@ describe("deck-4a-2: the takeaway band (DD 1734 3)", () => {
     expect(whats(tk({ text: "가".repeat(TAKEAWAY_TEXT + 1) }), "limit")).toEqual([`takeaway.text는 ${TAKEAWAY_TEXT}자까지예요(지금 ${TAKEAWAY_TEXT + 1}자, 1자 줄여요)`]);
     expect(whats(tk({ text: "" }), "schema")).toEqual(["takeaway.text가 비었어요"]);
     expect(whats(tk({ text: "신용 쪽을 먼저 봐요", em: "가".repeat(TAKEAWAY_EM + 1) }), "limit")).toEqual([`takeaway.em은 ${TAKEAWAY_EM}자까지예요(지금 ${TAKEAWAY_EM + 1}자, 1자 줄여요)`]);
-    expect(whats(tk({ text: "신용 쪽을 먼저 봐요", em: "먼저" }), "B2-takeaway")).toEqual(["takeaway.em은 text의 끝 조각이에요(text가 em과 같은 글자로 끝나요)"]);
-    expect(whats(tk({ text: "신용 쪽을 먼저 봐요.", em: "먼저 봐요" }), "B2-takeaway")).toEqual(["takeaway.em은 text의 끝 조각이에요(text가 em과 같은 글자로 끝나요)"]);
+    // team-lead 1949 2 (real-3: 기준선 아래에서, the middle of its text, sent back twice): the fail shows the text's end
+    expect(whats(tk({ text: "신용 쪽을 먼저 봐요", em: "먼저" }), "B2-takeaway")).toEqual(['takeaway.em "먼저"는 text의 끝이 아니에요. "…봐요"로 끝나는 조각으로 써요']);
+    expect(whats(tk({ text: "신용 쪽을 먼저 봐요.", em: "먼저 봐요" }), "B2-takeaway")).toEqual(['takeaway.em "먼저 봐요"는 text의 끝이 아니에요. "…봐요."로 끝나는 조각으로 써요']);
+    // the particles: 은 and 으로 after a final consonant, 로 after ㄹ
+    expect(whats(tk({ text: "신용은 넓어지는 쪽", em: "신용" }), "B2-takeaway")).toEqual(['takeaway.em "신용"은 text의 끝이 아니에요. "…쪽"으로 끝나는 조각으로 써요']);
+    expect(whats(tk({ text: "신용 쪽을 먼저 볼 길", em: "먼저 볼" }), "B2-takeaway")).toEqual(['takeaway.em "먼저 볼"은 text의 끝이 아니에요. "…길"로 끝나는 조각으로 써요']);
+    // a name's reading: S&P500 (오백) 으로, SOXL (엘) 로
+    expect(whats(tk({ text: "먼저 볼 지수는 S&P500", em: "먼저" }), "B2-takeaway")).toEqual(['takeaway.em "먼저"는 text의 끝이 아니에요. "…S&P500"으로 끝나는 조각으로 써요']);
+    expect(whats(tk({ text: "먼저 볼 것은 SOXL", em: "먼저" }), "B2-takeaway")).toEqual(['takeaway.em "먼저"는 text의 끝이 아니에요. "…SOXL"로 끝나는 조각으로 써요']);
     expect(whats(tk({ text: "스프레드는 {hy}예요", em: "{hy}예요" }), "B2-takeaway")).toEqual(["takeaway.em에는 숫자도 {id}도 넣지 않아요"]);
     expect(whats(tk({ text: "스프레드는 3번째예요", em: "3번째예요" }), "B2-takeaway")).toEqual(["takeaway.em에는 숫자도 {id}도 넣지 않아요"]);
     expect(whats(tk({ text: "신용 쪽을 먼저 봐요", em: "" }), "schema")).toEqual(["takeaway.em은 글로 써요(없으면 빼요)"]);
