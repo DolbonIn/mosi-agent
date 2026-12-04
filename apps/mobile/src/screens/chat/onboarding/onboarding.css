@@ -166,6 +166,10 @@
   flex-direction: column;
   gap: 14px;
   padding-bottom: 4px;
+  /* the sheet sets the form's width, never its fields (DD 1120): a field's input counts its own width (20 characters,
+     187 px in Chrome and 207.5 in WebKit) when the swap's cell sizes to its content, so at 320 × 1.3 the code view's
+     인증번호 + 다시 받기 row (293 / 313.5 px against the body's 268) pushed both fields past the sheet */
+  contain: inline-size;
 }
 .onb-names {
   display: flex;
