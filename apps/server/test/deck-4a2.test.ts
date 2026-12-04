@@ -15,6 +15,7 @@ import { DECK4A_DRAWN, DECK4A_KINDS, DECK_KINDS, TAKEAWAY_KINDS, type DeckData, 
 import { BOARD_GAP, BOARD_PX, CARD_LINE_BIG, CARD_LINE_SMALL, modelTexts, PANEL_NOTE_ONE, PANEL_NOTE_TWO, TABS_W, TAKEAWAY_EM, TAKEAWAY_TEXT, validateDeck } from "../src/deck/validate.ts";
 import * as idb from "../src/invest/db.ts";
 import { DECK_FIRST3_STAT, DECK_MENU_NOTE, DECK_MENU_NOTE_4A, DECK_SHAPES, DECK_SLIDE_BASE, DECK_TAKEAWAY, deckMenuData, investTools } from "../src/invest/tools.ts";
+import type { TableSlide } from "../src/deck/types.ts";
 import { closeWorlds, dailySpec, deckRow, drawn, EIGHT, isRefusal, judge, s, world, type World } from "./deck-world.ts";
 
 afterEach(closeWorlds);
@@ -92,7 +93,29 @@ describe("deck-4a-2: stat-cards (agent-runtime 1800 2, DD 1734 2, DD 1814 B1)", 
     const twice = at(spec4a(), 3, { cards: [{ ref: "kospi", line: "코스피가 바닥이에요" }, { ref: "kospi", line: "코스피는 버틸까요?" }, { ref: "spx", line: "S&P500은 버틸까요?" }] });
     expect(whats(validateDeck(twice, data), "B2-once")).toEqual(["cards[1].ref {kospi}는 4장 stat-cards에서 이미 썼어요"]);
     const said = at(spec4a(), 3, { cards: [{ ref: "worse_met", line: "악화 신호가 켜졌어요" }, { ref: "unrate", line: "실업률은 오를까요?" }, { ref: "spx", line: "S&P500은 버틸까요?" }] });
-    expect(whats(validateDeck(said, data), "B2-said")).toEqual(["cards[0].ref {worse_met}는 3장 그림이 이미 보여요"]);
+    expect(whats(validateDeck(said, data), "B2-said")).toEqual(["cards[0].ref {worse_met}는 3장 그림이 이미 보여요. 그림에 없는 값으로 바꿔요"]);
+    // team-lead 1031 2 (real-4's 3: the met counts, then the core counts, then the met counts again): every card a drawn
+    // slide's value is one fail for the slide — drop it while the deck stays at 24 or more, else make it another
+    const all = at(spec4a(), 3, { cards: [{ ref: "worse_met", line: "악화 신호가 켜졌어요" }, { ref: "recover_met", line: "회복 신호는 몇 개일까요" }, { ref: "severe_met", line: "심각 신호는 몇 개일까요" }] });
+    // 24 slides: dropping it would leave 23, so it is to be another slide
+    expect([all.slides.length, whats(validateDeck(all, data), "B2-said")]).toEqual([24, ["cards: 모든 카드가 3장 그림에 이미 있는 값이에요. 이 장을 그림에 없는 값을 쓰는 장으로 바꿔요"]]);
+    // 25 (one more appendix): it may go
+    const at25 = structuredClone(all);
+    at25.slides.splice(21, 0, structuredClone(all.slides[20]!));
+    expect([at25.slides.length, whats(validateDeck(at25, data), "B2-said")]).toEqual([25, ["cards: 모든 카드가 3장 그림에 이미 있는 값이에요. 이 장을 빼요(빼도 24장 이상이에요)"]]);
+    // one count over cards, items and tables: 25 slides, the cards first and a whole table after — the cards go, the
+    // table is to be another slide
+    const both = structuredClone(at25);
+    const t = both.slides[9] as TableSlide;
+    expect(t.kind).toBe("table");
+    t.rows = [Object.fromEntries((t.columns ?? []).map((c) => [c.key, "{core_risk}"]))];
+    expect(validateDeck(both, data).filter((f) => f.rule === "B2-said").map((f) => `${f.n} ${f.what}`)).toEqual([
+      "4 cards: 모든 카드가 3장 그림에 이미 있는 값이에요. 이 장을 빼요(빼도 24장 이상이에요)",
+      "10 rows: 모든 행이 5장 그림에 이미 있는 값이에요. 이 장을 그림에 없는 값을 쓰는 장으로 바꿔요",
+    ]);
+    // a numbers3 of drawn values only: items, the same one fail (the drawing slides in order: 5 first here, 3·5 said)
+    const items = at(spec4a(), 7, { items: [{ ref: "core_risk", label: "", note: "둘이에요" }, { ref: "worse_met", label: "", note: "켜졌어요" }, { ref: "severe_met", label: "", note: "아직이에요" }] });
+    expect(whats(validateDeck(items, data), "B2-said")).toEqual(["items: 모든 항목이 3·5장 그림에 이미 있는 값이에요. 이 장을 그림에 없는 값을 쓰는 장으로 바꿔요"]);
   });
 
   test("the big card's line ≤24, a small card's ≤28 (modelTexts); an unknown ref is schema", async () => {
@@ -208,8 +231,19 @@ describe("deck-4a-2: the takeaway band (DD 1734 3)", () => {
     // a name's reading: S&P500 (오백) 으로, SOXL (엘) 로
     expect(whats(tk({ text: "먼저 볼 지수는 S&P500", em: "먼저" }), "B2-takeaway")).toEqual(['takeaway.em "먼저"는 text의 끝이 아니에요. "…S&P500"으로 끝나는 조각으로 써요']);
     expect(whats(tk({ text: "먼저 볼 것은 SOXL", em: "먼저" }), "B2-takeaway")).toEqual(['takeaway.em "먼저"는 text의 끝이 아니에요. "…SOXL"로 끝나는 조각으로 써요']);
-    expect(whats(tk({ text: "스프레드는 {hy}예요", em: "{hy}예요" }), "B2-takeaway")).toEqual(["takeaway.em에는 숫자도 {id}도 넣지 않아요"]);
-    expect(whats(tk({ text: "스프레드는 3번째예요", em: "3번째예요" }), "B2-takeaway")).toEqual(["takeaway.em에는 숫자도 {id}도 넣지 않아요"]);
+    // DD 1014 D2: a digit's reading — 1 일, 7 칠, 8 팔 end in ㄹ (로); 3 삼, 6 육 in another final consonant (으로)
+    for (const [d, ro] of [["1", "로"], ["7", "로"], ["8", "로"], ["3", "으로"], ["6", "으로"]] as const)
+      expect(whats(tk({ text: `먼저 볼 것은 지수 ${d}`, em: "먼저" }), "B2-takeaway")).toEqual([`takeaway.em "먼저"는 text의 끝이 아니에요. "…${d}"${ro} 끝나는 조각으로 써요`]);
+    // team-lead 1031 1 (real-4: "200일선 위예요", sent back four times as it was): the text's end with no digit and no id,
+    // as many last words as fit 16; none: em goes. DD 1124: the end is shown as the words to write (no "…"), 로/으로 by ro()
+    expect(whats(tk({ text: "스프레드는 {hy}예요", em: "{hy}예요" }), "B2-takeaway")).toEqual(['takeaway.em "{hy}예요"에 {id}가 있어요. text의 끝에 {id} 없는 조각이 없어요. em을 빼요']);
+    expect(whats(tk({ text: "스프레드는 3번째예요", em: "3번째예요" }), "B2-takeaway")).toEqual(['takeaway.em "3번째예요"에 숫자가 있어요. text의 끝에 숫자 없는 조각이 없어요. em을 빼요']);
+    expect(whats(tk({ text: "위험 신호는 있지만 지수는 200일선 위예요", em: "200일선 위예요" }), "B2-takeaway")).toEqual(['takeaway.em "200일선 위예요"에 숫자가 있어요. em을 숫자 없는 끝 조각 "위예요"로 바꾸거나 빼요']);
+    expect(whats(tk({ text: "지표는 200일선 아래 신용 쪽", em: "200일선 아래 신용 쪽" }), "B2-takeaway")).toEqual(['takeaway.em "200일선 아래 신용 쪽"에 숫자가 있어요. em을 숫자 없는 끝 조각 "아래 신용 쪽"으로 바꾸거나 빼요']);
+    expect(whats(tk({ text: "{hy} 뒤로 넓어지는 쪽으로 천천히 움직여요", em: "{hy} 뒤 3번" }), "B2-takeaway")).toEqual([
+      'takeaway.em "{hy} 뒤 3번"에 숫자와 {id}가 있어요. em을 숫자와 {id} 없는 끝 조각 "쪽으로 천천히 움직여요"로 바꾸거나 빼요',
+      'takeaway.em "{hy} 뒤 3번"은 text의 끝이 아니에요. "…움직여요"로 끝나는 조각으로 써요',
+    ]);
     expect(whats(tk({ text: "신용 쪽을 먼저 봐요", em: "" }), "schema")).toEqual(["takeaway.em은 글로 써요(없으면 빼요)"]);
     expect(whats(tk("신용 쪽을 먼저 봐요"), "schema")).toEqual(["takeaway는 {text, em?}이에요"]);
     expect(whats(tk(["신용"]), "schema")).toEqual(["takeaway는 {text, em?}이에요"]);

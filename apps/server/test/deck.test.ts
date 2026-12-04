@@ -158,7 +158,9 @@ describe("what the model may not write (FA4 #6, #9, #10; DD 1935 §0-6)", () => 
     for (const x of spec.slides) if (x.section === old) x.section = spec.sections[0];
     spec.summary[0] = "지금{hy}" + "가".repeat(57);
     const limits = validateDeck(spec, data).filter((x) => x.rule === "limit").map((x) => x.what);
-    expect(limits).toEqual(['sections[0] "결론과핵심정리해요"는 8자까지예요(지금 9자, 1자 줄여요)', "summary[0]는 60자까지예요(지금 65자, 5자 줄여요)"]);
+    // team-lead 1031 4 (real-4: a level-chart note of three ids, 41 filled, sent back four times as it was): a text that
+    // names ids shows itself filled, with its length; one with none, its length
+    expect(limits).toEqual(['sections[0] "결론과핵심정리해요"는 8자까지예요(지금 9자, 1자 줄여요)', `summary[0]는 60자까지예요(채우면 "지금3.76%p${"가".repeat(57)}" 65자, 5자 줄여요)`]);
     // the particle is the name's (DD 1812-b): 은 after a final consonant
     const b = deckFixture("a");
     const was = b.spec.sections[0]!;
@@ -171,7 +173,7 @@ describe("what the model may not write (FA4 #6, #9, #10; DD 1935 §0-6)", () => 
     const { spec, data } = withSlide(2, (s) => ({ ...s, headline: "지금{hy}" + "가".repeat(22) }));
     expect(validateDeck(spec, data)).toEqual([]);
     const over = withSlide(2, (s) => ({ ...s, headline: "지금{hy}" + "가".repeat(23) }));
-    expect(validateDeck(over.spec, over.data).map((x) => x.what)).toEqual(["headline는 30자까지예요(지금 31자, 1자 줄여요)"]);
+    expect(validateDeck(over.spec, over.data).map((x) => x.what)).toEqual([`headline는 30자까지예요(채우면 "지금3.76%p${"가".repeat(23)}" 31자, 1자 줄여요)`]);
   });
   test("three sentences over 40 characters on one slide is a text wall (FA4 #1)", () => {
     const long = "하이일드 스프레드가 넓어지는 동안 회사채 발행도 함께 줄어들었다는 보도가 이어졌어요";
@@ -1626,7 +1628,7 @@ describe("deck-3c-3b: what a table's rows may hold, and a note said once (DD 220
     }
     expect([spec.slides.length, at.length]).toEqual([28, 6]);
     const said = validateDeck(spec, data).filter((f) => f.rule === "B2-said").map((f) => `${f.n} ${f.what}`);
-    expect(said).toEqual(at.map((n, k) => `${n} rows: 모든 행이 ${grid}장 그림에 이미 있는 값이에요. ${k < 4 ? "이 장을 빼요(빼도 24장 이상이에요)" : "이 장을 그림에 없는 값의 다른 장으로 바꿔요"}`));
+    expect(said).toEqual(at.map((n, k) => `${n} rows: 모든 행이 ${grid}장 그림에 이미 있는 값이에요. ${k < 4 ? "이 장을 빼요(빼도 24장 이상이에요)" : "이 장을 그림에 없는 값을 쓰는 장으로 바꿔요"}`));
     // a table with no rows is the rows check's (schema), no said fail
     (spec.slides[at[0]! - 1] as TableSlide).rows = [];
     expect(validateDeck(spec, data).filter((f) => f.rule === "B2-said" && f.n === at[0]).length).toBe(0);
@@ -1680,12 +1682,13 @@ describe("deck-3c-3b: what a table's rows may hold, and a note said once (DD 220
       { a: "S&P500", b: "{spx}", c: "{spx_dev_th}" },
       // capex_th among b's readings is B2-column's (its own test); the pair rule alone here
     ]).filter((x) => !x.includes("B2-column"))).toEqual([
-      `${n()} B2-pair rows[0]: {hy_th}는 {hy}의 선인데 이 행 값은 {ust10y}예요. 같은 지표의 선을 써요`,
+      // team-lead 1031 3: the reading's own lines named
+      `${n()} B2-pair rows[0]: {hy_th}는 {hy}의 선인데 이 행 값은 {ust10y}예요. 같은 지표의 선({ust_th}, {ust10y_line})을 써요`,
       `${n()} B2-pair rows[1]: {spx_ma200}는 {spx}의 선인데 {spx_dev_th}는 {spx_dev200}의 선이에요. 한 행에는 한 지표의 선이나, 이름 끝이 같은 선(200일선끼리)만 써요`,
-      `${n()} B2-pair rows[2]: {spx_ma200}는 {spx}의 선인데 이 행 값은 {tqqq_close}예요. 같은 지표의 선을 써요`,
+      `${n()} B2-pair rows[2]: {spx_ma200}는 {spx}의 선인데 이 행 값은 {tqqq_close}예요. 같은 지표의 선({tqqq_stop})을 써요`,
       `${n()} B2-pair rows[3]: {capex_th}는 짝 지표가 없는 선인데 {vix_th}는 {vix}의 선이에요. 한 행에는 한 지표의 선이나, 이름 끝이 같은 선(200일선끼리)만 써요`,
       // the line's name holds the reading's, but does not begin it: another figure's line
-      `${n()} B2-pair rows[4]: {spx_dev_th}는 {spx_dev200}의 선인데 이 행 값은 {spx}예요. 같은 지표의 선을 써요`,
+      `${n()} B2-pair rows[4]: {spx_dev_th}는 {spx_dev200}의 선인데 이 행 값은 {spx}예요. 같은 지표의 선({spx_ma200}, {spx_ma20})을 써요`,
     ]);
     // a line with no reading alone in its row is its own
     expect(got([{ a: "내년 설비투자 증가율", b: "", c: "{capex_th}" }])).toEqual([]);
@@ -1711,7 +1714,15 @@ describe("deck-3c-3b: what a table's rows may hold, and a note said once (DD 220
       `${n()} B2-pair rows[1]: {capex_th}는 짝 지표가 없는 선인데 {breadth_th}는 짝 지표가 없는 선이에요. 한 행에는 한 지표의 선이나, 이름 끝이 같은 선(200일선끼리)만 써요`,
     ]);
     // a line with no name is no reading's by the name (DD 0041 Y4)
-    expect(got([{ a: "VIX", b: "{vix}", c: "{ust10y_line}" }])).toEqual([`${n()} B2-pair rows[0]: {ust10y_line}는 {ust10y}의 선인데 이 행 값은 {vix}예요. 같은 지표의 선을 써요`]);
+    expect(got([{ a: "VIX", b: "{vix}", c: "{ust10y_line}" }])).toEqual([`${n()} B2-pair rows[0]: {ust10y_line}는 {ust10y}의 선인데 이 행 값은 {vix}예요. 같은 지표의 선({vix_th}, {vix_severe_th})을 써요`]);
+    // team-lead 1031 3 (real-4's 12: {yen_1m} has no line in the menu, so "the same reading's line" could not be written):
+    // the row goes; a table of that one row, a row of a reading that has one
+    expect(got([{ a: "엔화 절상률(엔캐리)", b: "{yen_1m}", c: "{usdkrw_th}" }, { a: "VIX", b: "{vix}", c: "{vix_th}" }])).toEqual([
+      `${n()} B2-pair rows[0]: {yen_1m}에는 메뉴에 선이 없어요({usdkrw_th}는 {usdkrw}의 선이에요). 이 행을 빼요`,
+    ]);
+    expect(got([{ a: "엔화 절상률(엔캐리)", b: "{yen_1m}", c: "{usdkrw_th}" }])).toEqual([
+      `${n()} B2-pair rows[0]: {yen_1m}에는 메뉴에 선이 없어요({usdkrw_th}는 {usdkrw}의 선이에요). 이 행을 선이 있는 지표의 행으로 바꿔요`,
+    ]);
   });
 
   test("an appendix's rows are held as a table's: the same rows give the same fails (DD 0041 Y2)", () => {

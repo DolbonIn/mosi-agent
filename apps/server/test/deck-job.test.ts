@@ -1006,6 +1006,8 @@ describe("real-2's fixes: the person's name, a stage said twice, the numbers3 la
     const withLabel = (label: string | undefined) => ({ ...spec, slides: spec.slides.map((x, i) => (i === n3 ? { ...x, items: items.map((it, k) => (k === 1 ? { ...it, label } : it)) } : x)) }) as DeckSpec;
     expect(validateDeck(withLabel(""), data).map((f) => `${f.rule} ${f.what}`)).toEqual(["schema items[1].label가 비었어요"]);
     expect(validateDeck(withLabel("열한 글자가 넘는 이름표"), data).map((f) => `${f.rule} ${f.what}`)).toEqual(["limit items[1].label는 10자까지예요(지금 13자, 3자 줄여요)"]);
+    // a label naming an id shows itself filled (team-lead 1031 4)
+    expect(validateDeck(withLabel("VIX {hy} 기준이에요"), data).filter((f) => f.rule === "limit").map((f) => f.what)).toEqual(['items[1].label는 10자까지예요(채우면 "VIX 3.76%p 기준이에요" 16자, 6자 줄여요)']);
     const html = renderSlide(spec, data, spec.slides[n3]!, n3 + 1, spec.slides.length);
     expect(html.match(/<div class="label t-body">[^<]*<\/div>/g)).toEqual(['<div class="label t-body">하이일드 스프레드</div>', '<div class="label t-body">VIX</div>', '<div class="label t-body">미 10년물</div>']);
     // the 15-character name (nearly all Hangul, the widest kind) on the second numbers3: the sample's page check holds it
@@ -1023,7 +1025,7 @@ describe("real-2's fixes: the person's name, a stage said twice, the numbers3 la
       at(spec, 13).items[1].ref = "worse_met";
       at(spec, 7).items[0].ref = "hy";
     });
-    expect(rule(fails, "B2-said")).toEqual(["3 headline: {escape_label}는 그림이 이미 보여요(빼요)", "5 kicker: {core_risk}는 그림이 이미 보여요(빼요)", "6 note: {worse_met}는 그림이 이미 보여요(빼요)", "14 items[0].ref {core_risk}는 5장 그림이 이미 보여요", "14 items[1].ref {worse_met}는 3장 그림이 이미 보여요"]);
+    expect(rule(fails, "B2-said")).toEqual(["3 headline: {escape_label}는 그림이 이미 보여요(빼요)", "5 kicker: {core_risk}는 그림이 이미 보여요(빼요)", "6 note: {worse_met}는 그림이 이미 보여요(빼요)", "14 items[0].ref {core_risk}는 5장 그림이 이미 보여요. 그림에 없는 값으로 바꿔요", "14 items[1].ref {worse_met}는 3장 그림이 이미 보여요. 그림에 없는 값으로 바꿔요"]);
     expect(rule(fails, "B2-once")).toEqual(["8 items[0].ref {hy}는 2장 numbers3에서 이미 썼어요"]);
     expect(fails.filter((f) => f.rule !== "B2-said" && f.rule !== "B2-once")).toEqual([]);
     // no grid11 in the deck: its counts may be a numbers3's (the deck has no picture of them)
