@@ -24,9 +24,10 @@ import { deck4aOn } from "../deck/series.ts";
 import { DECK4A_KINDS, DECK_KINDS, TALK_LINE_MAX, type DeckKind } from "../deck/types.ts";
 import { talkOn } from "./xposts.ts";
 import { DECK_MAX, DECK_MIN, ruleCounts } from "../deck/validate.ts";
-import { money } from "./rules.ts";
+import { eunNeun, money } from "./rules.ts";
 import { STAGES_OFF_AGAIN, stagesDetail } from "./stages.ts";
 import { SOURCE_TABLE } from "./sources.ts";
+import { CHART_NOTE, drawable, levelChartCard } from "./symbol.ts";
 
 /** an error the person's route would answer (400/404/409) → a failed tool call the model can read and fix */
 async function attempt(fn: () => Promise<ToolResult> | ToolResult, failSummary: string): Promise<ToolResult> {
@@ -89,6 +90,12 @@ const numProp: JsonSchemaProp = { type: "number" };
  */
 export const PROPOSE_NOTE =
   "Nothing changed yet. The person decides on the card. The card already shows its rows, its result and its foot (data.foot, written by the server): do not restate the basis, the foot or the prices in your reply; say in one line that you sent the card.";
+
+/** what the model reads after a level chart card (agent-runtime 1947 §3): the card shows the prices, so the reply does not list them */
+export const LEVEL_CHART_NOTE =
+  "The card already shows the chart, each level with its price and where it sits from the close, and the foot: do not list the prices, the basis or the foot again; say in a line or two what the person asked about, without advice.";
+/** no card: the symbol screen's sentence, said as given */
+export const LEVEL_CHART_NONE_NOTE = "No card was sent. Say data.sentence as given, once; do not estimate a price or draw the chart in words.";
 
 /**
  * whether the person uses invest: they have invest settings. The invest tools' gate. Opening the invest screen stores
@@ -463,6 +470,43 @@ export function investTools(core: Core, userId: string | undefined, o: { person?
       }, "제안을 만들지 못했어요"),
   };
 
+  const levelChartTool: ToolDef<{ symbol: string }> = {
+    name: "invest_level_chart",
+    description:
+      "Shows the person one watched symbol's level chart as a card: its daily candles with the 20/50/200-day lines and RSI, the person's own price rules drawn as levels, and a row per level with its price and where it sits from the last close (all computed by code, with the close's day, source and grade). Only when the person asks in this turn to see a watched symbol's chart or its levels; never on your own, and never for a symbol not on their watch list (they add symbols on the invest screen).",
+    parameters: { type: "object", properties: { symbol: str }, required: ["symbol"], additionalProperties: false },
+    icon: "chart",
+    title: (a) => `${String(a.symbol ?? "").toUpperCase()} 레벨 차트`,
+    maxResultBytes: 4 * 1024,
+    async run(a, ctx) {
+      if (ctx.mode === "voice") return { ok: false, summary: "통화 중에는 차트 카드를 보낼 수 없어요", data: { error: "voice", note: "Cards cannot be shown in a call. Offer to send it in chat." } };
+      const symbol = normalizeSymbol(a.symbol);
+      if (!symbol) return { ok: false, summary: "종목 기호를 확인하지 못했어요", data: { error: "unknown_symbol" } };
+      const d = await hub.symbolDetail(ctx.userId, symbol);
+      if (!d) return { ok: false, summary: `${eunNeun(symbol)} 감시 종목이 아니에요`, data: { error: "unwatched", note: "Only a watched symbol has a level chart. Do not add it: the person adds symbols on the invest screen." } };
+      // only a chart the app can draw (DD 1022 7, agent-runtime 1947 §1): else no card, and the symbol screen's sentence
+      const sentence = d.chartNote ?? (d.chart && !drawable(d.chart.bars) ? CHART_NOTE.missed : null);
+      if (!d.chart || sentence) {
+        const s = sentence ?? CHART_NOTE.missed;
+        return { ok: false, summary: s, data: { error: "no_chart", sentence: s, note: LEVEL_CHART_NONE_NOTE } };
+      }
+      const card = levelChartCard(symbol, d.row.market, d.chart);
+      return {
+        ok: true,
+        summary: card.title,
+        card,
+        data: {
+          symbol,
+          asOf: card.chart.asOf,
+          source: card.chart.source.name,
+          grade: card.chart.source.grade,
+          levels: card.levels.map((l) => ({ kind: l.kind, price: priceFig(card.market, l.price), ...(l.hi != null ? { hi: priceFig(card.market, l.hi) } : {}) })),
+          note: LEVEL_CHART_NOTE,
+        },
+      };
+    },
+  };
+
   /** this turn's menus by kind and symbol (a spec only after its menu) and its deck_invalid answers (the third: the sentence) */
   const menus = new Set<string>();
   /** deck-4a drawn: its kinds in the tool's enum, the takeaway line and the 40 tab characters in the menu */
@@ -518,5 +562,5 @@ export function investTools(core: Core, userId: string | undefined, o: { person?
     },
   };
 
-  return [watchList, snapshot, technicalsTool, ledgerAdd, forecastAdd, forecastJudge, events, eventAdd, propose, ...(o.person ? [report] : [])] as ToolDef[];
+  return [watchList, snapshot, technicalsTool, levelChartTool, ledgerAdd, forecastAdd, forecastJudge, events, eventAdd, propose, ...(o.person ? [report] : [])] as ToolDef[];
 }

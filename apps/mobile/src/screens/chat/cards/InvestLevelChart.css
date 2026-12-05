@@ -1,0 +1,62 @@
+/* The level chart card (DD 1935 §2-5, DD 1022): the .ccard frame and the shared invest parts; the chart is the part's. */
+
+/* the chart is the press that opens the full view: no button look of its own, the picture as it is; pressed, the
+   app's tint over it as a pressable paper's (ui/Card.css .paper[data-pressable]), on at once, off in --dur-fade, r8
+   (DD 1119 7: the picture never dims) */
+.ivlc-open {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  text-align: left;
+  border-radius: 8px;
+}
+.ivlc-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--press-tint);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fade) var(--ease-fade);
+}
+.ivlc-open:active::after {
+  opacity: 1;
+  transition-duration: 0ms;
+}
+@media (hover: hover) and (pointer: fine) {
+  .ivlc-open:hover::after {
+    opacity: 0.5;
+  }
+}
+
+/* a row: the label and price on a line (IvRow), the basis under them, footnote --label-2 */
+.ivlc .ivrows {
+  gap: 10px;
+}
+.ivlc-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ivlc-basis {
+  margin: 0;
+  font-size: var(--t-footnote);
+  line-height: 1.4;
+  color: var(--label-2);
+  word-break: keep-all;
+}
+
+/* 레벨 근거 N개 더 between the rows and the foot: .ccard-more's -12px bottom is the card's end; here the foot follows */
+.ccard-more.ivlc-more {
+  margin-bottom: -8px;
+}
+
+/* the full view: the part at the sheet body's width, its foot under it */
+.ivlc-full {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

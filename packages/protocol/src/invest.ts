@@ -571,13 +571,38 @@ export interface InvestReport {
   disclaimer: true;
 }
 
+/**
+ * A level chart card's row (DD 1935 §2-5 4, screens-chat 1055): one per chart level, in the chart's order. kind and price
+ * name the level (price as chart.levels has it; a buy zone's low end, hi its high end), so a level the chart drew
+ * without its price is found by them; label the level's word (손절, 1차 익절, 매수 검토 구간), value its price as the rules
+ * write it ($25.80, $30.00–31.50, 182,000–186,500원), basis where it sits from the last close (code's: 종가보다 20.8% 아래
+ * · ATR 3.1배)
+ */
+export interface InvestLevelRow {
+  kind: InvestChartLevelKind;
+  price: number;
+  hi?: number;
+  label: string;
+  value: string;
+  basis: string;
+}
+
+/**
+ * The level chart card (DD 1935 §2-5 as DD 1022 and DD 1119 set it; agent-runtime 1947): the symbol screen's chart of
+ * one watched symbol — its bars (260, the 200-day line's days in), its levels in levelChart's shape (the person's rules:
+ * chartLevels), their source — with a row per level. Sent only with a chart the app can draw (30 finished daily bars or
+ * more, every value a number): with none the invest_level_chart tool sends no card and says the symbol screen's
+ * sentence. span 일봉 60일 for places that do not know the days drawn (DD 1022 2); aria the screen reader's sentence after
+ * the chart's name, foot 기준 11월 26일 종가 · Yahoo(지연 시세) · B+ (the symbol screen's, DD 1442)
+ */
 export interface InvestLevelChartCard {
   type: "invest_level_chart";
   symbol: string;
+  market: InvestMarket;
   title: string;
   span: string;
-  chart: { bars: InvestBar[]; levels: { kind: string; label: string; price: number }[]; asOf: string };
-  levels: { label: string; value: string; basis: string }[];
+  chart: { bars: InvestBar[]; levels: InvestChartLevel[]; asOf: string; source: InvestSource };
+  levels: InvestLevelRow[];
   aria: string;
   foot: string;
   disclaimer?: true;

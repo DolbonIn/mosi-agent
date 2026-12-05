@@ -8,6 +8,7 @@ import { CredentialCard } from "./CredentialCard";
 import { BriefingCard, MessengerCard, ResultsCard, ScheduleCard, WeatherCard } from "./InfoCards";
 import { InvestAlertCardView, InvestStopCardView } from "./InvestCards";
 import { InvestEventCardView } from "./InvestEvent";
+import { InvestLevelChartCardView } from "./InvestLevelChart";
 import { InvestRuleChangeCardView } from "./InvestRuleChange";
 import { InvestDailyCardView, InvestDeckCardView } from "./InvestReport";
 import { PROVIDER_NAME } from "./MessengerThreadCard";
@@ -83,6 +84,8 @@ export const CardView = memo(function CardView({
       return <InvestDailyCardView card={card} threadId={threadId} messageId={messageId} interactive={interactive} />;
     case "invest_deck":
       return <InvestDeckCardView card={card} interactive={interactive} />;
+    case "invest_level_chart":
+      return <InvestLevelChartCardView card={card} interactive={interactive} />;
     case "invest_event":
       return <InvestEventCardView card={card} />;
     default:

@@ -109,7 +109,7 @@ describe("which turns get the invest tools", () => {
     const names = (kind: "main" | "friend", others?: boolean) => buildTools(w.h.app.core, kind, undefined, "on", w.uid, others).map((d) => d.name).filter((n) => n.startsWith("invest_"));
     expect(names("main")).toEqual([]);
     await watch(w, "SOXL");
-    expect(names("main").sort()).toEqual(["invest_event_add", "invest_events", "invest_forecast_add", "invest_forecast_judge", "invest_ledger_add", "invest_snapshot", "invest_technicals", "invest_watch_list", "invest_watch_propose"]);
+    expect(names("main").sort()).toEqual(["invest_event_add", "invest_events", "invest_forecast_add", "invest_forecast_judge", "invest_ledger_add", "invest_level_chart", "invest_snapshot", "invest_technicals", "invest_watch_list", "invest_watch_propose"]);
     expect(names("friend")).toEqual([]);
     expect(names("main", true)).toEqual([]);
   });

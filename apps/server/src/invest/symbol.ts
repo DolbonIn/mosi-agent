@@ -1,12 +1,13 @@
 /**
  * The symbol screen's server words (screens-more 0913 A1–A3, DD 0914 D2 · A3, team-lead 0931): the chart's levels in
  * @pickle/quant levelChart's shape, its screen-reader sentence, its foot, the note when there is no chart, and each recent
- * alert's line. Pure: no clock, no database, no network.
+ * alert's line; the level chart card (DD 1935 §2-5, agent-runtime 1947) from the same pieces. Pure: no clock, no
+ * database, no network.
  */
-import type { InvestChartLevel, InvestChartLevelKind } from "@pickle/protocol";
-import { LEVEL_WORD, num, rsi, type Bar, type LevelKind } from "@pickle/quant";
+import type { InvestChartLevel, InvestChartLevelKind, InvestLevelChartCard, InvestLevelRow, InvestSource } from "@pickle/protocol";
+import { atr, LEVEL_WORD, num, PHONE_CARD, rsi, type Bar, type LevelKind } from "@pickle/quant";
 import type { Market } from "./calendar.ts";
-import { dayWords, kindWord, ruleLeft, SEEN_SPLIT, type RuleSpec } from "./rules.ts";
+import { dayWords, kindWord, money, ruleLeft, SEEN_SPLIT, zoneText, type RuleSpec } from "./rules.ts";
 
 /**
  * The protocol's level kinds are levelChart's, both ways (DD 1539): a kind added to @pickle/quant's LevelKind or to
@@ -79,6 +80,87 @@ export function chartNote(o: { source: boolean; bars: number | null }): { chartN
   if (o.bars == null) return { chartNote: CHART_NOTE.missed, chartNoteTone: "caution" };
   if (o.bars < CHART_MIN_BARS) return { chartNote: CHART_NOTE.short, chartNoteTone: "quiet" };
   return null;
+}
+
+// ───────────────────────────── the level chart card ─────────────────────────────
+
+/** a row's word: the rule's (kindWord), the buy zone as 매수 검토 구간 (DD 1935 §2-5 4); support is no rule's kind */
+export const ROW_WORD: Readonly<Record<InvestChartLevelKind, string>> = {
+  stop: kindWord("stop", null),
+  invalidate: kindWord("invalidate", null),
+  target1: kindWord("target", 1),
+  target2: kindWord("target", 2),
+  target3: kindWord("target", 3),
+  alert: kindWord("alert", null),
+  buyZone: `${kindWord("buy_zone", null)} 구간`,
+  resistance: kindWord("resistance", null),
+  support: LEVEL_WORD.support,
+};
+
+const pct1 = (x: number) => `${num(Math.abs(x), 1)}%`;
+
+/**
+ * Where a level sits from the last close, in code's words (agent-runtime 1947: the rules keep no reason for a price, so
+ * none is made up): one price by the side it is on — 종가보다 20.8% 아래 · ATR 3.1배, 종가보다 12.1% 위 · ATR 1.8배,
+ * 종가와 같은 가격 when it rounds to 0.0% —, the ATR part only with a 14-day ATR and a multiple that does not round to
+ * 0.0 (DD 2022: 0.0배 reads as none beside a 0.1%); a buy zone the same way from its end nearer the close, or 종가가
+ * 구간 안 (DD 1737)
+ */
+export function levelBasis(level: Pick<InvestChartLevel, "kind" | "price" | "hi">, close: number, atr14: number | null): string {
+  // DD 1737 (가): a buy zone in the same words, from its end nearer the close (its top when it is below the close, its
+  // bottom when above); the level is each row's subject, the close the base of the %
+  let price = level.price;
+  if (level.kind === "buyZone" && level.hi != null) {
+    if (close >= level.price && close <= level.hi) return "종가가 구간 안";
+    if (close > level.hi) price = level.hi;
+  }
+  const d = ((price - close) / close) * 100;
+  // DD 1737: a fragment like every other row's, also for a distance that rounds to 0.0% (under 0.05%)
+  if (num(Math.abs(d), 1) === "0.0") return "종가와 같은 가격";
+  const k = atr14 != null && Number.isFinite(atr14) && atr14 > 0 ? num(Math.abs(price - close) / atr14, 1) : null;
+  const by = k != null && k !== "0.0" ? ` · ATR ${k}배` : "";
+  return `종가보다 ${pct1(d)} ${d < 0 ? "아래" : "위"}${by}`;
+}
+
+/** the card's rows: one per chart level, in its order, with its word, its price as the rules write it and its basis */
+export function levelRows(market: Market, bars: readonly Bar[], levels: readonly InvestChartLevel[]): InvestLevelRow[] {
+  const close = bars.at(-1)!.c;
+  const a = atr(bars, 14).at(-1) ?? null;
+  return levels.map((l) => ({
+    kind: l.kind,
+    price: l.price,
+    ...(l.hi != null ? { hi: l.hi } : {}),
+    label: ROW_WORD[l.kind],
+    value: l.kind === "buyZone" && l.hi != null ? zoneText(market, l.price, l.hi) : money(market, l.price),
+    basis: levelBasis(l, close, a),
+  }));
+}
+
+/** a chart the app can draw (DD 1022 7): CHART_MIN_BARS bars or more, every price and volume a number */
+export const drawable = (bars: readonly Bar[]): boolean => bars.length >= CHART_MIN_BARS && bars.every((b) => [b.o, b.h, b.l, b.c, b.v].every(Number.isFinite));
+
+/**
+ * The level chart card of one watched symbol from the symbol screen's chart (its bars, levels, source, aria and foot as
+ * InvestSymbolDetail.chart has them): its title (SOXL 레벨 차트), span (the days PHONE_CARD draws at most), the rows and
+ * the A17 line (settleInvestCards keeps it on the message's last invest card only)
+ */
+export function levelChartCard(
+  symbol: string,
+  market: Market,
+  chart: { bars: Bar[]; levels: InvestChartLevel[]; asOf: string; source: InvestSource; aria: string; foot: string },
+): InvestLevelChartCard {
+  return {
+    type: "invest_level_chart",
+    symbol,
+    market,
+    title: `${symbol} 레벨 차트`,
+    span: `일봉 ${Math.min(chart.bars.length, PHONE_CARD.days)}일`,
+    chart: { bars: chart.bars, levels: chart.levels, asOf: chart.asOf, source: chart.source },
+    levels: levelRows(market, chart.bars, chart.levels),
+    aria: chart.aria,
+    foot: chart.foot,
+    disclaimer: true,
+  };
 }
 
 /**
